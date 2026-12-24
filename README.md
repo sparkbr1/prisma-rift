@@ -65,3 +65,7 @@ src/
     ├── renderer.ts         # Fallback 2D caso WebGL não esteja disponível
     └── audio.ts            # Sintetizador Web Audio (efeitos de combate e anime)
 ```
+
+## Colaboração
+
+Consulte o [guia das três IAs](AGENTS.md), o [roteiro 3D](ROADMAP.md) e as [tarefas](TASKS.md).
