@@ -11,3 +11,5 @@ Partir do estilo anime com cel-shading, contorno de tinta e cores elementais de 
 Hoje getCreaturePortrait3D em src/game/models3d.ts gera imagens estáticas dos modelos para a interface. Avaliar uma prévia 3D ao vivo no destaque da equipe e manter miniaturas derivadas do modelo nas listas como proposta de desempenho. Medir o custo antes de decidir.
 
 src/game/renderer.ts e src/game/creatureArt.ts ainda oferecem caminhos 2D. Não ampliar essa versão. Antes de removê-la, testar falha de WebGL e definir uma tela de compatibilidade que permita ao jogador entender o problema e tentar novamente.
+
+Consulte a [prancha da Kitsune Sol e o guia de materiais](art/kitsune_sol/README.md).
