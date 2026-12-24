@@ -1,5 +1,5 @@
 // Lagarta de Guizo: o que é só dela na conversão feita por art/kitsune_sol/3d/montar.mjs
-import { mob, piece, gem, goldCut, GOLD, crack } from '../../mobs/receita.mjs';
+import { mob, piece, gem, goldCut, GOLD, face, crack } from '../../mobs/receita.mjs';
 
 const INDIGO = '#482b9e', LILAC = '#a262de', CREAM = '#fff0e0', PEACH = '#ffd8c6', NIGHT = '#1a1040';
 const pair = { pair: true };
@@ -27,8 +27,8 @@ export default mob({
     const { projector, brush } = tools;
     const view = (part, names, turn) => brush(500, part, 'paint', projector(names, turn));
     // Olhos verde-água sob a pálpebra zangada
-    const { spot, band } = view('body', ['cabeca']);
-    const muzzle = view('body', ['focinho']);
+    const { spot, band } = view('gaze', ['cabeca']);
+    const muzzle = view('gaze', ['focinho']);
     const [x, y] = [66, 210];
     spot(NIGHT, 0.004, x, y, 40, 38, undefined, 20);
     spot('#a4f7e4', 0.006, x, y, 35, 33, undefined, 20);
@@ -39,7 +39,17 @@ export default mob({
     band(INDIGO, 0.017, [[x - 48, y + 4], [x - 16, y + 18], [x + 14, y + 31], [x + 46, y + 40]], [[x - 46, y + 26], [x - 18, y + 46], [x + 14, y + 50], [x + 48, y + 46]], 12, 2);
     band(NIGHT, 0.02, [[x - 46, y - 2], [x - 16, y + 13], [x + 14, y + 26], [x + 52, y + 36]], [[x - 45, y + 8], [x - 18, y + 24], [x + 14, y + 38], [x + 52, y + 42]], 12, 1);
     muzzle.line('#7a3f52', 0.005, [[-13, 158], [-5, 166], [5, 166], [13, 158]], 4.5, 8, [1]);
-    muzzle.spot('#f2a596', 0.005, 0, 180, 5, 4, [1], 10);
+    // Livre: os mesmos olhos bem abertos, com a pálpebra em arco
+    const calm = view('calm', ['cabeca']), lips = face(tools, ['focinho'], 'calm');
+    calm.spot(NIGHT, 0.004, x, y, 40, 40, undefined, 20);
+    calm.spot('#a4f7e4', 0.006, x, y - 1, 35, 35, undefined, 20);
+    calm.spot('#12a79c', 0.009, x - 4, y + 1, 24, 28, undefined, 18);
+    calm.spot('#0a5a66', 0.012, x - 4, y + 5, 15, 19, undefined, 14);
+    calm.spot('#5fe6d2', 0.0145, x - 4, y - 15, 13, 7, undefined, 10);
+    for (const s of [1, -1]) calm.spot('#ffffff', 0.018, s * (x - 4) + 9, y + 14, 8, 8, [1], 10);
+    calm.band(NIGHT, 0.02, [[x - 42, y + 14], [x - 2, y + 37], [x + 42, y + 12]], [[x - 45, y + 19], [x - 2, y + 49], [x + 50, y + 20]], 12, 1);
+    lips.grin('#7a3040', 154, 15, 13);
+    for (const part of ['gaze', 'calm']) view(part, ['focinho']).spot('#f2a596', 0.005, 0, 180, 5, 4, [1], 10);
     // Manchas lilás embaixo de cada gomo, brilho em cima e a estrela do flanco. Perfil: a frente fica à esquerda
     const star = (b, cx, cy) => {
       const [w, h, q] = [23, 36, 8.5];

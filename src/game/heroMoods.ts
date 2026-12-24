@@ -27,7 +27,10 @@ const BELLY_DROP = 0.29;
 /** A mantle sewn to its hood turns less than a wing before the seam shows */
 const CLOTH = 0.3;
 /** Where the dizzy stars go round, for heads whose antlers reach much higher than the skull */
-const STARS_AT: Partial<Record<CreatureVisualId | ComingHero, number>> = { kirion: 1.24, nerissa: 1.34, noctis: 1.3, mochi: 1.12, rokuro: 1.32, kaze: 1.42, salamira: 1.6 };
+const STARS_AT: Partial<Record<CreatureVisualId | ComingHero, number>> = { kirion: 1.24, nerissa: 1.34, noctis: 1.3, mochi: 1.12, rokuro: 1.32, kaze: 1.42, salamira: 1.6, kuro: 1.5, pinguito: 1.6, folhito: 1.62, nimbus: 1.25, zizi: 1.45 };
+
+/** What a sitting hero has in the right flipper would go through the floor: that arm opens this much and is not bent with the legs */
+const ARM_ASIDE: Partial<Record<CreatureVisualId | ComingHero, number>> = { pinguito: 0.95 };
 
 /** `k` runs from 0 to 1, `n` is how big: 1, or less beside a freed boss */
 type Cheer = (rig: AnimatedRig, k: number, n: number) => void;
@@ -73,9 +76,85 @@ const CHEERS: Record<CreatureVisualId | ComingHero, Cheer> = {
     const toast = beat(k, 0.06, 0.24, 0.82, 1);
     rig.body.rotation.z += Math.sin(k * Math.PI * 4) * 0.09 * toast * n;
     rig.body.position.y += (hop(k, 0.08, 0.34) + hop(k, 0.5, 0.76)) * 0.2 * n;
-    rig.arms?.forEach((arm) => (arm.rotation.x -= 0.35 * toast));
+    rig.arms?.forEach((arm) => (arm.rotation.x -= 0.5 * toast));
     rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * Math.PI * 4 - 0.8) * 0.2 * toast));
     nod(rig, -0.1 * toast);
+  },
+  // A festival dance: side to side, one paw up and then the other, a full turn, and both paws up
+  kuro(rig, k, n) {
+    const glad = beat(k, 0.03, 0.14, 0.88, 1);
+    const step = Math.sin(k * Math.PI * 5) * (1 - rise(k, 0.52, 0.6));
+    const proud = rise(k, 0.66, 0.76) * glad;
+    rig.body.rotation.z += step * 0.11 * glad * n;
+    rig.body.rotation.y += rise(k, 0.5, 0.74) * Math.PI * 2;
+    rig.body.position.y += (Math.abs(step) * 0.13 * glad + hop(k, 0.5, 0.76) * 0.3) * n;
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 1 : -1) * (glad * 0.25 + Math.max(0, i ? step : -step) * 1.1 + proud * 1.05)));
+    // The lantern swings outwards only, away from his face
+    rig.tails?.forEach((tail) => (tail.rotation.z -= (0.14 + step * 0.08) * glad));
+    if (rig.pendant) rig.pendant.rotation.z += step * 0.22 * glad + hop(k, 0.5, 0.8) * 0.5;
+    ears(rig, -0.2 * glad);
+    nod(rig, -0.12 * proud);
+  },
+  // Two fast turns with the flippers in, a stop with the right one held high, and a bow to a public that is not there
+  pinguito(rig, k, n) {
+    const glad = beat(k, 0.03, 0.1, 0.9, 1);
+    const whirl = beat(k, 0.06, 0.16, 0.44, 0.54);
+    const high = beat(k, 0.5, 0.58, 0.68, 0.76);
+    const bow = beat(k, 0.7, 0.78, 0.86, 0.97);
+    rig.body.rotation.y += rise(k, 0.06, 0.54) * Math.PI * 4;
+    rig.body.rotation.z += Math.sin(k * Math.PI * 7) * 0.05 * whirl * n;
+    rig.body.position.y += (whirl * 0.05 + hop(k, 0.48, 0.64) * 0.24) * n;
+    rig.body.rotation.x += bow * 0.2;
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += i ? glad * 0.35 + high * 0.8 + bow * 0.5 : -glad * 0.3 - high * 1.35));
+    // Never so high that the ice comes in front of the face
+    if (rig.arms) rig.arms[0].rotation.z = Math.max(-1.25, rig.arms[0].rotation.z);
+    nod(rig, 0.18 * bow - 0.14 * high);
+  },
+  // A belly dance with one fist up, then he dozes off on his feet, wakes with a jump and pretends nothing happened
+  folhito(rig, k, n) {
+    const dance = beat(k, 0.03, 0.1, 0.4, 0.48);
+    const doze = beat(k, 0.46, 0.6, 0.69, 0.72);
+    const awake = beat(k, 0.71, 0.76, 0.92, 1);
+    const sway = Math.sin(k * Math.PI * 12);
+    rig.body.rotation.z += sway * 0.1 * dance * n + 0.11 * doze;
+    rig.body.position.y += (Math.abs(sway) * 0.07 * dance + hop(k, 0.7, 0.84) * 0.24) * n;
+    rig.body.scale.y *= 1 - 0.05 * doze;
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += i ? -0.16 * (dance + awake) : -1.15 * dance - 0.1 * doze - 1.4 * awake));
+    rig.tails?.forEach((tail) => (tail.rotation.z -= sway * 0.16 * dance));
+    ears(rig, 0.6 * doze - 0.25 * awake);
+    nod(rig, 0.34 * doze - 0.1 * awake);
+  },
+  // One, two, three jumps, each higher, as if over a fence; then she nods off for a moment and shakes awake
+  nimbus(rig, k, n) {
+    const jumps = [[0.04, 0.2, 0.7], [0.21, 0.38, 0.9], [0.39, 0.6, 1.25]] as const;
+    let air = 0;
+    for (const [from, to, high] of jumps) air += hop(k, from, to) * high;
+    rig.body.position.y += air * 0.25 * n;
+    rig.body.rotation.x += air ? Math.cos(((k * 6) % 1) * Math.PI) * 0.06 : 0;
+    rig.body.rotation.y += rise(k, 0.4, 0.59) * Math.PI * 2;
+    rig.legs?.forEach((leg, i) => (leg.rotation.x += (i < 2 ? -0.55 : 0.55) * Math.min(1, air)));
+    const doze = beat(k, 0.62, 0.74, 0.8, 0.84);
+    const shake = beat(k, 0.82, 0.86, 0.92, 0.99);
+    nod(rig, 0.36 * doze);
+    rig.body.rotation.z += Math.sin(k * 120) * 0.07 * shake * n;
+    ears(rig, 0.7 * doze - 0.4 * Math.min(1, air));
+    rig.tails?.forEach((bell) => (bell.rotation.z += Math.sin(k * 70) * (0.35 * Math.min(1, air) + 0.45 * shake)));
+  },
+  // Swings the lantern to one side and the other as if waving, then loops the loop in the air and lands with it held out
+  zizi(rig, k, n) {
+    const wave = Math.sin(rise(k, 0.04, 0.44) * Math.PI * 4);
+    const loop = hop(k, 0.46, 0.8);
+    rig.arms?.forEach((arm) => {
+      arm.rotation.z += wave * 0.55;
+      arm.rotation.x -= 0.35 * beat(k, 0.02, 0.1, 0.4, 0.5) + 0.6 * loop + 0.75 * beat(k, 0.8, 0.86, 0.94, 1);
+    });
+    rig.body.rotation.z -= wave * 0.13 * n;
+    rig.body.position.y += (Math.abs(wave) * 0.07 + loop * 0.42) * n;
+    rig.body.rotation.y += rise(k, 0.48, 0.79) * Math.PI * 2;
+    rig.body.rotation.x += 0.2 * loop * n;
+    ears(rig, 0.3 * loop - 0.25 * hop(k, 0.8, 0.98));
+    nod(rig, -0.12 * loop);
+    open(rig, (0.2 + Math.sin(k * 130) * 0.28) * beat(k, 0.02, 0.08, 0.8, 0.95));
   },
   // Springs up in a full turn with the scarf flying, and lands with one arm raised
   kaze(rig, k, n) {
@@ -255,8 +334,8 @@ interface Seat {
 }
 
 /** The figures have no knees: copies of the trunk with everything under the hip turned forward, made once per fall */
-function bendLegs({ body, leftWing, rightWing, head, halo, orbiters, tails = [], ears: tips = [] }: AnimatedRig, size: number): Seat {
-  const apart = new Set<THREE.Object3D | undefined>([leftWing, rightWing, head, halo, orbiters, ...tails, ...tips]);
+function bendLegs({ body, leftWing, rightWing, head, halo, orbiters, tails = [], ears: tips = [] }: AnimatedRig, size: number, aside?: THREE.Object3D): Seat {
+  const apart = new Set<THREE.Object3D | undefined>([leftWing, rightWing, head, halo, orbiters, aside, ...tails, ...tips]);
   const pieces: Seat['pieces'] = [];
   const hip = HIP / size;
   let lowest = Infinity;
@@ -409,7 +488,8 @@ export class HeroMood {
   /** Lands on the floor with a small bounce and stays there, head going round under the stars */
   private sit({ dt, still, light }: HeroState): void {
     const { rig } = this;
-    this.seat ??= rig.bubble ? { pieces: [], drop: 0 } : rig.legs ? { pieces: [], drop: BELLY_DROP } : ROBED.has(this.id) ? { pieces: [], drop: ROBE_DROP } : bendLegs(rig, this.home[0].node.scale.y);
+    const aside = ARM_ASIDE[this.id];
+    this.seat ??= rig.bubble ? { pieces: [], drop: 0 } : rig.legs ? { pieces: [], drop: BELLY_DROP } : ROBED.has(this.id) ? { pieces: [], drop: ROBE_DROP } : bendLegs(rig, this.home[0].node.scale.y, aside ? rig.arms?.[0] : undefined);
     this.sat = still ? SIT_S : Math.min(SIT_S, this.sat + dt);
     const k = this.sat / SIT_S;
     const down = rise(k, 0.1, 0.6);
@@ -441,8 +521,11 @@ export class HeroMood {
     }
     ears(rig, 0.6 * down);
     arms(rig, -0.2 * down);
+    if (aside && rig.arms) rig.arms[0].rotation.z -= aside * down;
     // A long tail lies along the floor instead of going through it
-    if (rig.drape) rig.tails?.forEach((tail) => (tail.rotation.z += 1.05 * down));
+    // What hangs from a tail has to come down beside the figure, not over its head
+    if (rig.drape && !aside) rig.tails?.forEach((tail) => (tail.rotation.z += (rig.pendant ? -0.42 : 1.05) * down));
+    if (rig.pendant) rig.pendant.rotation.z += 0.42 * down;
     open(rig, -0.4 * down);
     if (k < 0.6) return;
     if (!this.stars) {

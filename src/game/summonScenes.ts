@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ComingHero } from './creatureMeshes';
 import type { AnimatedRig } from './models3d';
-import { Sketch, beat, lightning, moveInk, star } from './skillMoves';
+import { Sketch, beat, broadLeaf, cloudlet, lightning, moveInk, star } from './skillMoves';
 import type { CreatureVisualId } from './types';
 
 // What surrounds a legendary hero while it is revealed in the summon. Everything goes into `holder`, whose owner disposes
@@ -274,6 +274,467 @@ export const SUMMON_SCENES: Partial<Record<CreatureVisualId | ComingHero, Summon
       });
       ring.scale.setScalar(0.8 + emerged * 0.3);
       ring.material.opacity = 0.35 + emerged * 0.65;
+    };
+  },
+
+  // Kuro keeps the last festival alight: two stalls, fireworks, and strings of paper lanterns that he lights one by one
+  kuro(holder) {
+    const INK = '#201633';
+    const quad = (s: Sketch, x0: number, y0: number, x1: number, y1: number, z: number, color: string): Sketch => s.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], color).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], color);
+    const dusk = put(holder, new Sketch().arc([0, 0, 0], 0, 1.75, 0, Math.PI * 2, 40, '#ff7a1c', [0.75, 0], false));
+    // Fireworks: petals of light around an empty heart
+    const bursts = [[-0.95, 2.72, 0.62, '#ffdf38', '#ff5a2a'], [0.98, 2.86, 0.55, '#ff8fb0', '#e62a68'], [0.08, 3.12, 0.72, '#fff0b0', '#ff9020']].map(([x, y, size, tip, root], i) => {
+      const s = new Sketch();
+      for (let p = 0; p < 14; p++) {
+        const a = (p / 14) * Math.PI * 2;
+        const far = Number(size) * (p % 2 ? 0.72 : 1);
+        const at = (r: number, off: number) => [Math.cos(a + off) * r, Math.sin(a + off) * r, 0] as const;
+        s.leaf(at(far * 0.34, 0), at(far * 0.8, -0.07), at(far * 0.8, 0.07), String(root), [0, 1, 1]).leaf(at(far * 0.8, -0.07), at(far, 0), at(far * 0.8, 0.07), String(tip));
+        s.arc([Math.cos(a) * far * 1.12, Math.sin(a) * far * 1.12, 0], 0, 0.022, 0, Math.PI * 2, 6, String(tip), [1, 1], false);
+      }
+      const mesh = put(holder, s);
+      mesh.position.set(Number(x), Number(y), -1.3 - i * 0.02);
+      return mesh;
+    });
+    const stalls = [-1, 1].map((side) => {
+      const s = new Sketch();
+      for (const x of [-0.36, 0.36]) quad(quad(s, x - 0.045, 0, x + 0.045, 1.2, 0, INK), x - 0.025, 0, x + 0.025, 1.2, 0.004, '#a5674a');
+      quad(quad(s, -0.46, 0, 0.46, 0.5, 0.01, INK), -0.435, 0.02, 0.435, 0.4, 0.014, '#7a2b48');
+      quad(s, -0.435, 0.41, 0.435, 0.475, 0.014, '#c98a5a');
+      // Striped awning with a scalloped edge
+      for (const [grow, z] of [[0.025, 0.02], [0, 0.026]] as const) for (let i = 0; i < 6; i++) {
+        const [x0, x1] = [-0.51 + i * 0.17, -0.34 + i * 0.17];
+        const color = grow ? INK : i % 2 ? '#fff0d8' : '#e62a38';
+        const top = (x: number): number => x * 0.78;
+        s.leaf([x0 - grow, 1.16, z], [x1 + grow, 1.16, z], [top(x1) + grow, 1.5 + grow, z], color).leaf([x0 - grow, 1.16, z], [top(x1) + grow, 1.5 + grow, z], [top(x0) - grow, 1.5 + grow, z], color);
+        s.arc([(x0 + x1) / 2, 1.165, z], 0, 0.085 + grow, Math.PI, Math.PI * 2, 8, color, [1, 1], false);
+      }
+      const mesh = put(holder, s);
+      mesh.position.set(side * 1.08, 0, -0.95);
+      return mesh;
+    });
+    // Two strings: every lantern hangs dark until its turn
+    const HANG = [[-1.28, 2.3], [-0.86, 2.08], [-0.42, 1.98], [0.02, 2.0], [0.46, 2.09], [0.88, 2.24], [1.3, 2.46], [-1.12, 0.96], [1.12, 0.96]] as const;
+    const rope = new Sketch().ribbon(Array.from({ length: 19 }, (_, i) => { const x = -1.75 + i * 0.195; return [x, 2.19 + 0.13 * (x + 0.2) ** 2 + 0.05 * x, 0] as const; }), () => 0.014, [0, 1, 0], INK, () => 1);
+    const paper = (s: Sketch, x: number, y: number, r: number, lit: boolean): Sketch => {
+      if (lit) s.arc([x, y, 0], r, r * 2.1, 0, Math.PI * 2, 20, '#ffb03a', [0.6, 0], false);
+      s.arc([x, y, 0.004], 0, r * 1.13, 0, Math.PI * 2, 20, INK, [1, 1], false).arc([x, y, 0.008], 0, r, 0, Math.PI * 2, 20, lit ? '#f02a22' : '#6d1c3c', [1, 1], false);
+      if (lit) s.arc([x, y, 0.01], 0, r * 0.7, 0, Math.PI * 2, 16, '#ff7a1c', [1, 1], false).arc([x, y, 0.012], 0, r * 0.36, 0, Math.PI * 2, 12, '#ffcb45', [1, 1], false);
+      for (const v of [-0.55, -0.18, 0.18, 0.55]) { const w = Math.sqrt(1 - v * v) * r * 0.97; quad(s, x - w, y + v * r - r * 0.035, x + w, y + v * r + r * 0.035, 0.016, lit ? '#a3122a' : '#48122c'); }
+      for (const v of [-1.02, 0.86]) quad(s, x - r * 0.45, y + v * r, x + r * 0.45, y + (v + 0.17) * r, 0.02, lit ? '#ffc31a' : '#8a5a2a');
+      return s;
+    };
+    HANG.forEach(([x, y], i) => paper(rope, x, y, i > 6 ? 0.1 : 0.15, false));
+    const string = put(holder, rope);
+    string.position.z = -0.8;
+    const lights = HANG.map(([x, y], i) => {
+      const mesh = put(holder, paper(new Sketch(), 0, 0, i > 6 ? 0.1 : 0.15, true));
+      mesh.position.set(x, y, -0.77);
+      return mesh;
+    });
+    const ring = put(holder, new Sketch().arc([0, 0.03, 0], 0.62, 1.06, 0, Math.PI * 2, 36, '#ff5a2a', [0, 0.8]).arc([0, 0.03, 0], 1.06, 1.13, 0, Math.PI * 2, 36, '#ffc91a', [1, 1]));
+    const sparkInk = moveInk();
+    const sparkGeo = new Sketch().leaf([-0.03, 0, 0], [0, -0.045, 0], [0.03, 0, 0], '#ff7d1a').leaf([-0.03, 0, 0], [0.03, 0, 0], [0, 0.06, 0], '#ffdf38').geometry();
+    const sparks = Array.from({ length: 14 }, (_, i) => {
+      const mesh = new THREE.Mesh(sparkGeo, sparkInk);
+      const one = { mesh, x: (i % 2 ? 1 : -1) * (0.55 + ((i * 0.37) % 0.75)), y: (i * 0.43) % 2.6, fast: 0.3 + (i % 4) * 0.09 };
+      mesh.position.set(one.x, one.y, -0.45 - (i % 4) * 0.08);
+      mesh.scale.setScalar(0.8 + (i % 3) * 0.4);
+      holder.add(mesh);
+      return one;
+    });
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.7 + emerged * 0.5);
+      dusk.position.set(0, 1.05, -1.4);
+      dusk.material.opacity = here;
+      stalls.forEach((stall, i) => {
+        stall.position.x = (i ? 1 : -1) * (1.08 + (1 - here) * 0.5);
+        stall.material.opacity = Math.max(0, here * 1.5 - 0.5);
+      });
+      string.material.opacity = Math.min(1, here * 2);
+      lights.forEach((light, i) => {
+        // From one end to the other; the small ones in the stalls last, as he steps out
+        const lit = quiet ? 1 : i > 6 ? Math.min(1, emerged * 3) : beat(here, 0.1 + i * 0.09, 0.18 + i * 0.09, 2, 3);
+        light.visible = lit > 0;
+        light.material.opacity = lit * (quiet ? 1 : 0.93 + 0.07 * Math.sin(total * 7 + i * 1.7));
+      });
+      bursts.forEach((burst, i) => {
+        // Each one opens, hangs for a moment and fades
+        const t = quiet ? 0.45 : (total * 0.42 + i * 0.36) % 1;
+        burst.scale.setScalar(quiet ? 1 : 0.15 + 0.85 * (1 - (1 - Math.min(1, t * 1.8)) ** 3));
+        burst.material.opacity = Math.min(1, emerged * 2) * (quiet ? 0.8 : beat(t, 0, 0.08, 0.5, 0.95));
+      });
+      ring.scale.setScalar(0.8 + emerged * 0.3);
+      ring.material.opacity = 0.35 + emerged * 0.65;
+      sparkInk.opacity = here;
+      if (quiet) return;
+      for (const { mesh, x, y, fast } of sparks) {
+        mesh.position.y = (y + total * fast) % 2.6;
+        mesh.position.x = x + Math.sin(total * 1.8 + y * 5) * 0.06;
+      }
+    };
+  },
+
+  // Zizi's way home: a path through the night whose lanterns light up one pair after another, up to a small lit house
+  zizi(holder) {
+    const HILL = '#2b2460';
+    const back = new Sketch().arc([0, 1.55, 0], 0, 1.75, 0, Math.PI * 2, 48, '#241d52', [0.95, 0], false);
+    for (const [i, [x, y, r]] of ([[-1.05, 2.85, 0.06], [0.95, 2.95, 0.07], [-0.62, 3.2, 0.05], [0.55, 3.3, 0.05], [1.3, 2.4, 0.05], [-1.35, 2.3, 0.05]] as const).entries()) star(back, [x, y, 0.004], r, r * 0.4, 4, i % 2 ? '#fff6c4' : '#b9b3ff', 1);
+    const sky = put(holder, back);
+    sky.position.z = -1.8;
+    // The path winds up behind her: [x, y, half width]
+    const ROAD = [[0, -0.05, 0.75], [0.12, 0.6, 0.62], [-0.14, 1.25, 0.5], [0.16, 1.85, 0.36], [-0.06, 2.3, 0.23], [0.04, 2.62, 0.13]] as const;
+    const road = new Sketch();
+    const middle = new THREE.CatmullRomCurve3(ROAD.map(([x, y, w]) => new THREE.Vector3(x, y, w))).getPoints(24);
+    for (const [grow, z, color] of [[0.05, 0, '#1b1540'], [0, 0.004, '#8a6bb8'], [-0.14, 0.008, '#a98ad2']] as const) {
+      for (let i = 0; i < middle.length - 1; i++) {
+        const [p, q] = [middle[i], middle[i + 1]];
+        const [a, b] = [p.z * (1 + Math.min(0, grow) * 2) + Math.max(0, grow), q.z * (1 + Math.min(0, grow) * 2) + Math.max(0, grow)];
+        road.leaf([p.x - a, p.y, z], [p.x + a, p.y, z], [q.x + b, q.y, z], color).leaf([p.x - a, p.y, z], [q.x + b, q.y, z], [q.x - b, q.y, z], color);
+      }
+    }
+    // Round bushes on both sides
+    for (const side of [-1, 1]) for (const [x, y, r] of [[1.25, 0.35, 0.4], [1.3, 1.05, 0.34], [1.05, 1.62, 0.27], [0.75, 2.12, 0.2]] as const) cloudlet(road, [side * x, y, 0.012], r, [[-0.5, 0, 0.5], [0.5, 0, 0.5], [0, 0.3, 0.6]], ['#1b1540', HILL, '#40358a']);
+    const path = put(holder, road);
+    path.position.z = -1.72;
+    const home = new Sketch();
+    for (const [grow, z, wall, roof] of [[0.02, 0, '#1b1540', '#1b1540'], [0, 0.004, '#f3d9a4', '#c4572f']] as const) {
+      home.leaf([-0.13 - grow, -grow, z], [0.13 + grow, -grow, z], [0.13 + grow, 0.2, z], wall).leaf([-0.13 - grow, -grow, z], [0.13 + grow, 0.2, z], [-0.13 - grow, 0.2, z], wall);
+      home.leaf([-0.2 - grow * 2, 0.18 - grow, z + 0.001], [0.2 + grow * 2, 0.18 - grow, z + 0.001], [0, 0.4 + grow * 1.6, z + 0.001], roof);
+    }
+    home.arc([0, 0.09, 0.008], 0, 0.06, 0, Math.PI * 2, 14, '#ffe01e', [1, 1], false).arc([0, 0.12, -0.002], 0.05, 0.5, 0, Math.PI * 2, 24, '#ffd84a', [0.55, 0], false);
+    const house = put(holder, home);
+    house.position.set(0.04, 2.6, -1.68);
+    house.scale.setScalar(1.15);
+    // Lanterns in pairs, near to far: [x, y, z, size]
+    const POSTS = [[1.02, 0.08, -0.95, 0.95], [0.98, 1.02, -1.3, 0.7], [0.74, 1.72, -1.55, 0.5], [0.42, 2.26, -1.64, 0.36]] as const;
+    const dark = new Sketch();
+    const lit = POSTS.map(([x, y, z, size]) => {
+      const light = new Sketch();
+      for (const side of [-1, 1]) {
+        const at = (dx: number, dy: number, dz: number): readonly [number, number, number] => [side * x + dx * size, y + dy * size, z + dz];
+        dark.leaf(at(-0.035, 0, 0), at(0.035, 0, 0), at(0.025, 0.5, 0), '#2c3f74').leaf(at(-0.035, 0, 0), at(0.025, 0.5, 0), at(-0.025, 0.5, 0), '#2c3f74');
+        dark.arc(at(0, 0.66, 0.002), 0, 0.2 * size, 0, Math.PI * 2, 18, '#1b2750', [1, 1], false).leaf(at(-0.13, 0.82, 0.003), at(0.13, 0.82, 0.003), at(0, 0.97, 0.003), '#2c3f74').arc(at(0, 0.66, 0.004), 0, 0.15 * size, 0, Math.PI * 2, 18, '#4b5488', [1, 1], false);
+        light.arc(at(0, 0.66, 0.006), 0.13 * size, 0.55 * size, 0, Math.PI * 2, 24, '#ffd84a', [0.6, 0], false).arc(at(0, 0.66, 0.008), 0, 0.155 * size, 0, Math.PI * 2, 18, '#ffe01e', [1, 1], false).arc(at(-0.04, 0.71, 0.01), 0, 0.055 * size, 0, Math.PI * 2, 12, '#fffbd0', [1, 1], false);
+      }
+      return put(holder, light);
+    });
+    const posts = put(holder, dark);
+    const ring = put(holder, new Sketch().arc([0, 0.03, 0], 0, 1.06, 0, Math.PI * 2, 40, '#ffe98a', [0.85, 0.5]).arc([0, 0.03, 0], 1.06, 1.13, 0, Math.PI * 2, 40, '#33284f', [1, 1]));
+    const spark = moveInk();
+    const dot = new Sketch().arc([0, 0, 0], 0.02, 0.085, 0, Math.PI * 2, 12, '#ffe01e', [0.7, 0], false).arc([0, 0, 0.002], 0, 0.03, 0, Math.PI * 2, 10, '#fffbd0', [1, 1], false).geometry();
+    const flies = Array.from({ length: 9 }, (_, i) => {
+      const mesh = new THREE.Mesh(dot, spark);
+      const one = { mesh, x: -1.2 + ((i * 0.618) % 1) * 2.4, y: 0.35 + ((i * 0.41) % 1) * 2.1 };
+      mesh.position.set(one.x, one.y, i % 3 ? -0.6 : 0.55);
+      holder.add(mesh);
+      return one;
+    });
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.7 + emerged * 0.5);
+      for (const mesh of [sky, path, posts]) mesh.material.opacity = here;
+      // Now and then all of them blink twice: it is how she calls whoever is lost
+      const t = total % 3.4;
+      const blink = quiet ? 0 : beat(t, 2.5, 2.58, 2.62, 2.72) + beat(t, 2.84, 2.92, 2.96, 3.06);
+      lit.forEach((mesh, i) => (mesh.material.opacity = quiet ? 1 : THREE.MathUtils.smoothstep(silhouette * 0.45 + emerged, 0.15 + i * 0.26, 0.38 + i * 0.26) * (1 - blink * 0.85)));
+      house.material.opacity = quiet ? 1 : THREE.MathUtils.smoothstep(emerged, 0.75, 1);
+      ring.scale.setScalar(0.8 + emerged * 0.3);
+      ring.material.opacity = 0.35 + emerged * 0.65;
+      spark.opacity = here * (1 - blink * 0.85);
+      if (quiet) return;
+      flies.forEach(({ mesh, x, y }, i) => {
+        mesh.position.x = x + Math.sin(total * 0.7 + i * 2.1) * 0.22;
+        mesh.position.y = y + Math.sin(total * 1.1 + i * 1.3) * 0.16;
+      });
+    };
+  },
+
+  // Nimbus's night: a round moon over a sea of clouds, and small sheep that jump a fence while she counts them
+  nimbus(holder) {
+    const moon = put(holder, new Sketch().arc([0, 0, 0], 0.78, 1.25, 0, Math.PI * 2, 40, '#fff2a8', [0.45, 0], false).arc([0, 0, 0.004], 0, 0.8, 0, Math.PI * 2, 40, '#ffefa0', [1, 1], false).arc([-0.24, 0.2, 0.008], 0, 0.15, 0, Math.PI * 2, 16, '#ffdf74', [1, 1], false).arc([0.28, -0.12, 0.008], 0, 0.11, 0, Math.PI * 2, 16, '#ffdf74', [1, 1], false).arc([0.12, 0.38, 0.008], 0, 0.07, 0, Math.PI * 2, 12, '#ffdf74', [1, 1], false));
+    moon.position.set(0, 1.72, -1.7);
+    const night = new Sketch();
+    for (const [i, [x, y, r]] of ([[-1.2, 2.5, 0.09], [1.15, 2.7, 0.11], [-0.95, 3.1, 0.06], [0.5, 3.05, 0.07], [1.35, 1.95, 0.06], [-1.35, 1.75, 0.06]] as const).entries()) star(night, [x, y, 0], r, r * 0.42, i % 2 ? 4 : 5, i % 2 ? '#d8fff0' : '#ffe680', 1);
+    const stars = put(holder, night);
+    stars.position.z = -1.68;
+    const BANK = [[-0.5, 0, 0.42], [0.45, 0.04, 0.46], [0, 0.16, 0.5], [-0.95, -0.1, 0.32], [0.95, -0.1, 0.34]] as const;
+    // [x, y, z, size, tones]
+    const NEAR = ['#4fc994', '#b6f8cd', '#f2fff7'] as const;
+    const DISTANT = ['#3a9c86', '#7fdcb4', '#aef3cf'] as const;
+    const banks = ([[-0.85, 0.42, -1.5, 0.85, DISTANT], [0.9, 0.46, -1.48, 0.85, DISTANT], [-1.05, 0.12, -1.0, 0.62, NEAR], [1.05, 0.12, -0.98, 0.62, NEAR]] as const).map(([x, y, z, size, tones]) => {
+      const mesh = put(holder, cloudlet(new Sketch(), [0, 0, 0], size, BANK, tones));
+      mesh.position.set(x, y, z);
+      return mesh;
+    });
+    const rail = new Sketch();
+    const bar = (x0: number, y0: number, x1: number, y1: number, z: number, color: string): void => { rail.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], color).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], color); };
+    for (const [grow, z, color] of [[0.022, 0, '#7a5a1c'], [0, 0.004, '#ffd873']] as const) {
+      for (const y of [0.14, 0.3]) bar(-0.4 - grow, y - 0.03 - grow, 0.4 + grow, y + 0.03 + grow, z, color);
+      for (const x of [-0.28, 0, 0.28]) bar(x - 0.035 - grow, -grow, x + 0.035 + grow, 0.44 + grow, z + 0.001, color);
+    }
+    const fence = put(holder, rail);
+    fence.position.set(0, 2.42, -1.4);
+    fence.scale.setScalar(0.8);
+    const lamb = new Sketch();
+    for (const x of [-0.13, -0.05, 0.06, 0.14]) lamb.leaf([x - 0.026, -0.22, 0], [x + 0.026, -0.22, 0], [x + 0.03, 0, 0], '#0d6a52').leaf([x - 0.026, -0.22, 0], [x + 0.03, 0, 0], [x - 0.03, 0, 0], '#0d6a52');
+    cloudlet(lamb, [0, 0, 0.004], 0.3, [[-0.5, 0, 0.4], [0.5, 0, 0.4], [0, 0.22, 0.5], [0, -0.14, 0.42]], ['#0b5a45', '#b6f8cd', '#f4fff8']);
+    lamb.arc([0.25, 0.05, 0.02], 0, 0.1, 0, Math.PI * 2, 14, '#0d6a52', [1, 1], false).arc([0.27, 0.07, 0.024], 0, 0.02, 0, Math.PI * 2, 8, '#f4fff8', [1, 1], false);
+    const lambs = [0, 1, 2].map((i) => {
+      const mesh = put(holder, lamb);
+      mesh.position.set(-0.8 + i * 0.8, i === 1 ? 3 : 2.6, -1.38 + i * 0.01);
+      return mesh;
+    });
+    const ring = put(holder, new Sketch().arc([0, 0.03, 0], 0, 1.06, 0, Math.PI * 2, 40, '#c9ffe2', [0.8, 0.6]).arc([0, 0.03, 0], 1.06, 1.13, 0, Math.PI * 2, 40, '#ffd873', [1, 1]));
+    const cotton = moveInk();
+    const tuft = cloudlet(new Sketch(), [0, 0, 0], 0.075, [[-0.5, 0, 0.5], [0.5, 0, 0.5], [0, 0.3, 0.6]], ['', '#c9ffe2', '#ffffff']).geometry();
+    const flying = Array.from({ length: 10 }, (_, i) => {
+      const mesh = new THREE.Mesh(tuft, cotton);
+      const one = { mesh, x: -1.25 + ((i * 0.618) % 1) * 2.5, y: (i * 0.41) % 2.6, fast: 0.12 + (i % 4) * 0.04 };
+      mesh.position.set(one.x, one.y, i % 3 ? -0.6 : 0.55);
+      holder.add(mesh);
+      return one;
+    });
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.7 + emerged * 0.5);
+      moon.scale.setScalar(0.7 + here * 0.3);
+      moon.material.opacity = here;
+      stars.material.opacity = here * (quiet ? 1 : 0.8 + Math.sin(total * 2.4) * 0.2);
+      banks.forEach((bank, i) => {
+        const side = i % 2 ? 1 : -1;
+        bank.position.x = side * ((i < 2 ? 0.88 : 1.05) + (1 - here) * 0.8) + (quiet ? 0 : Math.sin(total * 0.5 + i) * 0.05);
+        bank.material.opacity = here;
+      });
+      fence.material.opacity = here;
+      lambs.forEach((mesh, i) => {
+        if (!quiet) {
+          // One after the other, for ever: that is the point of counting them
+          const t = (total * 0.3 + i / 3) % 1;
+          mesh.position.x = -1.45 + t * 2.9;
+          const leap = Math.max(0, 1 - Math.abs(t - 0.5) / 0.2);
+          mesh.position.y = 2.62 + Math.sin((leap * Math.PI) / 2) * 0.52 + Math.abs(Math.sin(t * 22)) * 0.05 * (leap ? 0 : 1);
+          mesh.rotation.z = leap ? (0.5 - t) * 1.6 : 0;
+          mesh.material.opacity = here * beat(t, 0, 0.1, 0.9, 1);
+        }
+      });
+      ring.scale.setScalar(0.8 + emerged * 0.3);
+      ring.material.opacity = 0.35 + emerged * 0.65;
+      cotton.opacity = here;
+      if (quiet) return;
+      for (const { mesh, x, y, fast } of flying) {
+        mesh.position.y = (y + total * fast) % 2.6;
+        mesh.position.x = x + Math.sin(total * 0.8 + y * 5) * 0.16;
+      }
+    };
+  },
+
+  // Folhito's clearing: great leaves open like a fan behind him, sun comes through, and he stands on a round of grass
+  folhito(holder) {
+    const shafts = [[-0.95, 0.5], [-0.1, 0.62], [0.85, 0.5]].map(([x, wide], i) => {
+      const s = new Sketch().leaf([x - wide * 0.35 + 0.7, 4.6, 0], [x - wide, 0, 0], [x + wide, 0, 0], '#fff2a0', [0.7, 0, 0]).leaf([x - wide * 0.35 + 0.7, 4.6, 0], [x + wide, 0, 0], [x + wide * 0.35 + 0.7, 4.6, 0], '#fff2a0', [0.7, 0, 0.7]);
+      const mesh = put(holder, s);
+      mesh.position.z = -1.7 + i * 0.02;
+      return mesh;
+    });
+    // [side tilt, height, tones]: from the outside in, the tall one last
+    const DARK = ['#0b6b3a', '#0f9650', '#2cc474', '#8fdc4e'] as const;
+    const LIGHT = ['#ffd23c', '#17b560', '#6fee9a', '#c8f56a'] as const;
+    const FAN = [[1.18, 1.75, DARK], [-1.18, 1.75, DARK], [0.78, 2.15, LIGHT], [-0.78, 2.15, LIGHT], [0.38, 2.45, DARK], [-0.38, 2.45, DARK], [0, 2.75, LIGHT]] as const;
+    const fan = FAN.map(([tilt, high, tones], i) => {
+      const mesh = put(holder, broadLeaf(new Sketch(), [0, 0, 0], high, high * 0.25, -Math.sign(tilt) * 0.12, tones));
+      mesh.position.set(-tilt * 0.22, 0.08, -1.25 + i * 0.05);
+      return mesh;
+    });
+    const lawn = put(holder, new Sketch().arc([0, 0.03, 0], 0, 1.08, 0, Math.PI * 2, 40, '#8fe07a', [0.85, 0.7]).arc([0, 0.03, 0], 1.08, 1.15, 0, Math.PI * 2, 40, '#ffd23c', [1, 1]));
+    // Tufts and small flowers round the edge
+    const edge = new Sketch();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + 0.1;
+      const [x, z] = [Math.cos(a) * 1.02, Math.sin(a) * 1.02];
+      if (z > 0.55 && Math.abs(x) < 0.45) continue;
+      for (const d of [-0.06, 0, 0.06]) edge.leaf([x + d - 0.025, 0.03, z], [x + d + 0.025, 0.03, z], [x + d * 2, 0.16 + (d ? 0 : 0.07), z], d ? '#17b560' : '#3ddc84');
+      if (i % 3 === 0) star(edge, [x + 0.03, 0.27, z + 0.01], 0.07, 0.03, 5, i % 2 ? '#fff6e0' : '#ffd23c', 1);
+    }
+    const tufts = put(holder, edge);
+    const drift = moveInk();
+    const small = new Sketch().leaf([0, -0.09, 0], [0.042, 0, 0], [0, 0.09, 0], '#17b560').leaf([0, -0.09, 0], [0, 0.09, 0], [-0.042, 0, 0], '#8ff0a8').geometry();
+    const falling = Array.from({ length: 12 }, (_, i) => {
+      const mesh = new THREE.Mesh(small, drift);
+      const one = { mesh, x: -1.3 + ((i * 0.618) % 1) * 2.6, y: (i * 0.41) % 3, fast: 0.24 + (i % 4) * 0.06 };
+      mesh.position.set(one.x, one.y, i % 3 ? -0.55 : 0.5);
+      mesh.rotation.z = i;
+      holder.add(mesh);
+      return one;
+    });
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.7 + emerged * 0.5);
+      shafts.forEach((shaft, i) => (shaft.material.opacity = here * (quiet ? 0.7 : 0.62 + Math.sin(total * 0.8 + i * 2) * 0.16)));
+      fan.forEach((leaf, i) => {
+        const pair = i >> 1;
+        // The tallest one opens when he steps out
+        const grown = quiet ? 1 : i === 6 ? Math.min(1, emerged * 2.5) : beat(here, 0.1 + pair * 0.18, 0.3 + pair * 0.18, 2, 3);
+        leaf.visible = grown > 0;
+        leaf.scale.setScalar(Math.max(0.001, grown));
+        leaf.rotation.z = FAN[i][0] * (0.25 + grown * 0.75) + (quiet ? 0 : Math.sin(total * 1.1 + i) * 0.025);
+      });
+      lawn.scale.setScalar(0.8 + emerged * 0.3);
+      lawn.material.opacity = 0.35 + emerged * 0.65;
+      tufts.scale.set(0.8 + emerged * 0.3, Math.max(0.001, emerged), 0.8 + emerged * 0.3);
+      drift.opacity = here;
+      if (quiet) return;
+      for (const { mesh, x, y, fast } of falling) {
+        mesh.position.y = 3 - ((y + total * fast) % 3);
+        mesh.position.x = x + Math.sin(total * 1.3 + y * 5) * 0.22;
+        mesh.rotation.set(total * fast * 3, total * 0.9 + y, Math.sin(total * 1.3 + y * 5) * 0.9);
+      }
+    };
+  },
+
+  // Pinguito's rink at night: green lights in the sky, a crown of ice that grows round him, snow, and the line of his skates
+  pinguito(holder) {
+    const INK = '#123a86';
+    const veils = [['#3df0c0', 2.5, 0.2, 0.62], ['#29cfff', 2.05, 0.9, 0.5], ['#8f7cff', 2.95, 1.7, 0.42]].map(([color, y, shift, high], i) => {
+      const s = new Sketch();
+      const at = (n: number) => { const x = -1.9 + (n / 20) * 3.8; return [x, Number(y) + Math.sin(x * 1.7 + Number(shift)) * 0.2] as const; };
+      for (let n = 0; n < 20; n++) {
+        const [[x0, y0], [x1, y1]] = [at(n), at(n + 1)];
+        const h = Number(high);
+        s.leaf([x0, y0, 0], [x1, y1, 0], [x1, y1 + h, 0], String(color), [0.85, 0.85, 0]).leaf([x0, y0, 0], [x1, y1 + h, 0], [x0, y0 + h, 0], String(color), [0.85, 0, 0]);
+        s.leaf([x0, y0, 0], [x1, y1 - h * 0.3, 0], [x1, y1, 0], String(color), [0.85, 0, 0.85]).leaf([x0, y0, 0], [x0, y0 - h * 0.3, 0], [x1, y1 - h * 0.3, 0], String(color), [0.85, 0, 0]);
+      }
+      const mesh = put(holder, s);
+      mesh.position.z = -1.6 + i * 0.03;
+      return mesh;
+    });
+    const BLOCKS = [[-0.55, 1.5, 0.17, -0.1], [0.55, 1.5, 0.17, 0.1], [-0.92, 1.15, 0.17, -0.2], [0.92, 1.15, 0.17, 0.2], [-1.22, 0.7, 0.14, -0.32], [1.22, 0.7, 0.14, 0.32]] as const;
+    const blocks = BLOCKS.map(([x, high, r, lean], i) => {
+      const mesh = put(holder, new Sketch().solid([0, 0, 0], [[0, r * 0.85], [high * 0.72, r], [high, 0]], 6, ['#2b9fe0', '#74d8f7', '#dcfaff'], { ink: INK, lean: [lean, 0], edge: 0.024, spin: 0.4 + i * 0.7 }));
+      mesh.position.set(x, 0, -0.85 + (i >> 1) * 0.1);
+      return mesh;
+    });
+    const ring = put(holder, new Sketch().arc([0, 0.03, 0], 0, 1.06, 0, Math.PI * 2, 40, '#bff4ff', [0.75, 0.55]).arc([0, 0.03, 0], 1.06, 1.13, 0, Math.PI * 2, 40, '#29cfff', [1, 1]));
+    // An eight left on the ice by the skates
+    const eight = new Sketch();
+    for (let i = 0; i < 40; i++) {
+      const at = (n: number, d: number) => { const a = (n / 40) * Math.PI * 2; return [Math.sin(a) * (0.86 + d), 0.036, Math.sin(a * 2) * (0.42 + d) + 0.28] as const; };
+      eight.leaf(at(i, -0.02), at(i, 0.02), at(i + 1, 0.02), '#ffffff').leaf(at(i, -0.02), at(i + 1, 0.02), at(i + 1, -0.02), '#ffffff');
+    }
+    const lines = put(holder, eight);
+    const flakeInk = moveInk();
+    const flake = new Sketch();
+    for (let a = 0; a < 3; a++) {
+      const [c, n] = [Math.cos((a * Math.PI) / 3), Math.sin((a * Math.PI) / 3)];
+      flake.leaf([-c * 0.06 - n * 0.009, -n * 0.06 + c * 0.009, 0], [-c * 0.06 + n * 0.009, -n * 0.06 - c * 0.009, 0], [c * 0.06, n * 0.06, 0], '#ffffff').leaf([c * 0.06 - n * 0.009, n * 0.06 + c * 0.009, 0], [c * 0.06 + n * 0.009, n * 0.06 - c * 0.009, 0], [-c * 0.06, -n * 0.06, 0], '#ffffff');
+    }
+    const flakeGeo = flake.geometry();
+    const flakes = Array.from({ length: 18 }, (_, i) => {
+      const mesh = new THREE.Mesh(flakeGeo, flakeInk);
+      const one = { mesh, x: -1.35 + ((i * 0.618) % 1) * 2.7, y: (i * 0.41) % 3, fast: 0.22 + (i % 4) * 0.07 };
+      mesh.position.set(one.x, one.y, -0.5 - (i % 4) * 0.09);
+      mesh.scale.setScalar(0.7 + (i % 3) * 0.4);
+      holder.add(mesh);
+      return one;
+    });
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.7 + emerged * 0.5);
+      veils.forEach((veil, i) => {
+        veil.position.x = quiet ? 0 : Math.sin(total * 0.5 + i * 2) * 0.14;
+        veil.scale.y = quiet ? 1 : 1 + Math.sin(total * 0.9 + i) * 0.05;
+        veil.material.opacity = here * (0.8 - i * 0.12);
+      });
+      blocks.forEach((block, i) => {
+        // From the outside in, in pairs; the two tall ones when he steps out
+        const from = 0.12 + (2 - (i >> 1)) * 0.22;
+        const grown = quiet ? 1 : i < 2 ? Math.min(1, emerged * 2.5) : beat(here, from, from + 0.2, 2, 3);
+        block.visible = grown > 0;
+        block.scale.set(0.6 + grown * 0.4, Math.max(0.001, grown), 0.6 + grown * 0.4);
+      });
+      ring.scale.setScalar(0.8 + emerged * 0.3);
+      ring.material.opacity = 0.35 + emerged * 0.65;
+      lines.material.opacity = emerged;
+      flakeInk.opacity = here;
+      if (quiet) return;
+      for (const { mesh, x, y, fast } of flakes) {
+        mesh.position.y = 3 - ((y + total * fast) % 3);
+        mesh.position.x = x + Math.sin(total * 0.9 + y * 5) * 0.12;
+        mesh.rotation.z = total * fast * 2;
+      }
+    };
+  },
+
+  // Salamira's kitchen: a stone hearth roars behind her, shelves of tonics line up on both sides, bubbles rise
+  salamira(holder) {
+    const INK = '#201633';
+    const quad = (s: Sketch, x0: number, y0: number, x1: number, y1: number, z: number, color: string): Sketch => s.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], color).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], color);
+    const oven = new Sketch().arc([0, 0, 0], 0, 1.02, 0, Math.PI * 2, 40, '#ff8a1e', [1, 0.95], false).arc([0, 0, 0.002], 0, 0.72, 0, Math.PI * 2, 40, '#ffc93a', [1, 0], false);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      oven.arc([0, 0, 0.004], 1, 1.27, a, a + Math.PI / 8, 3, INK, [1, 1], false).arc([0, 0, 0.008], 1.03, 1.24, a + 0.02, a + Math.PI / 8 - 0.02, 3, i % 2 ? '#7a2b48' : '#93375a', [1, 1], false);
+    }
+    const hearth = put(holder, oven);
+    // Tongues of fire along the bottom of the hearth, each on its own beat
+    const flames = [[-0.72, 0.2, 0.95], [0.72, 0.2, 1], [-0.4, 0.25, 1.4], [0.42, 0.25, 1.32], [0, 0.32, 1.85]].map(([x, w, h], i) => {
+      const s = new Sketch();
+      for (const [size, z, color] of [[1, 0, '#d8371c'], [0.82, 0.004, '#ff7d1a'], [0.48, 0.008, '#ffdf38']] as const) {
+        const lean = (i % 2 ? 0.12 : -0.12) * size;
+        s.leaf([-w * size, h * size * 0.3, z], [0, 0, z], [w * size, h * size * 0.3, z], color).leaf([-w * size, h * size * 0.3, z], [w * size, h * size * 0.3, z], [lean, h * size, z], color);
+      }
+      const mesh = put(holder, s);
+      mesh.position.set(x, 0.28, -0.98 + i * 0.012);
+      return mesh;
+    });
+    // Two shelves a side, with tonics of every colour
+    const TONICS = ['#ff7d1a', '#5fd63a', '#29b6ff', '#e62a68', '#ffc91a', '#a86bff'];
+    const shelves = [-1, 1].map((side) => {
+      const s = new Sketch();
+      [0.98, 1.72].forEach((y, row) => {
+        quad(s, -0.36, y - 0.1, 0.36, y, 0, INK);
+        quad(s, -0.335, y - 0.08, 0.335, y - 0.02, 0.004, '#a5674a');
+        [-0.2, 0.06, 0.26].forEach((x, i) => {
+          const r = i === 2 ? 0.075 : 0.115;
+          const color = TONICS[(row * 3 + i + (side > 0 ? 2 : 0)) % TONICS.length];
+          quad(s, x - r * 0.42, y + r * 1.6, x + r * 0.42, y + r * 2.7, 0.006, INK);
+          s.arc([x, y + r, 0.008], 0, r + 0.02, 0, Math.PI * 2, 18, INK, [1, 1], false);
+          quad(s, x - r * 0.26, y + r * 1.5, x + r * 0.26, y + r * 2.45, 0.01, '#ffecc8');
+          s.arc([x, y + r, 0.012], 0, r, 0, Math.PI * 2, 18, color, [1, 1], false).arc([x - r * 0.35, y + r * 1.35, 0.016], 0, r * 0.26, 0, Math.PI * 2, 8, '#ffffff', [0.9, 0.9], false);
+        });
+      });
+      const mesh = put(holder, s);
+      mesh.position.set(side * 1.02, 0, -0.8);
+      return mesh;
+    });
+    const ring = put(holder, new Sketch().arc([0, 0.03, 0], 0.62, 1.06, 0, Math.PI * 2, 36, '#ff5a2a', [0, 0.8]).arc([0, 0.03, 0], 1.06, 1.13, 0, Math.PI * 2, 36, '#ffc91a', [1, 1]));
+    const bubbleInk = moveInk();
+    const bubbleGeo = new Sketch().arc([0, 0, 0], 0, 0.07, 0, Math.PI * 2, 14, '#ff9a2a', [0.9, 0.9], false).arc([0, 0, 0.004], 0.058, 0.074, 0, Math.PI * 2, 14, '#fff0b0', [1, 1], false).arc([-0.022, 0.024, 0.006], 0, 0.016, 0, Math.PI * 2, 8, '#ffffff', [1, 1], false).geometry();
+    const bubbles = Array.from({ length: 14 }, (_, i) => {
+      const mesh = new THREE.Mesh(bubbleGeo, bubbleInk);
+      const one = { mesh, x: (i % 2 ? 1 : -1) * (0.5 + ((i * 0.37) % 0.75)), y: (i * 0.43) % 2.6, fast: 0.3 + (i % 4) * 0.09 };
+      mesh.position.set(one.x, one.y, 0.05 - (i % 4) * 0.15);
+      mesh.scale.setScalar(0.6 + (i % 3) * 0.35);
+      holder.add(mesh);
+      return one;
+    });
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.7 + emerged * 0.5);
+      hearth.position.set(0, 1.3, -1);
+      hearth.scale.setScalar(0.8 + here * 0.2);
+      hearth.material.opacity = here;
+      flames.forEach((flame, i) => {
+        const lit = quiet ? 1 : beat(here, 0.15 + i * 0.12, 0.4 + i * 0.12, 2, 3);
+        flame.scale.set(1, Math.max(0.001, lit * (quiet ? 1 : 1 + Math.sin(total * 6 + i * 1.9) * 0.08)), 1);
+        flame.material.opacity = lit;
+      });
+      shelves.forEach((shelf, i) => {
+        shelf.position.x = (i ? 1 : -1) * (1.02 + (1 - here) * 0.5);
+        shelf.material.opacity = Math.max(0, here * 1.5 - 0.5);
+      });
+      ring.scale.setScalar(0.8 + emerged * 0.3);
+      ring.material.opacity = 0.35 + emerged * 0.65;
+      bubbleInk.opacity = here;
+      if (quiet) return;
+      for (const { mesh, x, y, fast } of bubbles) {
+        mesh.position.y = (y + total * fast) % 2.6;
+        mesh.position.x = x + Math.sin(total * 1.8 + y * 5) * 0.06;
+      }
     };
   },
 

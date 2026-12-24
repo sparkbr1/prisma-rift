@@ -1,5 +1,6 @@
 // Ignis Rex: o que é só dele na conversão feita por art/kitsune_sol/3d/montar.mjs
 import { faces, moods } from '../../rostos/3d/rosto.mjs';
+import { stroke } from '../../rostos/3d/mechas.mjs';
 const INK = 0.0095;
 const RED = '#dc2626', DEEP = '#bb1c24', CREAM = '#fdf0d2', GOLD = '#fbbf24', LINE = '#3a0a14';
 const prism = (x, y, z) => (z > 0.97 ? '#fffbe0' : y > 0 ? (x < 0 ? '#fff0a0' : '#ffd84a') : x < 0 ? '#fbb81c' : '#ec9606');
@@ -76,6 +77,9 @@ export default {
     const crest = brush(500, 'head', 'red', projector('crista'));
     crest.band('#ff6b5c', 0.004, [[14, 596], [34, 634], [42, 676]], [[24, 596], [50, 634], [48, 676]], 7, 1, [1]);
     // Olhos felizes e tontos
+    // Camadas de penas da nuca
+    const nape = brush(500, 'head', 'red', projector(['capuz', 'crista', 'crista_lado', 'crista_tras', 'crista_tras2'], 180));
+    for (const [p, light] of [[[[-24, 668], [-72, 644], [-112, 596]], 0], [[[-24, 600], [-76, 566], [-122, 512]], 0], [[[-24, 532], [-66, 498], [-100, 450]], 0], [[[-30, 646], [-68, 622], [-98, 584]], 1], [[[-32, 574], [-74, 540], [-108, 498]], 1]]) stroke(nape, light ? '#ff6b5c' : '#8f1018', 0.006, p, [2, light ? 7 : 9, 2], 8);
     moods('ignis_rex', decal, face, 487 / 500, LINE);
   },
 };

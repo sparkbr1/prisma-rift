@@ -41,5 +41,8 @@ export function updateSettings(change: Partial<Settings>): void {
 /** O iPhone não vibra pelo navegador: esconda a opção quando for falso. */
 export const canVibrate = (): boolean => typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
 
+// Perguntado a cada quadro: a consulta fica guardada e `matches` acompanha o aparelho.
+let calmQuery: MediaQueryList | undefined;
+
 export const reducedMotion = (): boolean =>
-  settings.motion === 'reduced' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  settings.motion === 'reduced' || (calmQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches;

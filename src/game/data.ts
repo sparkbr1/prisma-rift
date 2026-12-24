@@ -14,6 +14,7 @@ import type {
   SaveState,
   MobVariant, StageRule, StageDef,
 } from './types';
+import { isBagId, sanitizeBag } from './bag';
 import { sanitizeProgress } from './progress';
 
 export const ELEMENT_META: Record<
@@ -256,8 +257,8 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     element: 'faisca',
     role: 'bastiao',
     rarity: 5,
-    hp: 1380,
-    atk: 92,
+    hp: 1560,
+    atk: 110,
     range: 160,
     atkSpeed: 1.0,
     prismaGain: 21,
@@ -1617,6 +1618,11 @@ const withProgress = (raw: unknown): Pick<SaveState, 'progress'> => {
   return progress ? { progress } : {};
 };
 
+const withBag = (raw: unknown): Pick<SaveState, 'bag'> => {
+  const bag = sanitizeBag(raw);
+  return bag ? { bag } : {};
+};
+
 export function sanitizeSaveData(raw: unknown): SaveState {
   const base = createDefaultSave();
   if (!raw || typeof raw !== 'object') return base;
@@ -1691,6 +1697,7 @@ export function sanitizeSaveData(raw: unknown): SaveState {
     discoveredCombos,
     muted: Boolean(r.muted),
     ...withProgress(r.progress),
+    ...withBag(r.bag),
   };
   fillTeam(clean);
   return clean;
@@ -1705,11 +1712,14 @@ export function keepUnknownSaveData(raw: unknown, clean: SaveState): SaveState {
   const old = raw as Partial<SaveState>;
   const owned = Object.entries(old.owned ?? {}).filter(([id]) => !(id in CREATURES));
   const stages = Array.isArray(old.clearedStages) ? old.clearedStages.filter((n) => n > STAGES.length) : [];
+  // Item conhecido que falta em `clean` foi gasto, não perdido.
+  const items = Object.entries(old.bag ?? {}).filter(([id]) => !clean.bag || !isBagId(id));
   return {
     ...clean,
     owned: { ...clean.owned, ...Object.fromEntries(owned) },
     clearedStages: [...new Set([...clean.clearedStages, ...stages])],
     ...(old.progress && !clean.progress ? { progress: old.progress } : {}),
+    ...(items.length > 0 ? { bag: { ...clean.bag, ...Object.fromEntries(items) } } : {}),
   };
 }
 

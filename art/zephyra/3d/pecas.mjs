@@ -1,5 +1,6 @@
 // Zephyra: o que é só dela na conversão feita por art/kitsune_sol/3d/montar.mjs
 import { faces, moods } from '../../rostos/3d/rosto.mjs';
+import { stroke } from '../../rostos/3d/mechas.mjs';
 const INK = 0.0095;
 const SKIN = '#ffdcb8', HAIR = '#0b9f68', GREEN = '#0a8f5c', MINT = '#b4f7d9', GOLD = '#fdc41c', CREAM = '#f8f4de', LINE = '#14182a';
 const prism = (x, y, z) => (z > 0.97 ? '#fff6b8' : y > 0 ? (x < 0 ? '#ffee7a' : '#ffd634') : x < 0 ? '#fbb912' : '#e99a08');
@@ -33,7 +34,7 @@ export default {
     cabelo_onda: head('green', HAIR, 0.45, pair),
     cabelo_mecha: head('green', HAIR, 0.45, pair),
     cabelo_lado: head('green', HAIR, 0.5, pair),
-    cabelo_tras: head('green', HAIR, 0.6),
+    cabelo_tras: head('green', HAIR, 0.6, { ink: 0 }),
     presilhas_e: head('gold', GOLD, 0.35),
     presilhas_d: head('gold', GOLD, 0.35),
     pluma_e: { ...body('mint', MINT, 0.35), part: 'plume_e' },
@@ -96,6 +97,11 @@ export default {
     }
     back.line('#077048', 0.004, [[-70, 520], [-52, 470], [-22, 432]], 5, 5);
     // Olhos felizes e tontos
+    // Mechas da nuca, que descem da coroa, com brilho largo no alto
+    const locks = brush(480, 'head', 'green', projector(['cabelo', 'cabelo_tras', 'cabelo_onda', 'cabelo_lado'], 180));
+    for (const p of [[[-26, 634], [-58, 566], [-70, 490], [-52, 424]], [[-74, 612], [-122, 548], [-146, 478], [-150, 430]], [[-14, 560], [-22, 500], [-6, 424]]]) stroke(locks, '#056a45', 0.005, p, [2, 7, 8, 2], 10);
+    for (const p of [[[-28, 630], [-44, 608], [-52, 584]], [[-66, 618], [-90, 592], [-100, 566]], [[-104, 590], [-122, 568], [-132, 544]]]) stroke(locks, '#3fe3a4', 0.005, p, [1, 7, 1], 6);
+    stroke(locks, '#3fe3a4', 0.005, [[-96, 500], [-104, 466], [-98, 432]], [2, 8, 2], 6);
     moods('zephyra', decal, face, 476 / 480, LINE);
   },
 };

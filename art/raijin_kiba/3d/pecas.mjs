@@ -1,5 +1,6 @@
 // Raijin Kiba: o que é só dele na conversão feita por art/kitsune_sol/3d/montar.mjs
 import { faces, moods } from '../../rostos/3d/rosto.mjs';
+import { stroke } from '../../rostos/3d/mechas.mjs';
 const INK = 0.0095;
 const NAVY = '#263866', CREAM = '#fbe7c4', GOLD = '#fdc62a', DARK = '#3a2a30', LINE = '#1b1630', BOLT = '#d08a06', SHEEN = '#3d5594';
 // As pinturas são medidas em pixels da prancha: x a partir do centro da vista, y a partir do chão
@@ -60,7 +61,7 @@ export default {
     cauda: { part: 'tail', layer: 'navy', color: NAVY, ink: INK, error: 0.5 },
   },
   keepWhole: ['orelhas', 'cauda'],
-  paint({ projector, paint, strip, disc, decal }) {
+  paint({ projector, paint, strip, disc, brush, decal }) {
     const onFace = projector(['cabeca', 'cara']);
     const face = (color, lift, from, to, nu, nv, layer = 'paint', sides, part = 'head') => paint(part, layer, color, onFace, lift, strip(px(from), px(to)), nu, nv, sides);
     const spot = (color, lift, x, y, rx, ry, sides) => paint('gaze', 'paint', color, onFace, lift, disc(x / 456, y / 456, rx / 456, ry / 456), 16, 2, sides);
@@ -106,6 +107,13 @@ export default {
       [[[-90, 118], [-140, 88], [-196, 96]], [[-90, 118], [-140, 104], [-196, 96]]],
     ]) paint('tail', 'navy', SHEEN, tailBack, 0.004, strip(px(from), px(to)), 10, 1, [1]);
     // Olhos felizes e tontos
+    // Mechas da juba, por trás, e brilho do topete
+    const mane = brush(456, 'head', 'gold', projector(['juba', 'juba_lado'], 180)), tuft = brush(456, 'head', 'gold', projector(['crista', 'crista_lado']));
+    for (const p of [[[-16, 706], [-34, 640], [-30, 560], [-40, 470]], [[-44, 650], [-92, 612], [-138, 590]], [[-44, 580], [-100, 548], [-160, 530]], [[-40, 520], [-84, 486], [-118, 452]]]) stroke(mane, BOLT, 0.005, p, p.length > 3 ? [2, 8, 8, 2] : [2, 9, 2], 9);
+    stroke(mane, '#fff09a', 0.005, [[-4, 690], [-12, 640], [-8, 590]], [2, 9, 2], 6);
+    for (const p of [[[-60, 624], [-96, 600], [-126, 590]], [[-62, 556], [-104, 532], [-140, 522]], [[-14, 540], [-18, 500], [-8, 460]]]) stroke(mane, '#fff09a', 0.005, p, [2, 7, 2], 6);
+    stroke(tuft, '#fff09a', 0.005, [[-8, 706], [-18, 664], [-14, 616]], [2, 9, 2], 7, [1]);
+    stroke(tuft, BOLT, 0.005, [[10, 700], [18, 650], [8, 600]], [2, 7, 2], 7, [1]);
     moods('raijin_kiba', decal, onFace, 545 / 456, LINE);
   },
 };

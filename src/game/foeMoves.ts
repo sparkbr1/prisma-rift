@@ -530,6 +530,11 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
     crack.scale.x = Math.max(0.001, open);
     crack.position.x = middle.x * (1 - open);
     crack.visible = open > 0.01;
+    // The look of the fight leaves with the last of the crack
+    if (rig.gaze && rig.calm) {
+      rig.gaze.visible = crack.visible;
+      rig.calm.visible = !crack.visible;
+    }
   }
   if (still) return 1 - rise(t, 0.3, 0.45);
   const perk = beat(t, 0.12, 0.26, 0.3, CALM_S);

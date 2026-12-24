@@ -56,3 +56,20 @@
 - O marco de 45 estrelas mostra a evolução efetivamente recebida. Ao escolher uma criatura já no máximo, o resgate informa a Essência concedida.
 - O salvamento local do convidado conserva campos da expansão ao voltar para uma versão sem o conteúdo ativo.
 - Abertura com o vídeo final de 12 s, sem áudio no arquivo. Rokuro e Kaze ganharam modelos 3D a partir das pranchas, ainda sem técnica, retrato nem cena de invocação e desligados para o jogador. Falta medir o desempenho no celular.
+- Rokuro e Kaze, ainda desligados, ganharam técnica, retrato, cena de invocação e comemoração próprias, depois de ajustes no elmo, no chifre, nos olhos, na máscara e nas pernas. Salamira tem a primeira versão do modelo 3D, à espera de revisão. Falta testar em celular real.
+- Salamira (desligada): cauda na diagonal, visível de todos os lados, aba da bolsa vermelha com borda dourada e chama maior. Ganhou técnica, invocação, comemoração e retrato. O arquivo caiu de 76 para 70 KB.
+- Kuro (desligado): primeira versão do modelo 3D, com o lampião na cauda e os quatro rostos.
+- Kuro (desligado): lampião maior, com luz macia de três tons e balanço próprio, e orelhas mais largas. Ganhou técnica Roda de Brasas, invocação, comemoração e retrato. O arquivo caiu de 78 para 66 KB.
+- Pinguito (desligado): primeira versão do modelo 3D, com os quatro rostos, à espera de revisão. No lugar da espada há um pingente de gelo maciço de ponta redonda. `montar.mjs` ganhou `from` e `only`, que separam uma peça com várias pedras entre as partes móveis.
+- Pinguito (desligado): topete em mechas soltas, patins mais largos e capa com a ponta solta. Ganhou técnica Corte de Retorno, invocação, comemoração e retrato.
+- Folhito (desligado): primeira versão do modelo 3D, com os quatro rostos, à espera de revisão. Os modelos ganharam a opção `shield`, em que o braço empurra um objeto grande para a frente em vez de passá-lo pelo rosto.
+- Folhito (desligado): folha mais viva, cauda junto das costas e biqueiras redondas. Ganhou técnica Folha de Guarda, invocação, comemoração e retrato.
+- A dica "Arraste o Portal para invocar!" some quando o Guardião já está em campo.
+- Nimbus (desligada): modelo 3D com os quatro rostos, técnica Garoa de Algodão, invocação, comemoração e retrato.
+- Zizi (desligada): modelo 3D com os quatro rostos, técnica Sinal de Volta, invocação, comemoração e retrato. Com ela, os doze heróis novos têm modelo 3D.
+- Nerissa (desligada): modelo 15% mais leve, sem mudança visível.
+- Zephyra, Raijin Kiba, Coralli, Ignis Rex e Voltlynx ganharam mechas, camadas de penas e brilhos no cabelo e na nuca, que estavam chapados. Silhueta e cores iguais.
+- Movimento reduzido: na luta, asas, caudas, halos e esferas dos heróis, inimigos e chefes agora ficam parados quando não há golpe.
+- Entrada na luta: a arena é preparada aos poucos, com aviso na tela, e a trava do começo caiu de mais de 1 s para cerca de 0,2 s em celular lento (simulado).
+- Sete mobs (Slime, Lobo, Caranguejo, Fagulha, Draco, Baiacu e Lagarta) ganham um rosto calmo e feliz ao serem libertados, na luta e nos retratos dos Amigos da Fenda.
+

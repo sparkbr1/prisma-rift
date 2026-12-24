@@ -90,7 +90,7 @@ export const HERO_SKILLS: Record<string, (h: KitHost, u: BattleUnit) => void> = 
     });
     h.later(u, TAUNT, () => {
       const e = best(foes(h), (f) => f.breakShield * 1e8 + f.hp);
-      if (e) h.hit(u, e, 1.8 + hits * 0.45, 200 + hits * 90);
+      if (e) h.hit(u, e, 1.6 + hits * 0.35, 170 + hits * 70);
     });
   },
   pinguito(h, u) {
@@ -105,8 +105,8 @@ export const HERO_SKILLS: Record<string, (h: KitHost, u: BattleUnit) => void> = 
     if (!e) return;
     const others = foes(h).filter((f) => f !== e && Math.hypot(f.x - e.x, f.y - e.y) <= 110).sort((a, b) => near(e.x, e.y)(b) - near(e.x, e.y)(a));
     const struck = [e, ...others.slice(0, 2)];
-    for (const f of struck) h.hit(u, f, 2.3);
-    if (e.hp > 0) h.hit(u, e, 3.4 + 0.8 * struck.length);
+    for (const f of struck) h.hit(u, f, 2.6);
+    if (e.hp > 0) h.hit(u, e, 4 + 0.9 * struck.length);
   },
   kuro(h, u) {
     for (let i = 0; i < 3; i++) {

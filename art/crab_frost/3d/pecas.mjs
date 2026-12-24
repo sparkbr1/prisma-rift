@@ -21,9 +21,14 @@ export default mob({
   paint(tools) {
     const f = face(tools, 'corpo');
     f.band('#22388f', 0.003, [[0, 212], [40, 206], [90, 196], [128, 200]], [[0, 268], [40, 268], [90, 256], [128, 226]], 12, 3);
-    f.eye(56, 214, 31, 30);
-    f.brow('#ffe9c8', 28, 246, 88, 232, 10);
-    f.line('#5a2a24', 0.005, [[-18, 160], [0, 168], [18, 160]], 6, 6, [1]);
+    const gaze = face(tools, 'corpo', 'gaze'), calm = face(tools, 'corpo', 'calm');
+    gaze.eye(56, 214, 31, 30);
+    gaze.brow('#ffe9c8', 28, 246, 88, 232, 10);
+    gaze.line('#5a2a24', 0.005, [[-18, 160], [0, 168], [18, 160]], 6, 6, [1]);
+    calm.eye(56, 214, 31, 30);
+    calm.arch('#ffe9c8', 32, 82, 250, 6, 8);
+    calm.spot('#ff9f8f', 0.006, 96, 176, 17, 10, undefined, 12);
+    calm.grin('#6a2426', 152, 22, 20);
     crack(tools, 'prisma', crackY(470, 82, 96));
   },
 });

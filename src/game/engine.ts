@@ -2,6 +2,7 @@ import { sound } from './audio';
 import { canVibrate, reducedMotion, settings } from './settings';
 import { music, themeForStage } from './music';
 import { HERO_ARRIVALS, HERO_SKILLS, HERO_TRAITS, type KitHost } from './heroKits';
+import { grantDrops } from './bag';
 import { recordBattle } from './progress';
 import { chapterOfStage, MOB_VARIANTS, CREATURES, ELEMENT_META, getCreatureStats, resolveCombo, rollRandomRelic, grantStageGifts, ownedGuardian, ownedSquad } from './data';
 import type { MobVariant,
@@ -104,9 +105,13 @@ export interface BattleEndSummary {
   skillsUsed: number;
   orbsCollected: number;
   elapsed: number;
+  /** Onda em que a luta acabou, contando do zero. */
+  waveIndex?: number;
   rank?: 'S' | 'A' | 'B';
   /** Aliados que entraram na coleção por esta vitória. */
   gifts?: CreatureVisualId[];
+  /** Amigos da fenda e itens que caíram, id -> quantidade. */
+  drops?: Record<string, number>;
   /** Estrelas da fase ganhas agora pela primeira vez (1 vitória, 2 ninguém caiu, 4 desafio). */
   newStars?: number;
 }
@@ -1686,10 +1691,10 @@ export class BattleEngine {
         if ((nextWave === midWaveIdx || nextWave === bossWaveIdx) && !this.blessingWavesTriggered.has(nextWave) && this.onBlessingPrompt) {
           this.blessingWavesTriggered.add(nextWave);
           const useful = BLESSING_POOL.filter(
-            (b) => (b.id !== 'combo_amp' || this.units.length > 1) && (b.id !== 'titan_flame' || this.hasGuardian)
+            (b) => (!['combo_amp', 'prisma_haste'].includes(b.id) || this.units.length > 1) && (b.id !== 'titan_flame' || this.hasGuardian)
           );
           const pool = useful.filter((b) => !this.activeBlessings.has(b.id));
-          const shuffled = [...(pool.length >= 3 ? pool : useful)].sort(() => Math.random() - 0.5);
+          const shuffled = [...(pool.length >= 2 ? pool : useful)].sort(() => Math.random() - 0.5);
           this.pendingBlessings = shuffled.slice(0, 3);
           this.pointerCancel();
           this.onBlessingPrompt(this.pendingBlessings);
@@ -2610,6 +2615,7 @@ export class BattleEngine {
     let firstClear = false;
     let newTowerBest = false;
     let gifts: CreatureVisualId[] = [];
+    let drops: Record<string, number> = {};
 
     if (!this.stage.isTower) recordResult(this.stage.id, victory);
 
@@ -2636,6 +2642,7 @@ export class BattleEngine {
 
       droppedRelic = rollRandomRelic();
       this.save.relics[droppedRelic.id] = (this.save.relics[droppedRelic.id] ?? 0) + 1;
+      drops = grantDrops(this.save, this.stage);
     } else {
       sound.playDefeat();
       essenceReward = Math.round((this.stage.essenceReward * DEFEAT_ESSENCE * this.waveIndex) / this.stage.waves.length);
@@ -2674,8 +2681,10 @@ export class BattleEngine {
       skillsUsed: this.skillsUsed,
       orbsCollected: this.orbsCollected,
       elapsed: this.elapsed,
+      waveIndex: this.waveIndex,
       rank,
       gifts,
+      drops,
     };
     summary.newStars = recordBattle(this.save, summary);
     this.onFinish(summary);

@@ -27,16 +27,20 @@ const recipe = mob({
     const front = brush(500, 'body', 'paint', projector(skin));
     const side = brush(500, 'body', 'paint', projector(skin, 90));
     const back = brush(500, 'body', 'paint', projector(skin, 180));
-    // Olhos: brancos grandes, íris âmbar, cílio no canto de fora e sobrancelha pesada
-    front.spot(NAVY, 0.004, 75, C + 14, 50, 45, undefined, 20);
-    front.spot('#ffffff', 0.006, 74, C + 13, 45, 40, undefined, 20);
-    front.spot(NAVY, 0.008, 62, C + 16, 29, 37, undefined, 18);
-    front.spot('#8a4d08', 0.0105, 62, C + 16, 25, 33, undefined, 18);
-    front.spot('#f4b513', 0.0145, 62, C + 1, 20, 17, undefined, 14);
-    front.spot('#2a130c', 0.018, 62, C + 18, 13, 22, undefined, 14);
-    for (const s of [1, -1]) front.spot('#ffffff', 0.022, s * 62 + 3, C + 32, 7, 8, [1], 10);
-    front.band(NAVY, 0.012, up([[100, 46], [114, 38], [124, 18]]), up([[100, 56], [124, 50], [141, 56]]), 6, 1);
-    front.zigzag(NAVY, 0.018, up([[27, 38], [78, 57], [128, 78]]), up([[25, 57], [70, 80], [113, 104]]), 8, 2);
+    // Olhos: brancos grandes, íris âmbar e cílio no canto de fora; na luta, a sobrancelha pesa
+    for (const part of ['gaze', 'calm']) {
+      const front = brush(500, part, 'paint', projector(skin));
+      front.spot(NAVY, 0.004, 75, C + 14, 50, 45, undefined, 20);
+      front.spot('#ffffff', 0.006, 74, C + 13, 45, 40, undefined, 20);
+      front.spot(NAVY, 0.008, 62, C + 16, 29, 37, undefined, 18);
+      front.spot('#8a4d08', 0.0105, 62, C + 16, 25, 33, undefined, 18);
+      front.spot('#f4b513', 0.0145, 62, C + 1, 20, 17, undefined, 14);
+      front.spot('#2a130c', 0.018, 62, C + 18, 13, 22, undefined, 14);
+      for (const s of [1, -1]) front.spot('#ffffff', 0.022, s * 62 + 3, C + 32, 7, 8, [1], 10);
+      front.band(NAVY, 0.012, up([[100, 46], [114, 38], [124, 18]]), up([[100, 56], [124, 50], [141, 56]]), 6, 1);
+      if (part === 'gaze') front.zigzag(NAVY, 0.018, up([[27, 38], [78, 57], [128, 78]]), up([[25, 57], [70, 80], [113, 104]]), 8, 2);
+      else front.band(NAVY, 0.018, up([[52, 70], [68, 78], [88, 79], [106, 70]]), up([[52, 74], [66, 87], [90, 88], [107, 74]]), 10, 1);
+    }
     front.spot('#ff9d9d', 0.008, 116, C - 53, 30, 21, undefined, 16);
     // Luas nos flancos, vistas de perfil com a frente à esquerda
 const moon = (x, k) => [

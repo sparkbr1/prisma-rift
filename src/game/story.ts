@@ -14,7 +14,7 @@ export interface StoryLine {
   portrait?: SavedPortrait;
 }
 
-export type StoryFrame = 'noite_partida' | 'gemeas' | 'torre' | 'chegada_a_baia' | 'coroa_no_farol' | 'praia_dos_guizos' | 'jardim_dos_casulos' | 'galeria_dos_mapas' | 'a_casa_responde';
+export type StoryFrame = 'primeiros_aliados' | 'o_portal_se_abre' | 'noite_partida' | 'gemeas' | 'torre' | 'chegada_a_baia' | 'coroa_no_farol' | 'praia_dos_guizos' | 'jardim_dos_casulos' | 'galeria_dos_mapas' | 'a_casa_responde';
 export type SavedPortrait = 'golem_moss' | 'boss_crystal_archon' | 'boss_solar_dragon' | 'boss_nauria' | 'boss_elia';
 
 export interface StoryScene {
@@ -33,8 +33,7 @@ export const STAGE_STORY: Record<number, { intro: StoryScene; outro: StoryScene 
       lines: [
         { text: 'O Prisma que iluminava o mundo se partiu. Quem chega perto demais das fendas esquece quem é.' },
         { who: 'kitsune_sol', text: 'Você me ouviu? Faz cem anos que ninguém responde! Vem, Invocador, tem uma fenda ali na frente!' },
-        { who: 'zephyra', text: 'E tem algo enorme lá no fundo. Por que ele está de costas pra gente?' },
-        { who: 'kitsune_sol', text: '...Acho que ele está protegendo alguma coisa.' },
+        { who: 'kitsune_sol', text: 'Tem algo enorme lá no fundo. E está de costas pra gente... Acho que ele está protegendo alguma coisa.' },
       ],
     },
     outro: {
@@ -42,9 +41,10 @@ export const STAGE_STORY: Record<number, { intro: StoryScene; outro: StoryScene 
       title: 'Planície de Brisa',
       lines: [
         { name: 'Golem de Musgo', portrait: 'golem_moss', text: 'Ninho. Bem?' },
-        { who: 'zephyra', text: 'Está. Os três ovos.' },
+        { who: 'kitsune_sol', text: 'Está! Os três ovos.' },
         { name: 'Golem de Musgo', portrait: 'golem_moss', text: 'Três. ...Um. Dois. Três.' },
         { who: 'kitsune_sol', text: 'Ele não era mau. Só tinha esquecido que não precisava ter medo.' },
+        { frame: 'primeiros_aliados', text: 'A fenda brilha mais uma vez. Do outro lado, alguém ouviu o seu chamado.' },
       ],
     },
   },
@@ -218,7 +218,8 @@ export const STAGE_STORY: Record<number, { intro: StoryScene; outro: StoryScene 
       id: 's10-intro',
       title: 'Bosque dos Uivos',
       lines: [
-        { who: 'zephyra', text: 'Lobos. Muitos. Mas esse uivo não é de caça.' },
+        { who: 'zephyra', text: 'Vi a sua luz lá do moinho. Sou a Zephyra, e conheço este bosque de cor.' },
+        { who: 'zephyra', text: 'São lobos. Muitos. Mas esse uivo não é de caça.' },
         { who: 'kitsune_sol', text: 'É de chamado. Alguém não voltou para casa.' },
       ],
     },
@@ -229,6 +230,7 @@ export const STAGE_STORY: Record<number, { intro: StoryScene; outro: StoryScene 
         { text: 'A Mãe da Matilha abaixa a cabeça. Atrás dela, no escuro, seis olhinhos piscam.' },
         { who: 'zephyra', text: 'Eram filhotes! Ela só estava entre eles e a fenda.' },
         { who: 'kitsune_sol', text: 'Todo mundo aqui está protegendo alguém. Já reparou?' },
+        { frame: 'o_portal_se_abre', text: 'Sobre o lago, um anel antigo desperta. O Portal está aberto.' },
       ],
     },
   },

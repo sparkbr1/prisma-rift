@@ -10,9 +10,9 @@
 
 ## Modelo 3D
 
-Primeira versão, à espera de aprovação. A receita é [3d/pecas.mjs](3d/pecas.mjs), convertida por art/kitsune_sol/3d/montar.mjs. Não edite src/game/kazeMesh.ts à mão. O projeto no 3D Builds será criado depois da aprovação.
+Aprovado pelo Integrador. A receita é [3d/pecas.mjs](3d/pecas.mjs), convertida por art/kitsune_sol/3d/montar.mjs. Não edite src/game/kazeMesh.ts à mão. [Projeto privado no 3D Builds](https://claude.ai/artifact/NfVRoJkNsognsDKDqRDqag).
 
 - **Sem arma**: o cilindro é um porta-mapas maciço, com as duas tampas fechadas.
 - **Partes separadas**: corpo, cabeça, braços, asas e as duas pontas do cachecol.
 - **Suposto**: o porta-mapas fica só na frente do quadril esquerdo, para não bater no braço, e o cachecol voa para trás e para a esquerda do herói.
-- **Ainda fora do jogo**: o id está em `ComingHero` (src/game/creatureMeshes.ts). Comemoração, cansaço e nocaute estão em src/game/heroMoods.ts. Faltam técnica, retrato e cena de invocação.
+- **Ainda fora do jogo**: o id está em `ComingHero` (src/game/creatureMeshes.ts). Comemoração, cansaço e nocaute estão em src/game/heroMoods.ts. A técnica está em src/game/skillMoves.ts e a cena de invocação em src/game/summonScenes.ts. O retrato sai do próprio modelo.

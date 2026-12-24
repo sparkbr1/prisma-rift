@@ -42,10 +42,14 @@ export interface AnimatedRig {
   legs?: THREE.Object3D[];
   /** The dream of a hero asleep in a crescent moon: it breathes, and the moon rocks */
   bubble?: THREE.Object3D;
+  /** Hangs from the tip of the first tail and swings a little late */
+  pendant?: THREE.Object3D;
   /** Stands on the floor: the body never bobs or lunges, only the head strikes */
   rooted?: boolean;
   /** The wings are one cloth with the hood: they only sway, or the cloth would tear at the seam */
   drape?: boolean;
+  /** The second arm holds something as big as the head: it pushes it ahead instead of swinging it over the face */
+  shield?: boolean;
   riftMaterial?: THREE.MeshBasicMaterial;
   materials: THREE.Material[];
   baseColors: Map<THREE.Material, THREE.Color>;
@@ -395,10 +399,11 @@ function collectRigMaterials(rig: AnimatedRig): void {
 
 // --- SCULPTED CREATURES: parts modeled in 3D Builds from art/<id>/v1.png, baked by art/kitsune_sol/3d/montar.mjs ---
 /** Base color plus either an unlit fill (flat) or a two-tone ramp: `shade` is the dark tone, covering `shadeSteps` of 8 */
-type CreatureLayer = { color: string } & ({ flat: true } | { shade: number; shadeSteps: number; glow: number });
+/** With `core`, an unlit round thing glows from the middle, wherever the camera is: center tone, middle tone, then its own color */
+type CreatureLayer = { color: string } & ({ flat: true; core?: readonly [string, string] } | { shade: number; shadeSteps: number; glow: number });
 type CreaturePart = {
   pivot: readonly [number, number, number];
-  role?: 'head' | 'ear' | 'wing' | 'tail' | 'halo' | 'orbiters' | 'crack' | 'armor' | 'embers' | 'gaze' | 'calm' | 'deepCrack' | 'lights' | 'drifter' | 'hand' | 'arm' | 'leg' | 'bubble';
+  role?: 'head' | 'ear' | 'wing' | 'tail' | 'halo' | 'orbiters' | 'crack' | 'armor' | 'embers' | 'gaze' | 'calm' | 'deepCrack' | 'lights' | 'drifter' | 'hand' | 'arm' | 'leg' | 'bubble' | 'pendant';
   /** Drawn as part of the head, only while it shows this face: no extra draw calls. Shares the pivot of the head */
   face?: HeroFace;
   /** Follows the head instead of the body */
@@ -416,6 +421,8 @@ export interface CreatureMesh {
   boss?: boolean;
   rooted?: boolean;
   drape?: boolean;
+  /** The second arm holds something as big as the head: it pushes it ahead instead of swinging it over the face */
+  shield?: boolean;
   layers: Record<string, CreatureLayer>;
   /** Moving parts, head before ears. Pivots are in body space and positions are stored relative to them */
   parts: Record<string, CreaturePart>;
@@ -448,12 +455,41 @@ const LIGHT_INK = 'lightInk';
 const LIGHT_INK_MIN = 0.55;
 const RIFT_LAYER = 'rift';
 type PartGeometries = Map<string, THREE.BufferGeometry>;
+/** Longest stretch of decoding between two frames */
+const WARM_SLICE_MS = 6;
 const sculptedGeometries = new Map<CreatureMesh, Map<string, PartGeometries>>();
 
 /** Decoded once and shared by every copy on screen; dispose() only frees the GPU copy, so reuse is safe. */
 function getSculptedGeometries(mesh: CreatureMesh): Map<string, PartGeometries> {
   const cached = sculptedGeometries.get(mesh);
   if (cached) return cached;
+  const work = sculptGeometries(mesh);
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
+}
+
+/** Decodes a baked mesh ahead of its first use, the slow part of building it, a little at a time so the screen never stops */
+export async function warmMesh(mesh: CreatureMesh): Promise<void> {
+  if (sculptedGeometries.has(mesh)) return;
+  const work = sculptGeometries(mesh);
+  let start = performance.now();
+  while (!work.next().done) {
+    if (performance.now() - start < WARM_SLICE_MS) continue;
+    await new Promise((next) => setTimeout(next));
+    if (sculptedGeometries.has(mesh)) return; // someone needed it at once
+    start = performance.now();
+  }
+}
+
+export async function warmCreature(id: CreatureVisualId | EnemyArchetype): Promise<void> {
+  const mesh = sculptedMeshes.get(id);
+  if (mesh) await warmMesh(mesh);
+}
+
+/** Pauses between pieces, for whoever wants to share the work among frames */
+function* sculptGeometries(mesh: CreatureMesh): Generator<void, Map<string, PartGeometries>> {
   const bytes = Uint8Array.from(atob(mesh.data), (ch) => ch.charCodeAt(0));
   const vertexTotal = mesh.chunks.reduce((sum, chunk) => sum + chunk[4], 0);
   const indexTotal = mesh.chunks.reduce((sum, chunk) => sum + chunk[5], 0);
@@ -478,6 +514,7 @@ function getSculptedGeometries(mesh: CreatureMesh): Map<string, PartGeometries> 
   let v0 = 0;
   let i0 = 0;
   for (const [name, layer, color, ink, vertexCount, indexCount, pair] of mesh.chunks) {
+    yield;
     const { face } = mesh.parts[name];
     const part = face && head ? head : name;
     // Each code counts back from the next vertex not used yet
@@ -531,9 +568,11 @@ function getSculptedGeometries(mesh: CreatureMesh): Map<string, PartGeometries> 
     push.normalize().multiplyScalar(ink);
     push.toArray([0, 0, 0]).forEach((offset, axis) => (hull.position[slot * 3 + axis] += offset));
   }
+  yield;
 
   const result = new Map<string, PartGeometries>();
   for (const [part, layers] of buffers) {
+    yield;
     const geometries: PartGeometries = new Map();
     for (const [layer, data] of layers) {
       const geo = new THREE.BufferGeometry();
@@ -593,13 +632,28 @@ const glowFromVertices: THREE.Material['onBeforeCompile'] = (shader) => {
  * violet there stays as it is. The amount lives in `userData.frost`. The ice of tall figures is deeper towards the floor,
  * which may be ice as well.
  */
-function addFrost(material: THREE.Material, glow: boolean, tall: boolean): void {
+function addFrost(material: THREE.Material, glow: boolean, tall: boolean, core?: readonly [string, string]): void {
   const rim = material instanceof THREE.MeshToonMaterial;
   material.userData.frost = { value: 0 };
   // Clones share this function but have their own data, so it reads them from the material being compiled
   material.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
     if (glow) glowFromVertices.call(this, shader, renderer);
     shader.uniforms.frost = this.userData.frost;
+    if (core) {
+      shader.uniforms.core = { value: core.map((tone) => new THREE.Color(tone)) };
+      shader.vertexShader = `varying vec3 coreNormal;\nvarying vec3 coreEye;\n${shader.vertexShader}`.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\ncoreNormal = normalMatrix * normal;\ncoreEye = -mvPosition.xyz;'
+      );
+      shader.fragmentShader = `uniform vec3 core[2];\nvarying vec3 coreNormal;\nvarying vec3 coreEye;\n${shader.fragmentShader}`.replace(
+        '#include <opaque_fragment>',
+        `float facing = dot(normalize(coreNormal), normalize(coreEye));
+        float away = sqrt(max(0.0, 1.0 - facing * facing));
+        outgoingLight = mix(outgoingLight, core[1] * diffuse, 1.0 - smoothstep(0.62, 0.74, away));
+        outgoingLight = mix(outgoingLight, core[0] * diffuse, 1.0 - smoothstep(0.26, 0.4, away));
+        #include <opaque_fragment>`
+      );
+    }
     if (tall) {
       shader.vertexShader = `varying float frostHeight;\n${shader.vertexShader}`.replace(
         '#include <project_vertex>',
@@ -617,7 +671,7 @@ function addFrost(material: THREE.Material, glow: boolean, tall: boolean): void 
       #include <opaque_fragment>`
     );
   };
-  material.customProgramCacheKey = () => `frost ${rim} ${glow} ${tall}`;
+  material.customProgramCacheKey = () => `frost ${rim} ${glow} ${tall} ${core ?? ''}`;
 }
 /** How much of the figure's own color the ice hides */
 const FROST_COVER = 0.86;
@@ -642,7 +696,7 @@ function buildSculptedCreature(mesh: CreatureMesh): AnimatedRig {
   }
   // On a white base every hue lives in the vertices, so the glow has to follow them too. The violet crack never freezes.
   for (const [name, layer] of Object.entries(mesh.layers)) {
-    if (name !== RIFT_LAYER) addFrost(materials.get(name)!, !('flat' in layer) && layer.color === '#ffffff', mesh.boss === true);
+    if (name !== RIFT_LAYER) addFrost(materials.get(name)!, !('flat' in layer) && layer.color === '#ffffff', mesh.boss === true, 'flat' in layer ? layer.core : undefined);
   }
   // Pushed slightly back in depth, so the hull never surfaces as hairlines where two parts touch
   const ink = new THREE.MeshBasicMaterial({ color: mesh.ink, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 60 });
@@ -652,12 +706,12 @@ function buildSculptedCreature(mesh: CreatureMesh): AnimatedRig {
   const body = new THREE.Group();
   body.scale.setScalar(mesh.size);
   root.add(body);
-  const rig: AnimatedRig = { root, body, haloSway: mesh.haloSway, boss: mesh.boss, rooted: mesh.rooted, drape: mesh.drape, materials: [], baseColors: new Map(), emissiveMaterials: [], baked: true };
+  const rig: AnimatedRig = { root, body, haloSway: mesh.haloSway, boss: mesh.boss, rooted: mesh.rooted, drape: mesh.drape, shield: mesh.shield, materials: [], baseColors: new Map(), emissiveMaterials: [], baked: true };
 
   const geometries = getSculptedGeometries(mesh);
   for (const [name, { pivot, role, twin, onHead, face, place, turn = 0 }] of Object.entries(mesh.parts)) {
     if (face) continue;
-    const parent = rig.head && (onHead || (role && ON_HEAD.has(role))) ? rig.head : body;
+    const parent = rig.head && (onHead || (role && ON_HEAD.has(role))) ? rig.head : role === 'pendant' ? (rig.tails?.[0] ?? body) : body;
     for (const side of twin ? [-1, 1] : [1]) {
       const group = new THREE.Group();
       group.position.set(side * pivot[0], pivot[1], pivot[2]).sub(parent.position);
@@ -1673,7 +1727,10 @@ export function animateRig3D(
     rig.arms?.forEach((arm, i) => {
       // One arm alone is a pair of hands on the same thing: it only tilts
       if (rig.arms?.length === 1) arm.rotation.z = Math.sin(phase * 1.2 - 0.7) * 0.03 + lunge * 0.9 + (hitFlash ? 0.16 : 0);
-      else arm.rotation.z = (i === 0 ? -1 : 1) * (Math.sin(phase * 1.2 - 0.7) * 0.09 + lunge * 2.1 + (hitFlash ? 0.4 : 0));
+      else if (rig.shield && i === 1) {
+        arm.rotation.z = Math.sin(phase * 1.2 - 0.7) * 0.05 - lunge * 0.12;
+        arm.rotation.x = lunge * 0.75 - (hitFlash ? 0.16 : 0);
+      } else arm.rotation.z = (i === 0 ? -1 : 1) * (Math.sin(phase * 1.2 - 0.7) * 0.09 + lunge * 2.1 + (hitFlash ? 0.4 : 0));
     });
   }
   if (rig.tails) {
@@ -1681,6 +1738,8 @@ export function animateRig3D(
       t.rotation.z = Math.sin(phase * 1.5 + i * 0.9) * 0.22;
     });
   }
+  // Stays upright while the tail tilts, and arrives late at each end
+  if (rig.pendant) rig.pendant.rotation.z = Math.sin(phase * 1.5 - 1.2) * 0.14 - Math.sin(phase * 1.5) * 0.18;
   if (rig.ears) {
     rig.ears.forEach((ear, i) => {
       ear.rotation.z = (i === 0 ? 1 : -1) * (Math.sin(phase * 1.1) * 0.05 + lunge * 0.4);
@@ -1851,6 +1910,30 @@ function refreshPortrait(id: MeshId): void {
   for (const img of document.querySelectorAll('img')) {
     if (img.src === outdated) img.src = getCreaturePortrait3D(creature);
   }
+}
+
+const portraitQueue = new Set<CreatureVisualId>();
+
+/** For lists of many heroes: the crystal goes on screen now and the portraits are drawn one at a time, so opening the page never freezes. */
+export function getCreaturePortraitSoon(id: CreatureVisualId): string {
+  const cached = portrait3DCache.get(id);
+  if (cached) return cached;
+  if (portraitQueue.size === 0) window.setTimeout(drawNextPortrait, 60);
+  portraitQueue.add(id);
+  return waitingPortrait(id);
+}
+
+function drawNextPortrait(): void {
+  const [id] = portraitQueue;
+  if (!id) return;
+  portraitQueue.delete(id);
+  // Without its mesh yet, refreshPortrait draws it on arrival
+  const portrait = getCreaturePortrait3D(id);
+  const waiting = waitingPortrait(id);
+  for (const img of document.querySelectorAll('img')) {
+    if (img.src === waiting) img.src = portrait;
+  }
+  if (portraitQueue.size > 0) window.setTimeout(drawNextPortrait, 16);
 }
 
 let studioRenderer: THREE.WebGLRenderer | null = null;

@@ -1204,7 +1204,8 @@ a {
 /* Gesture info strip (only before 1st victory) */
 .gesture-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   background: linear-gradient(180deg, #181f4d 0%, #10153a 100%);
   border-top: 1.4px solid rgba(255, 209, 90, 0.6);
   border-bottom: 1.4px solid rgba(255, 209, 90, 0.45);
@@ -4174,6 +4175,23 @@ a {
   color: var(--cream);
 }
 
+.blessing-list:has(> :nth-child(2):last-child) {
+  grid-auto-rows: 1fr;
+  display: grid;
+  gap: 12px;
+}
+
+.blessing-list:has(> :nth-child(2):last-child) .blessing-card {
+  min-height: 84px;
+  padding-block: 12px;
+}
+
+.blessing-list:has(> :nth-child(2):last-child) .blessing-text span {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+}
+
 .blessing-card:hover {
   border-color: var(--gold-rim);
   background: #1b245c;
@@ -6152,7 +6170,8 @@ a {
 
 .result-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   align-items: center;
   height: 48px;
   min-height: 48px;
@@ -9029,3 +9048,134 @@ a {
   font-weight: 800;
   color: var(--gold-rim);
 }
+
+/* Equipe compacta e folhas de detalhes */
+.team-brief {
+  display:grid;
+  grid-template-columns:36% minmax(0,1fr);
+  gap:10px;
+  padding:8px;
+  background:linear-gradient(150deg,#293778,#10163b);
+  border:2px solid var(--gold-rim);
+  border-radius:16px;
+}
+.team-brief .kitsune-spotlight-head, .team-brief .kitsune-stage-bar { display:none }
+.team-brief .kitsune-stage-viewport { height:100%; min-height:145px }
+.team-brief .kitsune-resume-btn { font-size:11px; white-space:normal; padding:4px }
+.brief-info { display:flex; flex-direction:column; justify-content:center; gap:4px; font-size:12px; color:var(--cream) }
+.brief-info .cel-btn { width:100%; min-height:40px; padding:5px }
+.roster-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px }
+.roster-item { padding:3px 2px 5px }
+.roster-item .slot-name { white-space:normal; font-size:11px; line-height:1.1; overflow:visible }
+.roster-item .roster-sub { display:none }
+.roster-item .roster-el-ico { width:13px; height:13px; flex-shrink:0 }
+.roster-name-row { min-height:24px }
+.roster-item[hidden] { display:none }
+.roster-filter { display:grid; grid-template-columns:1.5fr repeat(5,1fr); gap:6px }
+.roster-filter button {
+  min-height:44px;
+  display:grid;
+  place-items:center;
+  border:2px solid rgba(255,209,90,.35);
+  border-radius:12px;
+  background:#10153a;
+  color:var(--cream);
+  font-family:inherit;
+  font-size:13px;
+  font-weight:800;
+  cursor:pointer;
+}
+.roster-filter button[aria-pressed="true"] { border-color:var(--gold-rim); background:#33407f }
+.roster-filter-ico { width:24px; height:24px }
+.detail-overlay, #elo-album-modal {
+  justify-content:flex-end;
+  padding:0;
+}
+.detail-box, #elo-album-modal .journal-box {
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+  max-height:88%;
+  overflow:hidden;
+  border-radius:22px 22px 0 0;
+  padding:10px 12px max(12px,var(--sab));
+}
+.detail-box { text-align:left }
+.detail-head, .detail-tabs { display:flex; align-items:center; gap:4px }
+.detail-head strong { margin-right:auto; font:800 18px var(--font-display); color:var(--gold-rim) }
+.detail-head button, .detail-tabs button {
+  min-width:44px; height:44px;
+  background:#11163b; color:var(--cream);
+  border:1px solid #526099; border-radius:12px;
+  font-weight:800; font-size:21px;
+}
+.detail-tabs button { flex:1; font-size:13px; padding:2px }
+.detail-tabs button[aria-pressed=true] { background:var(--gold-rim); color:var(--ink) }
+.detail-body { min-height:0; overflow-y:auto; overscroll-behavior:contain; display:grid; gap:8px; grid-auto-rows:max-content }
+.detail-actions { margin:0; align-items:center; flex-shrink:0 }
+.detail-actions .cel-btn { flex:1; width:auto; min-height:44px; padding:6px }
+.detail-body .kitsune-stage-viewport { height:178px }
+.detail-body .kitsune-stage-hint, .detail-body .tech-pill { display:none }
+.detail-body .kitsune-stage-bar { justify-content:flex-end }
+#btn-elo-album-close { width:44px; height:44px }
+@media(prefers-reduced-motion:no-preference) {
+  .detail-box, #elo-album-modal .journal-box { animation:detail-in .18s ease-out }
+}
+@keyframes detail-in { from { transform:translateY(36px); opacity:.65 } }
+
+
+.detail-box.hero-sheet { height:88% }
+.hero-sheet .detail-body { flex:1; align-content:start; padding-bottom:22px }
+.detail-body.continues { mask-image:linear-gradient(#000 calc(100% - 24px),transparent) }
+.hero-sheet .kitsune-spotlight-head { height:0; z-index:3; position:relative; top:34px; left:8px; width:max-content }
+.hero-sheet .kitsune-mini-btn { min-height:40px; background:#11163be8 }
+.hero-sheet .kitsune-stage-viewport { height:clamp(158px,24dvh,220px) }
+.hero-portrait { display:grid; justify-items:center; gap:14px; border-radius:14px; padding:22px 0; background:linear-gradient(#161e4e33,#11163bdd),var(--bg-img) center/cover; font:800 20px var(--font-display); color:var(--gold-rim) }
+.hero-art { width:min(66%,28dvh) }
+.hero-sheet .creature-story { font-size:15px; line-height:1.55; padding:18px }
+.hero-sheet .creature-story strong { display:block; color:var(--gold-rim) }
+.hero-sheet .creature-story div+div { margin-top:14px }
+.team-brief .stage-fb-portrait { width:90% }
+.brief-still { display:grid; place-items:center; background-size:cover; min-height:149px }
+.hero-sheet .inspector-tech-btn { min-height:44px }
+
+.relic-art { padding:10px; gap:6px; font-size:16px }
+.relic-art .hero-art { width:min(23dvh,180px) }
+@media (max-height:780px) { .relic-art .hero-art { width:16dvh } }
+
+/* Mochila: Amigos da Fenda e itens */
+.team-journal-row .bag-btn { grid-column:1/-1; min-height:44px; border-color:#8ff0b0 }
+.bag-lead { margin:0; font-size:13.5px; line-height:1.45; color:var(--cream-soft) }
+.bag-hero { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:14px; background:#11163b; border:1.5px solid #526099; font-size:14px; line-height:1.4; min-height:68px; position:sticky; top:0; z-index:2 }
+.bag-hero.is-done { background:#0d3b33; border-color:#34d399; color:#d9ffee; font-weight:700 }
+.bag-hero-frame { width:54px; flex:none }
+.bag-tools { display:flex; gap:8px }
+.bag-tools button, .bag-shortcut { min-height:44px; padding:0 14px; border-radius:12px; border:1.5px solid #526099; background:#1b245c; color:var(--cream); font:700 13.5px var(--font-body) }
+.bag-tools button:disabled { opacity:.45 }
+.bag-shortcut { width:100%; border-color:#8ff0b0 }
+.bag-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px }
+.bag-friend { position:relative; border-radius:14px; border:2px solid #526099; background:#11163b; overflow:hidden }
+.bag-friend.is-picked { border-color:var(--gold-rim); box-shadow:0 0 0 1px var(--gold-rim) }
+.bag-friend.is-empty img { filter:grayscale(1) brightness(.4) }
+.bag-friend-add { display:grid; justify-items:center; width:100%; padding:0 0 6px; border:0; background:none; color:var(--cream); font-size:13px; line-height:1.35 }
+.bag-friend-add img:first-child { width:100%; aspect-ratio:1; display:block; margin-bottom:4px }
+.bag-friend-el { position:absolute; left:4px; top:4px } .bag-el-ico { width:20px; height:20px }
+.bag-friend-qty, .bag-friend-bonus { position:absolute; right:4px; top:4px; padding:1px 7px; border-radius:99px; background:#0b1031e0; font-weight:800; font-size:12.5px }
+.bag-friend-bonus { top:27px; background:#0d6b4c; font-size:11px }
+.bag-friend-less { display:block; width:100%; min-height:44px; border:0; border-top:1.5px solid var(--gold-rim); background:#3a2f10; color:var(--gold-hi); font-weight:800; font-size:15px }
+.bag-item { display:flex; align-items:center; gap:12px; padding:8px 12px; border-radius:14px; background:#11163b; border:1.5px solid #526099 }
+.bag-item.is-empty { opacity:.6 }
+.bag-item-copy { flex:1; min-width:0; display:grid; font-size:12.5px; line-height:1.4; color:var(--cream-soft) }
+.bag-item-copy strong { font-size:14.5px; color:var(--cream) } .bag-item-copy em { font-style:normal; color:#8ff0b0 }
+.bag-item b { font-size:18px; color:var(--gold-rim) }
+.bag-item-ico { position:relative; width:42px; height:42px; flex:none; display:grid; place-items:center }
+.bag-item-ico svg { position:absolute; inset:0; width:100%; height:100% }
+.bag-item-el { position:relative; width:52%; height:52%; display:grid; place-items:center } .bag-item-el.core { color:#0b1031; font-size:18px }
+.bag-loot { display:flex; flex-wrap:wrap; gap:6px } .bag-drops { margin-top:7px; justify-content:center }
+.bag-loot-chip { display:inline-flex; align-items:center; gap:7px; padding:3px 10px 3px 3px; border-radius:12px; background:#11163b; border:1.5px solid #8ff0b0; color:var(--cream); font-size:12.5px; font-weight:700 }
+.bag-loot-chip.is-item { border-color:#526099 }
+.bag-thumb { width:36px; height:36px; border-radius:9px; display:block } .bag-loot-chip .bag-item-ico { width:34px; height:34px }
+.awaken-row { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px }
+.awaken-row .cel-btn { grid-column:1/-1; min-height:44px }
+.awaken-need { display:flex; align-items:center; gap:7px; font-size:12px; line-height:1.3; color:var(--cream-soft) }
+.awaken-need .bag-item-ico { width:34px; height:34px } .awaken-need b { display:block; font-size:14px; color:#ff9d9d } .awaken-need.is-met b { color:#8ff0b0 }

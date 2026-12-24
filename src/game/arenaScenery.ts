@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadArenaMesh, type ArenaTheme } from './arenaMeshes';
-import { buildSceneryProps, type SceneryProps } from './models3d';
+import { buildSceneryProps, warmMesh, type SceneryProps } from './models3d';
 import { chapterOfStage } from './data';
 import { reducedMotion } from './settings';
 
@@ -460,6 +460,9 @@ export class ArenaScenery {
   private readonly goldGlows: THREE.Sprite[] = [];
   private readonly stageId: number;
 
+  /** Settles when the props are in place, or their file gave up */
+  readonly arrived: Promise<void>;
+
   constructor(stageTheme: Exclude<ArenaTheme, SeaTheme>, stageId: number) {
     const theme: ArenaTheme = chapterOfStage(stageId) === 4 ? 'sea' : stageId > 20 && SEA_STAGES[stageId] ? 'home' : stageTheme;
     this.theme = theme;
@@ -520,7 +523,8 @@ export class ArenaScenery {
     if (this.sea?.mist) this.addMist(this.sea.mist);
     this.drift = this.addDrift(look.drift ?? DRIFT[theme]);
 
-    void loadArenaMesh(theme).then((mesh) => {
+    this.arrived = loadArenaMesh(theme).then(async (mesh) => {
+      if (mesh) await warmMesh(mesh);
       if (this.disposed) return;
       if (!mesh) return this.addOldGems();
       this.props = buildSceneryProps(mesh, look.mood);

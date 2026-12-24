@@ -167,6 +167,24 @@ const ICE: readonly [string, string, string] = ['#2b9fe0', '#74d8f7', '#dcfaff']
 const MOON: readonly [string, string, string] = ['#a9b8ff', '#dfe5ff', '#ffffff'];
 const BOLT = '#ffe23d';
 
+/** A tongue of fire with its heart, standing on `at`, as tall as `high` and leaning by `lean` */
+const tongue = (s: Sketch, [x, y, z]: Point, wide: number, high: number, lean: number): Sketch => {
+  for (const [size, color, up] of [[1, '#d8371c', 0], [0.8, '#ff7d1a', 0.004], [0.46, '#ffdf38', 0.008]] as const) {
+    const [w, h] = [wide * size, high * size];
+    s.leaf([x - w, y + h * 0.28, z + up], [x, y, z + up], [x + w, y + h * 0.28, z + up], color);
+    s.leaf([x - w, y + h * 0.28, z + up], [x + w, y + h * 0.28, z + up], [x + lean * size, y + h, z + up], color);
+  }
+  return s;
+};
+/** When each ember of Kuro leaves the wheel */
+const EMBERS_GO = [0.52, 0.6, 0.68] as const;
+
+/** Where Pinguito turns round, and his way there and back: [x, z] for 0 to 1 */
+const FAR = -2.25;
+const LOOP = (q: number): readonly [number, number] => [Math.sin(q * Math.PI * 2) * 0.68, ((1 - Math.cos(q * Math.PI * 2)) / 2) * (FAR + 0.6)];
+/** One strike as he gets there, one as he leaves */
+const STRIKES = [0.35, 0.47] as const;
+
 /** A round ember with a small curl of flame on top */
 const flame = (s: Sketch, at: Point, size: number, ink: boolean): Sketch => {
   const scaled = (rings: readonly (readonly [number, number])[]) => rings.map(([h, r]) => [h * size, r * size] as const);
@@ -266,6 +284,48 @@ const petals = (open: number, spin: number, light: boolean): Sketch => {
       }
     }
   }
+  return s;
+};
+
+/** When Nimbus's cloud lets each drop go */
+const DROPS = [0.4, 0.52, 0.64] as const;
+
+/** A soft cloud of round puffs [x, y, radius], facing the player: contour, body, light on top */
+export const cloudlet = (s: Sketch, [x, y, z]: Point, size: number, puffs: readonly (readonly [number, number, number])[], [edge, body, top]: readonly [string, string, string], alpha = 1): Sketch => {
+  const layer = (grow: number, shrink: number, up: number, lift: number, color: string): void => {
+    if (color) for (const [px, py, r] of puffs) s.arc([x + px * size, y + (py + up * r) * size, z + lift], 0, r * size * shrink + grow, 0, Math.PI * 2, 14, color, [alpha, alpha], false);
+  };
+  layer(0.022, 1, 0, 0, edge);
+  layer(0, 1, 0, 0.004, body);
+  layer(0, 0.66, 0.2, 0.008, top);
+  return s;
+};
+
+/** A broad leaf standing on its stalk at `at`, pointed on top; `lean` bends the tip aside. Tones: border, body, shine, veins */
+export const broadLeaf = (s: Sketch, [x, y, z]: Point, high: number, wide: number, lean: number, [border, body, shine, vein]: readonly [string, string, string, string], alpha = 1): Sketch => {
+  const N = 9;
+  const axis = (f: number): readonly [number, number] => [x + lean * f * f * high, y + f * high];
+  const half = (f: number): number => wide * Math.sin(Math.PI * f ** 0.72) ** 0.8;
+  const blade = (side: number, from: number, to: number, grow: number, lift: number, color: string): void => {
+    const at = (f: number, e: number): Point => { const [px, py] = axis(0.5 + (f - 0.5) * (1 + grow / high)); return [px + side * e * (half(f) + grow * 0.5), py, z + lift]; };
+    for (let i = 0; i < N; i++) {
+      const [a, b] = [i / N, (i + 1) / N];
+      s.leaf(at(a, from), at(a, to), at(b, to), color, alpha).leaf(at(a, from), at(b, to), at(b, from), color, alpha);
+    }
+  };
+  for (const side of [1, -1]) blade(side, 0, 1, 0.1, 0, border);
+  for (const side of [1, -1]) blade(side, 0, 1, 0, 0.004, body);
+  blade(-1, 0.55, 0.85, 0, 0.008, shine);
+  const rib = (f0: number, f1: number, e: number, w: number): void => {
+    const [ax, ay] = axis(f0);
+    const [bx, by] = axis(f1);
+    const [tx, ty] = [bx + e * half(f1), by];
+    const l = Math.hypot(tx - ax, ty - ay);
+    const [nx, ny] = [((ay - ty) / l) * w, ((tx - ax) / l) * w];
+    s.leaf([ax - nx, ay - ny, z + 0.012], [ax + nx, ay + ny, z + 0.012], [tx, ty, z + 0.012], vein, alpha);
+  };
+  rib(0, 0.96, 0, 0.055 * wide + 0.012);
+  for (const side of [1, -1]) for (const [f0, f1] of [[0.12, 0.36], [0.32, 0.58], [0.52, 0.77]]) rib(f0, f1, side * 0.8, 0.036 * wide + 0.008);
   return s;
 };
 
@@ -524,6 +584,529 @@ const MOVES: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
         burst.position.set(0, 1.74, -0.12);
         burst.scale.setScalar(Math.max(0.001, bloom * (1 - rise(k, 0.7, 0.88) * 0.8)));
         burst.material.opacity = beat(k, 0.55, 0.58, 0.72, 0.88);
+      };
+    },
+  },
+
+  // Tônico Vulcânico: shakes the flask until the cork flies, the tonic rains on the group and the rest erupts at the rift
+  salamira: {
+    pose(rig, k) {
+      const shake = beat(k, 0.03, 0.1, 0.26, 0.34);
+      const lift = beat(k, 0.3, 0.42, 0.72, 0.94);
+      rig.body.rotation.z += Math.sin(k * 80) * 0.075 * shake;
+      rig.body.rotation.x += beat(k, 0.03, 0.12, 0.26, 0.36) * 0.1 - lift * 0.1;
+      rig.body.position.y += hop01(k, 0.32, 0.52) * 0.26;
+      rig.body.scale.y *= 1 - shake * 0.05 - beat(k, 0.5, 0.54, 0.56, 0.66) * 0.12;
+      rig.arms?.forEach((arm) => (arm.rotation.x -= shake * 0.1 + lift * 0.5));
+      rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * 26) * 0.14 * (shake + lift * 0.6)));
+      if (rig.head) rig.head.rotation.x -= lift * 0.12;
+    },
+    build(stage) {
+      const FIRE = '#ff7d1a';
+      const HOT = '#ffdf38';
+      const PALE = '#fff6c8';
+      const LEAF = '#55b527';
+      const floor = stage.add(new Sketch().arc([0, FLOOR, 0], 0.5, 1.12, 0, Math.PI * 2, 36, FIRE, [0, 0.62]).arc([0, FLOOR, 0], 1.12, 1.2, 0, Math.PI * 2, 36, HOT, [1, 1]), undefined, -2);
+      // The leaf cork spins away
+      const cork = stage.add(new Sketch().leaf([0, 0, 0], [0.1, 0.05, 0], [0.2, 0.2, 0], LEAF).leaf([0, 0, 0], [0.2, 0.2, 0], [0.05, 0.12, 0], '#8fdc4a').leaf([0, 0, 0], [-0.05, 0.12, 0], [-0.2, 0.2, 0], '#8fdc4a').leaf([0, 0, 0], [-0.2, 0.2, 0], [-0.1, 0.05, 0], LEAF), undefined, 5);
+      // The jet, and five arcs of tonic that come down around her
+      const jet = new Sketch();
+      for (const across of [[1, 0, 0], [0, 0, 1]] as const) {
+        const line: Point[] = Array.from({ length: 9 }, (_, i) => [Math.sin(i * 0.9) * 0.025, i / 8, 0]);
+        jet.ribbon(line, (f) => 0.09 + f * 0.07, across, FIRE, () => 0.95).ribbon(line.map(([x, y, z]): Point => [x, y, z + 0.004]), (f) => 0.04 + f * 0.04, across, PALE, () => 1);
+      }
+      const spout = stage.add(jet, undefined, 2);
+      const ENDS = Array.from({ length: 5 }, (_, i): Point => [Math.cos(turn(i, 5) + 0.35) * 1.02, 0, Math.sin(turn(i, 5) + 0.35) * 0.86]);
+      // It leaves sideways, so her face stays clear
+      const TOP = 1.95;
+      const SIDE = -0.78;
+      const rain = (f: number): Sketch => {
+        const s = new Sketch();
+        for (const [x, , z] of ENDS) {
+          const at = (q: number): Point => [SIDE + (x - SIDE) * q, TOP + 0.42 * Math.sin(q * Math.PI) * (1 - q * 0.4) - (TOP - 0.05) * q * q, z * q];
+          const points = Array.from({ length: 7 }, (_, i) => at(Math.max(0, f - (1 - i / 6) * 0.3)));
+          s.ribbon(points, (q) => 0.055 * q, [1, 0, 0], FIRE, (q) => q).ribbon(points.map(([a, b, c]): Point => [a, b, c + 0.004]), (q) => 0.026 * q, [1, 0, 0], PALE, (q) => q);
+          const [a, b, c] = at(f);
+          s.arc([a, b, c + 0.008], 0, 0.075, 0, Math.PI * 2, 10, FIRE, [1, 1], false).arc([a - 0.015, b + 0.015, c + 0.012], 0, 0.038, 0, Math.PI * 2, 8, PALE, [1, 1], false);
+        }
+        return s;
+      };
+      const drops = stage.add(rain(0.5), undefined, 3);
+      // Where a drop lands, a small leaf-green cross says it heals
+      const cure = new Sketch();
+      for (const [x, , z] of ENDS) for (const [grow, up, color] of [[0.022, 0, '#ffffff'], [0, 0.004, '#5fd63a']] as const)
+        for (const [w, h] of [[0.036 + grow, 0.11 + grow], [0.11 + grow, 0.036 + grow]]) cure.leaf([x - w, 0.2 - h, z + up], [x + w, 0.2 - h, z + up], [x + w, 0.2 + h, z + up], color).leaf([x - w, 0.2 - h, z + up], [x + w, 0.2 + h, z + up], [x - w, 0.2 + h, z + up], color);
+      const heal = stage.add(cure, undefined, 4);
+      // The eruption at the rift
+      const blaze = new Sketch();
+      for (const [x, z, w, h, lean] of [[-0.3, -0.12, 0.16, 0.72, -0.1], [0.32, -0.12, 0.17, 0.78, 0.12], [0, -0.06, 0.24, 1.15, 0.05], [-0.52, 0, 0.12, 0.44, -0.1], [0.55, 0, 0.12, 0.46, 0.1], [-0.2, 0.05, 0.13, 0.5, 0.06], [0.2, 0.06, 0.13, 0.46, -0.06]] as const) tongue(blaze, [x, 0, z], w, h, lean);
+      const fire = stage.add(blaze, undefined, 1);
+      return (k) => {
+        floor.scale.setScalar(0.5 + pop(k, 0.48, 0.64) * 0.55);
+        floor.material.opacity = beat(k, 0.04, 0.14, 0.76, 0.98) * (0.45 + 0.55 * rise(k, 0.46, 0.56));
+        const fly = rise(k, 0.3, 0.72);
+        cork.visible = k > 0.3;
+        cork.position.set(-0.24 - fly * 0.8, 1.2 + Math.sin(fly * Math.PI * 0.75) * 1.05, 0.34);
+        cork.rotation.z = fly * 9;
+        cork.scale.setScalar(0.9 + fly * 0.5);
+        cork.material.opacity = beat(k, 0.3, 0.32, 0.6, 0.74);
+        spout.visible = k > 0.31 && k < 0.66;
+        spout.position.set(-0.2, 1.12, 0.32);
+        spout.rotation.z = 0.62;
+        spout.scale.set(1 - rise(k, 0.54, 0.66) * 0.8, Math.max(0.001, rise(k, 0.31, 0.44) * 1.05), 1);
+        spout.material.opacity = beat(k, 0.31, 0.34, 0.54, 0.66);
+        const down = rise(k, 0.4, 0.66);
+        drops.visible = k > 0.4 && k < 0.7;
+        rain(down).reshape(drops.geometry);
+        drops.material.opacity = beat(k, 0.4, 0.44, 0.65, 0.7);
+        const well = pop(k, 0.62, 0.74);
+        heal.visible = k > 0.62;
+        heal.position.y = rise(k, 0.62, 0.98) * 0.42;
+        heal.scale.setScalar(Math.max(0.001, 0.7 + well * 0.3));
+        heal.material.opacity = beat(k, 0.62, 0.67, 0.84, 0.98);
+        const burn = pop(k, 0.5, 0.64) * (1 - rise(k, 0.8, 0.98));
+        fire.visible = k > 0.5;
+        fire.position.set(0, FLOOR, -1.75);
+        fire.scale.set(1.05 + Math.sin(k * 60) * 0.03, Math.max(0.001, burn * (1.15 + Math.sin(k * 75) * 0.07)), 1);
+        fire.material.opacity = beat(k, 0.5, 0.54, 0.84, 0.98);
+      };
+    },
+  },
+
+  // Roda de Brasas: he spins like at the festival, the lantern leads three embers round him, and each flies off on its own
+  kuro: {
+    pose(rig, k) {
+      const crouch = beat(k, 0, 0.07, 0.1, 0.17);
+      const whirl = beat(k, 0.1, 0.2, 0.4, 0.54);
+      rig.body.rotation.y += rise(k, 0.1, 0.5) * Math.PI * 4;
+      rig.body.position.y += hop01(k, 0.1, 0.5) * 0.2;
+      rig.body.scale.y *= 1 - crouch * 0.14 - beat(k, 0.49, 0.52, 0.53, 0.6) * 0.08;
+      // The lantern swings out with the turn
+      rig.tails?.forEach((tail) => (tail.rotation.z -= whirl * 0.3));
+      if (rig.pendant) rig.pendant.rotation.z += whirl * 0.75;
+      rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 1 : -1) * whirl * 0.9));
+      // One throw for each ember: left, right and both
+      EMBERS_GO.forEach((go, n) => {
+        const cast = beat(k, go - 0.05, go, go + 0.02, go + 0.08);
+        rig.body.rotation.x -= cast * 0.16;
+        rig.body.rotation.z += (n === 2 ? 0 : n ? -1 : 1) * cast * 0.1;
+        rig.arms?.forEach((arm, i) => (n === 2 || n === i) && (arm.rotation.z += (i ? 1 : -1) * cast * 1.5));
+      });
+      if (rig.head) rig.head.rotation.x -= beat(k, 0.72, 0.8, 0.9, 1) * 0.14;
+    },
+    build(stage) {
+      const DEEP = '#d8371c';
+      const RED = '#ff7d1a';
+      const HOT = '#ffdf38';
+      const ENDS = [[-0.62, 0.3, -1.6], [0.62, 0.3, -1.6], [0, 0.34, -1.95]] as const;
+      const FLY = 0.15;
+      // The three commas of a festival drum, turning on the floor
+      const crest = new Sketch().arc([0, FLOOR, 0], 0.4, 1.06, 0, Math.PI * 2, 36, RED, [0, 0.55]).arc([0, FLOOR, 0], 1.06, 1.14, 0, Math.PI * 2, 36, HOT, [1, 1]);
+      for (let c = 0; c < 3; c++) {
+        const from = turn(c, 3);
+        crest.arc([Math.cos(from) * 0.6, FLOOR + 0.004, -Math.sin(from) * 0.6], 0, 0.2, 0, Math.PI * 2, 16, HOT, [1, 1]);
+        for (let i = 0; i < 9; i++) {
+          const w = 0.19 * (1 - i / 9);
+          crest.arc([0, FLOOR + 0.004, 0], 0.6 + i * 0.03 - w, 0.6 + i * 0.03 + w * 0.6, from + i * 0.16, from + (i + 1) * 0.16, 1, HOT, [1, 1]);
+        }
+      }
+      const drum = stage.add(crest, undefined, -2);
+      const spot = (i: number, k: number): Point => {
+        const orbit = (q: number): Point => {
+          const a = turn(i, 3) + 0.6 - rise(q, 0.08, 0.66) * Math.PI * 4.6;
+          const r = 0.35 + 0.67 * rise(q, 0.08, 0.26);
+          return [Math.cos(a) * r, 0.6 + Math.sin(a * 2 + i) * 0.06, Math.sin(a) * r * 0.86];
+        };
+        const go = EMBERS_GO[i];
+        if (k <= go) return orbit(k);
+        const f = THREE.MathUtils.clamp((k - go) / FLY, 0, 1);
+        const [x, y, z] = orbit(go);
+        const [tx, ty, tz] = ENDS[i];
+        return [lerp(x, tx, f), lerp(y, ty, f) + Math.sin(f * Math.PI) * 0.75, lerp(z, tz, f)];
+      };
+      const ember = (i: number, k: number): Sketch => {
+        const s = new Sketch();
+        const trail = Array.from({ length: 10 }, (_, n) => spot(i, Math.max(0.05, k - (1 - n / 9) * 0.085)));
+        s.ribbon(trail, (f) => 0.15 * f, [0, 1, 0], DEEP, (f) => f * 0.85).ribbon(trail.map(([x, y, z]): Point => [x, y, z + 0.004]), (f) => 0.09 * f, [0, 1, 0], RED, (f) => f).ribbon(trail.map(([x, y, z]): Point => [x, y, z + 0.008]), (f) => 0.04 * f, [0, 1, 0], HOT, (f) => f);
+        const [x, y, z] = trail[9];
+        for (const [r, up, color] of [[0.17, 0.02, DEEP], [0.135, 0.026, RED], [0.08, 0.032, HOT]] as const) {
+          s.arc([x, y, z + up], 0, r, 0, Math.PI * 2, 12, color, [1, 1], false);
+          s.leaf([x - r * 0.93, y + r * 0.36, z + up], [x + r * 0.93, y + r * 0.36, z + up], [x + r * 0.35, y + r * 2.1, z + up], color);
+        }
+        return s;
+      };
+      const embers = EMBERS_GO.map((_, i) => stage.add(ember(i, 0.3), undefined, 3 + i));
+      const blazes = ENDS.map(([x, , z], i) => {
+        const s = new Sketch();
+        for (const [dx, w, h, lean] of [[-0.2, 0.12, 0.5, -0.1], [0.2, 0.12, 0.54, 0.1], [0, 0.17, 0.95, i % 2 ? -0.05 : 0.05]] as const) tongue(s, [dx, 0, dx ? 0 : 0.02], w, h, lean);
+        const mesh = stage.add(s, undefined, 1 - i * 0.1);
+        mesh.position.set(x, FLOOR, z);
+        return mesh;
+      });
+      return (k) => {
+        drum.rotation.y = rise(k, 0.06, 0.7) * Math.PI * 1.6;
+        drum.scale.setScalar(0.35 + pop(k, 0.05, 0.24) * 0.65);
+        drum.material.opacity = beat(k, 0.04, 0.12, 0.7, 0.92);
+        embers.forEach((mesh, i) => {
+          const hit = EMBERS_GO[i] + FLY;
+          mesh.visible = k > 0.07 && k < hit + 0.02;
+          if (mesh.visible) ember(i, k).reshape(mesh.geometry);
+          mesh.material.opacity = beat(k, 0.07, 0.13, hit, hit + 0.02);
+          const blaze = blazes[i];
+          const burn = pop(k, hit - 0.01, hit + 0.08) * (1 - rise(k, 0.86, 0.99));
+          blaze.visible = k > hit - 0.01;
+          blaze.scale.set(1.1 + Math.sin(k * 60 + i) * 0.03, Math.max(0.001, burn * (1.1 + Math.sin(k * 75 + i * 2) * 0.08)), 1);
+          blaze.material.opacity = beat(k, hit - 0.01, hit + 0.02, 0.86, 0.99);
+        });
+      };
+    },
+  },
+
+  // Sinal de Volta: the lights blink twice, two fireflies fly out along a trail of light, one to each side, and the group speeds up
+  zizi: {
+    pose(rig, k) {
+      const dip = beat(k, 0, 0.09, 0.14, 0.24);
+      const up = beat(k, 0.14, 0.27, 0.84, 1);
+      const blink = hop01(k, 0.27, 0.36) + hop01(k, 0.38, 0.47);
+      rig.body.position.y += up * 0.2 - dip * 0.05 + blink * 0.05;
+      rig.body.rotation.x += dip * 0.12 - up * 0.06;
+      const go = beat(k, 0.48, 0.56, 0.64, 0.8);
+      rig.body.rotation.y += Math.sin(k * 22) * 0.16 * go;
+      // The lantern comes up in front with each blink
+      rig.arms?.forEach((arm) => (arm.rotation.x -= 0.4 * up + 0.45 * blink));
+      rig.ears?.forEach((tip) => (tip.rotation.x += 0.22 * dip - 0.2 * blink - 0.16 * go));
+      if (rig.head) rig.head.rotation.x -= 0.12 * up;
+      const flap = (0.18 + Math.sin(k * 150) * 0.24) * up;
+      if (rig.leftWing) rig.leftWing.rotation.y += flap;
+      if (rig.rightWing) rig.rightWing.rotation.y -= flap;
+    },
+    build(stage) {
+      const LIGHT = '#ffe01e';
+      const PALE = '#fff9b8';
+      const DEEP = '#f59f0c';
+      const SIDES = [-1, 1] as const;
+      // The two antenna lights and the lantern: a disc of glow and short rays
+      const signal = new Sketch();
+      for (const [x, y, z, r] of [[-0.48, 1.72, 0.36, 0.3], [0.48, 1.72, 0.36, 0.3], [0, 0.8, 0.64, 0.34]] as const) {
+        signal.arc([x, y, z], 0.1, r, 0, Math.PI * 2, 24, '#ffc21a', [1, 0], false).arc([x, y, z + 0.004], 0.05, r * 0.62, 0, Math.PI * 2, 24, PALE, [1, 0.2], false);
+        for (let i = 0; i < 8; i++) {
+          const g = (i / 8) * Math.PI * 2 + 0.39;
+          const [c, s] = [Math.cos(g), Math.sin(g)];
+          signal.leaf([x + c * r * 0.78 - s * 0.034, y + s * r * 0.78 + c * 0.034, z], [x + c * r * 0.78 + s * 0.034, y + s * r * 0.78 - c * 0.034, z], [x + c * r * 1.4, y + s * r * 1.4, z], DEEP);
+        }
+      }
+      const glow = stage.add(signal, undefined, 6);
+      const way = (side: number): THREE.CatmullRomCurve3 => new THREE.CatmullRomCurve3([[0.48, 1.7, 0.3], [0.8, 2.04, 0.2], [1.14, 1.68, 0.1], [1.02, 1.08, 0.1], [0.7, 0.98, 0.3], [0.72, 0.6, 0.35], [0.9, 0.3, 0.2]].map(([x, y, z]) => new THREE.Vector3(x * side, y, z)));
+      const STEPS = 30;
+      const ways = SIDES.map(way);
+      const trails = ways.map((curve) => {
+        const points = curve.getPoints(STEPS).map((p): Point => [p.x, p.y, p.z]);
+        const low = points.map(([x, y, z]): Point => [x, y, z - 0.004]);
+        return [stage.add(new Sketch().ribbon(low, (f) => 0.034 + f * 0.034, [0.7, 0.7, 0], DEEP, () => 0.9), undefined, 2), stage.add(new Sketch().ribbon(points, (f) => 0.018 + f * 0.022, [0.7, 0.7, 0], LIGHT, () => 1), undefined, 3)];
+      });
+      const bug = new Sketch().arc([0, 0, 0], 0.05, 0.2, 0, Math.PI * 2, 18, LIGHT, [0.7, 0], false).arc([0, 0, 0.004], 0, 0.085, 0, Math.PI * 2, 16, stage.light ? DEEP : '#33284f', [1, 1], false).arc([0, 0, 0.008], 0, 0.066, 0, Math.PI * 2, 16, LIGHT, [1, 1], false).arc([-0.018, 0.02, 0.012], 0, 0.024, 0, Math.PI * 2, 10, '#ffffff', [1, 1], false);
+      const bugs = SIDES.map((_, i) => stage.add(bug, undefined, 7 + i * 0.1));
+      // Where they arrive: a ring on the floor and a cross of healing
+      const landing = SIDES.map((side) => {
+        const mesh = stage.add(new Sketch().arc([0, 0, 0], 0.08, 0.36, 0, Math.PI * 2, 24, LIGHT, [0.15, 0.7]).arc([0, 0.002, 0], 0.36, 0.41, 0, Math.PI * 2, 24, PALE, [1, 1]), undefined, -2);
+        mesh.position.set(side * 0.9, FLOOR, 0.2);
+        return mesh;
+      });
+      const plus = new Sketch();
+      for (const [grow, z, color] of [[0.024, 0, stage.light ? '' : '#6a4200'], [0, 0.004, LIGHT]] as const) {
+        if (color) for (const [w, h] of [[0.045, 0.13], [0.13, 0.045]] as const) plus.leaf([-w - grow, -h - grow, z], [w + grow, -h - grow, z], [w + grow, h + grow, z], color).leaf([-w - grow, -h - grow, z], [w + grow, h + grow, z], [-w - grow, h + grow, z], color);
+      }
+      const crosses = SIDES.map((_, i) => stage.add(plus, undefined, 8 + i * 0.1));
+      // Speed: swept arcs that run around the group
+      const run = new Sketch();
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 8; j++) {
+        const [a, b] = [(i / 4 + j / 44) * Math.PI * 2, (i / 4 + (j + 1) / 44) * Math.PI * 2];
+        run.arc([0, 0, 0], 1.17 - j * 0.008, 1.17 + 0.012 * j, a, b, 1, j > 4 ? PALE : LIGHT, [0.2 + j * 0.11, 0.2 + j * 0.11]);
+      }
+      const speed = stage.add(run, undefined, -1.5);
+      speed.position.y = FLOOR + 0.01;
+      return (k) => {
+        const blink = hop01(k, 0.27, 0.36) + hop01(k, 0.38, 0.47);
+        glow.visible = blink > 0.01;
+        glow.material.opacity = blink;
+        const f = rise(k, 0.47, 0.72);
+        const last = 1 - rise(k, 0.76, 0.92);
+        const count = Math.round(f * STEPS) * 12;
+        SIDES.forEach((side, i) => {
+          for (const band of trails[i]) {
+            band.visible = f > 0 && last > 0;
+            band.geometry.setDrawRange(0, count);
+            band.material.opacity = last;
+          }
+          const at = ways[i].getPoint(f);
+          bugs[i].visible = k > 0.42 && k < 0.78;
+          bugs[i].position.set(at.x, at.y, at.z + 0.03);
+          bugs[i].scale.setScalar(Math.max(0.001, pop(k, 0.42, 0.5) * (1 - rise(k, 0.72, 0.78))));
+          landing[i].visible = crosses[i].visible = k > 0.7;
+          landing[i].scale.setScalar(0.35 + rise(k, 0.7, 0.86) * 0.85);
+          landing[i].material.opacity = 1 - rise(k, 0.84, 0.99);
+          crosses[i].position.set(side * 0.9, 0.35 + rise(k, 0.7, 0.98) * 0.45, 0.25);
+          crosses[i].scale.setScalar(pop(k, 0.7, 0.8));
+          crosses[i].material.opacity = 1 - rise(k, 0.88, 0.99);
+        });
+        speed.visible = k > 0.68;
+        speed.rotation.y = rise(k, 0.68, 1) * 2.6;
+        speed.scale.setScalar(0.8 + rise(k, 0.68, 0.84) * 0.25);
+        speed.material.opacity = beat(k, 0.68, 0.76, 0.88, 1);
+      };
+    },
+  },
+
+  // Garoa de Algodão: she shakes her wool, a cotton cloud rises over the group and three drops fall, one at a time
+  nimbus: {
+    pose(rig, k) {
+      const shake = beat(k, 0.02, 0.07, 0.2, 0.28);
+      rig.body.rotation.z += Math.sin(k * 95) * 0.09 * shake;
+      rig.body.scale.x *= 1 + 0.07 * shake;
+      rig.body.position.y += hop01(k, 0.22, 0.38) * 0.24;
+      const count = DROPS.reduce((sum, at) => sum + hop01(k, at + 0.12, at + 0.24), 0);
+      rig.body.position.y += count * 0.09;
+      rig.legs?.forEach((leg, i) => (leg.rotation.x += (i < 2 ? -0.5 : 0.5) * hop01(k, 0.22, 0.38)));
+      const up = beat(k, 0.26, 0.36, 0.86, 1);
+      if (rig.head) {
+        rig.head.rotation.x -= up * 0.2;
+        rig.head.rotation.z += Math.sin(k * 14) * 0.09 * up;
+      }
+      rig.ears?.forEach((ear, i) => (ear.rotation.z += (i ? 1 : -1) * (0.35 * shake + 0.3 * count)));
+      rig.tails?.forEach((bell) => (bell.rotation.z += Math.sin(k * 60) * (0.5 * shake + 0.25 * up)));
+    },
+    build(stage) {
+      const INKED = stage.light ? '' : '#0b5a45';
+      const MINT = '#8ff0bd';
+      const PALE = '#f2fff7';
+      const cloud = stage.add(cloudlet(new Sketch(), [0, 0, 0], 0.86, [[-0.86, -0.02, 0.26], [0.86, -0.02, 0.26], [-0.48, 0.12, 0.36], [0.5, 0.1, 0.35], [0, 0.2, 0.44], [-0.2, -0.08, 0.26], [0.24, -0.08, 0.26]], [INKED, MINT, PALE]), undefined, 2);
+      const SPOTS = [[-0.62, 0.28], [0.62, 0.28], [0, 0.62]] as const;
+      const drops = SPOTS.map((_, i) => {
+        const s = new Sketch();
+        for (const [r, lift, color] of [[INKED ? 0.145 : 0, 0, INKED], [0.118, 0.004, '#4fdcc0']] as const) if (r) s.leaf([-r * 0.93, r * 0.36, lift], [r * 0.93, r * 0.36, lift], [0, r * 2.5, lift], color).arc([0, 0, lift], 0, r, 0, Math.PI * 2, 14, color, [1, 1], false);
+        s.arc([-0.035, 0.01, 0.008], 0, 0.045, 0, Math.PI * 2, 8, PALE, [1, 1], false);
+        return stage.add(s, undefined, 3 + i * 0.1);
+      });
+      // Where each drop lands: a ripple, and a ring of cotton that jumps up
+      const ripple = new Sketch().arc([0, 0, 0], 0.1, 0.42, 0, Math.PI * 2, 24, MINT, [0.1, 0.75]).arc([0, 0.002, 0], 0.42, 0.48, 0, Math.PI * 2, 24, PALE, [1, 1]);
+      const ripples = SPOTS.map(([x, z]) => {
+        const mesh = stage.add(ripple, undefined, -2);
+        mesh.position.set(x, FLOOR, z);
+        return mesh;
+      });
+      const burst = new Sketch();
+      for (let i = 0; i < 5; i++) { const g = Math.PI * (0.1 + i * 0.2); cloudlet(burst, [Math.cos(g) * 0.34, Math.sin(g) * 0.3, i * 0.012], 0.1 + (i % 2) * 0.03, [[-0.4, 0, 0.5], [0.4, 0, 0.5], [0, 0.3, 0.6]], ['', MINT, PALE]); }
+      const bursts = SPOTS.map(([x, z], i) => {
+        const mesh = stage.add(burst, undefined, 5 + i * 0.1);
+        mesh.position.set(x, 0.05, z);
+        return mesh;
+      });
+      return (k) => {
+        const grown = pop(k, 0.22, 0.4);
+        cloud.visible = k > 0.22;
+        cloud.position.set(Math.sin(k * 9) * 0.05, 0.9 + rise(k, 0.22, 0.42) * 1.02, 0.05);
+        // Squeezed a little by every drop it lets go
+        const squeeze = DROPS.reduce((sum, at) => sum + hop01(k, at - 0.05, at + 0.07), 0);
+        cloud.scale.set(Math.max(0.001, grown * (1 + squeeze * 0.06)), Math.max(0.001, grown * (1 - squeeze * 0.14)), 1);
+        cloud.material.opacity = beat(k, 0.22, 0.27, 0.86, 0.99);
+        drops.forEach((drop, i) => {
+          const [x, z] = SPOTS[i];
+          const at = DROPS[i];
+          const fall = THREE.MathUtils.clamp((k - at) / 0.13, 0, 1);
+          drop.visible = k > at - 0.04 && fall < 1;
+          drop.position.set(x, 1.72 - fall * fall * 1.62, z);
+          drop.scale.setScalar(pop(k, at - 0.04, at + 0.03));
+          ripples[i].visible = bursts[i].visible = fall >= 1;
+          ripples[i].scale.setScalar(0.4 + rise(k, at + 0.13, at + 0.3) * 0.75);
+          ripples[i].material.opacity = 1 - rise(k, at + 0.2, at + 0.34);
+          bursts[i].scale.setScalar(0.4 + rise(k, at + 0.13, at + 0.26) * 0.8);
+          bursts[i].position.y = 0.05 + rise(k, at + 0.13, at + 0.3) * 0.16;
+          bursts[i].material.opacity = 1 - rise(k, at + 0.19, at + 0.31);
+        });
+      };
+    },
+  },
+
+  // Folha de Guarda: he stamps, three great leaves open like a fan over the group, and one turn with his own sends a gust back
+  folhito: {
+    pose(rig, k) {
+      const leap = hop01(k, 0.02, 0.16);
+      const brace = beat(k, 0.15, 0.19, 0.5, 0.58);
+      rig.body.position.y += leap * 0.16;
+      rig.body.scale.y *= 1 - brace * 0.09;
+      rig.body.scale.x *= 1 + brace * 0.05;
+      // One full turn: the leaf sweeps the air like a fan
+      const whirl = beat(k, 0.52, 0.58, 0.72, 0.8);
+      rig.body.rotation.y += rise(k, 0.54, 0.76) * Math.PI * 2;
+      rig.body.rotation.z -= whirl * 0.1;
+      rig.arms?.forEach((arm, i) => {
+        arm.rotation.z += i ? -0.12 * brace - 0.3 * whirl : -0.9 * brace - 0.6 * whirl;
+        if (i) arm.position.y += leap * 0.1;
+      });
+      rig.tails?.forEach((tail) => (tail.rotation.y += whirl * 0.35));
+      if (rig.head) rig.head.rotation.x += 0.1 * brace - 0.12 * beat(k, 0.8, 0.86, 0.94, 1);
+    },
+    build(stage) {
+      const LIME = '#c8f56a';
+      const MINT = '#35d98a';
+      const PALE = '#f1ffd9';
+      const tones = ['#ffd23c', '#19b862', '#7ef0a0', LIME] as const;
+      const BACK = -0.72;
+      // The side leaves first, then the tall one in front of them
+      const guards = [[-0.5, 0.62, 1.55], [0.5, -0.62, 1.55], [0, 0, 1.95]].map(([x, tilt, high], i) => {
+        const mesh = stage.add(broadLeaf(new Sketch(), [0, 0, 0], high, high * 0.36, x ? -x * 0.3 : 0.08, tones, 0.86), undefined, -1 + i * 0.1);
+        mesh.position.set(x * 0.5, FLOOR, BACK + i * 0.04);
+        mesh.userData.tilt = tilt;
+        return mesh;
+      });
+      const ring = stage.add(new Sketch().arc([0, FLOOR, 0], 0.4, 1.3, 0, Math.PI * 2, 32, MINT, [0, 0.6]).arc([0, FLOOR, 0], 1.3, 1.38, 0, Math.PI * 2, 32, PALE, [1, 1]), undefined, -3);
+      // The gust: three crescents, one behind the other, and leaves carried by them
+      const gust = (stage.light ? [0, 1] : [0, 1, 2]).map((n) => {
+        const s = new Sketch();
+        const curve = Array.from({ length: 13 }, (_, i): Point => { const a = -1.2 + (i / 12) * 2.4; return [Math.sin(a) * (1.05 - n * 0.14), 0, -Math.cos(a) * 0.5]; });
+        for (const [w, lift, color] of [[0.27, 0, '#0fae6a'], [0.2, 0.006, MINT], [0.1, 0.012, PALE]] as const) s.ribbon(curve.map(([x, y, z]): Point => [x, y + lift, z]), (f) => w * Math.sin(Math.PI * f), [0, 0.75, 0.66], color, () => 0.95);
+        return stage.add(s, undefined, 3 + n * 0.1);
+      });
+      // Three handfuls of leaves, each one a single drawing that spins as it flies
+      const FLOCK = [[-0.45, 0.45, 0], [0.4, 0.62, 0.03], [0, 0.95, 0.06]] as const;
+      const flock = FLOCK.slice(0, stage.light ? 2 : 3).map((_, n) => {
+        const s = new Sketch();
+        for (let i = 0; i < 4; i++) {
+          const a = i * 1.7 + n;
+          const [x, y, z] = [Math.cos(a) * (0.16 + i * 0.07), Math.sin(a) * (0.16 + i * 0.07), (i - 1.5) * 0.09];
+          const r = 0.13 + ((i + n) % 3) * 0.035;
+          const [c, d] = [Math.cos(a * 2) * r, Math.sin(a * 2) * r];
+          s.leaf([x - c, y - d, z], [x - d * 0.45, y + c * 0.45, z], [x + c, y + d, z], i % 2 ? '#19b862' : MINT).leaf([x - c, y - d, z], [x + c, y + d, z], [x + d * 0.45, y - c * 0.45, z], i % 2 ? MINT : LIME);
+        }
+        return stage.add(s, undefined, 4 + n * 0.1);
+      });
+      return (k) => {
+        guards.forEach((mesh, i) => {
+          const from = i === 2 ? 0.14 : 0.2;
+          const open = pop(k, from, from + 0.15);
+          // They bow towards the enemies as the gust leaves
+          const bow = beat(k, 0.58, 0.66, 0.78, 0.9);
+          mesh.visible = k > from;
+          mesh.scale.set(Math.max(0.001, open), Math.max(0.001, open), 1);
+          mesh.rotation.set(-bow * 0.45, 0, mesh.userData.tilt * rise(k, from, from + 0.18) + Math.sin(k * 26 + i) * 0.012);
+          mesh.material.opacity = beat(k, from, from + 0.05, 0.66, 0.84);
+        });
+        ring.scale.setScalar(0.3 + pop(k, 0.13, 0.34) * 0.7);
+        ring.material.opacity = beat(k, 0.13, 0.18, 0.7, 0.92);
+        gust.forEach((mesh, n) => {
+          const go = rise(k, 0.58 + n * 0.05, 0.88 + n * 0.05);
+          mesh.visible = go > 0 && go < 1;
+          mesh.position.set(0, 0.45 + n * 0.16, -0.35 + go * (FAR - 0.1));
+          mesh.scale.setScalar(0.6 + go * 0.55);
+          mesh.material.opacity = beat(go, 0, 0.08, 0.86, 1);
+        });
+        flock.forEach((mesh, i) => {
+          const [x, y, late] = FLOCK[i];
+          const go = rise(k, 0.57 + late, 0.92 + late);
+          mesh.visible = go > 0 && go < 1;
+          mesh.position.set(x * (0.6 + go * 0.6), y + Math.sin(go * Math.PI) * 0.22, -0.2 + go * (FAR - 0.25));
+          mesh.rotation.set(0, go * 1.2, go * 7 + i);
+          mesh.scale.setScalar(0.7 + go * 0.6);
+          mesh.material.opacity = beat(go, 0, 0.12, 0.8, 1);
+        });
+      };
+    },
+  },
+
+  // Corte de Retorno: he skates a loop out to the enemies and back, strikes on the way in and on the way out, and the ice closes
+  pinguito: {
+    pose(rig, k) {
+      const crouch = beat(k, 0, 0.06, 0.08, 0.15);
+      const q = rise(k, 0.1, 0.7);
+      const glide = beat(k, 0.1, 0.18, 0.62, 0.72);
+      const [x, z] = LOOP(q);
+      rig.body.position.x += x;
+      rig.body.position.z += z;
+      // Faces the way he goes, all along the loop, and leans into it
+      rig.body.rotation.y = (rise(k, 0.05, 0.14) - rise(k, 0.68, 0.76)) * Math.PI * 0.5 + q * Math.PI * 2;
+      rig.body.rotation.z -= glide * 0.2;
+      rig.body.scale.y *= 1 - crouch * 0.13 - beat(k, 0.7, 0.74, 0.76, 0.84) * 0.09;
+      const cut = STRIKES.reduce((sum, at) => sum + beat(k, at - 0.07, at, at + 0.02, at + 0.08), 0);
+      rig.arms?.forEach((arm, i) => (arm.rotation.z += i ? glide * 0.7 : -glide * 0.35 - cut * 1.1));
+      const proud = beat(k, 0.76, 0.83, 0.92, 1);
+      if (rig.arms) rig.arms[0].rotation.z -= proud * 1.2;
+      if (rig.head) rig.head.rotation.x -= proud * 0.12;
+    },
+    build(stage) {
+      const DEEP = '#1c6fe0';
+      const CYAN = '#29cfff';
+      const PALE = '#e8fcff';
+      const N = 30;
+      // The line his skates leave on the floor, drawn as he goes
+      const track = (k: number): Sketch => {
+        const q = rise(k, 0.1, 0.7);
+        const s = new Sketch();
+        const line = Array.from({ length: N }, (_, i): Point => { const [x, z] = LOOP((q * i) / (N - 1)); return [x, 0, z]; });
+        // Across the way he goes, so the band keeps its width in the curves
+        for (const [w, y, color] of [[0.16, 0, CYAN], [0.085, 0.003, PALE]] as const)
+          for (let i = 0; i < N - 1; i++) {
+            const side = (n: number, d: number): Point => {
+              const [a, b] = [line[Math.max(0, n - 1)], line[Math.min(N - 1, n + 1)]];
+              const l = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+              return [line[n][0] - ((b[2] - a[2]) / l) * d, FLOOR + y, line[n][2] + ((b[0] - a[0]) / l) * d];
+            };
+            s.leaf(side(i, -w), side(i, w), side(i + 1, w), color, 0.92).leaf(side(i, -w), side(i + 1, w), side(i + 1, -w), color, 0.92);
+          }
+        return s;
+      };
+      const trail = stage.add(track(0.7), undefined, -2);
+      // Two crossed crescents of cold light, one for each pass
+      const cuts = STRIKES.map((_, n) => {
+        const s = new Sketch();
+        const curve = Array.from({ length: 13 }, (_, i): Point => { const a = -1.15 + (i / 12) * 2.3; return [Math.sin(a) * 0.95, Math.cos(a) * 0.42 - 0.24, 0]; });
+        for (const [w, z, color] of [[0.17, 0, DEEP], [0.125, 0.006, CYAN], [0.055, 0.012, PALE]] as const) s.ribbon(curve.map(([x, y]): Point => [x, y, z]), (f) => w * Math.sin(Math.PI * f), [0, 1, 0], color, () => 1);
+        const mesh = stage.add(s, undefined, 4 + n);
+        mesh.position.set(0, 0.62, FAR + 0.35 + n * 0.03);
+        mesh.rotation.z = n ? 0.62 : -0.62;
+        return mesh;
+      });
+      // The ice that closes round the target
+      const ICES = [[0, 0.02, 1.15, 0.19, 0], [-0.36, 0.12, 0.8, 0.15, -0.32], [0.38, 0.1, 0.84, 0.15, 0.3], [-0.56, 0.26, 0.36, 0.1, -0.5], [0.58, 0.26, 0.38, 0.1, 0.5]] as const;
+      const ices = ICES.map(([x, z, high, r, lean], i) => {
+        const s = new Sketch().solid([0, 0, 0], [[0, r * 0.8], [high * 0.62, r], [high, 0]], 6, ICE, { ink: stage.light ? '' : '#123a86', lean: [lean, 0], edge: 0.02, spin: 0.4 + i });
+        const mesh = stage.add(s, undefined, 1 + i * 0.1);
+        mesh.position.set(x, FLOOR, FAR + z);
+        return mesh;
+      });
+      const frost = stage.add(new Sketch().arc([0, FLOOR, 0], 0.15, 0.82, 0, Math.PI * 2, 30, CYAN, [0.1, 0.7]).arc([0, FLOOR, 0], 0.82, 0.89, 0, Math.PI * 2, 30, PALE, [1, 1]), undefined, -3);
+      frost.position.z = FAR;
+      // Snow thrown up by the stop
+      const spray = new Sketch();
+      for (let i = 0; i < 9; i++) {
+        const a = Math.PI * (0.08 + (i / 8) * 0.84);
+        const far = 0.42 + (i % 3) * 0.14;
+        const [cx, cy] = [Math.cos(a) * far, Math.sin(a) * far * 0.62];
+        spray.leaf([cx * 0.5 - 0.03, cy * 0.4, 0], [cx * 0.5 + 0.03, cy * 0.4, 0], [cx, cy, 0], i % 2 ? CYAN : PALE).arc([cx * 1.12, cy * 1.12, 0.004], 0, 0.035, 0, Math.PI * 2, 6, PALE, [1, 1], false);
+      }
+      const snow = stage.add(spray, undefined, 6);
+      snow.position.set(0, 0.04, 0.3);
+      return (k) => {
+        track(k).reshape(trail.geometry);
+        trail.visible = k > 0.1;
+        trail.material.opacity = beat(k, 0.1, 0.13, 0.82, 0.98);
+        cuts.forEach((mesh, n) => {
+          const at = STRIKES[n];
+          mesh.visible = k > at - 0.03 && k < at + 0.2;
+          mesh.scale.set((n ? -1 : 1) * (0.35 + pop(k, at - 0.03, at + 0.06) * 0.65), 1, 1);
+          mesh.material.opacity = beat(k, at - 0.03, at, at + 0.09, at + 0.19);
+        });
+        const [, second] = STRIKES;
+        ices.forEach((mesh, i) => {
+          const from = second + 0.03 + i * 0.018;
+          mesh.visible = k > from;
+          mesh.scale.setScalar(Math.max(0.001, pop(k, from, from + 0.1)));
+          mesh.material.opacity = beat(k, from, from + 0.02, 0.88, 0.99);
+        });
+        frost.scale.setScalar(0.3 + 0.7 * rise(k, STRIKES[0], second + 0.12));
+        frost.material.opacity = beat(k, STRIKES[0], STRIKES[0] + 0.06, 0.86, 0.98);
+        snow.visible = k > 0.69;
+        snow.scale.setScalar(0.4 + pop(k, 0.69, 0.8) * 0.8);
+        snow.material.opacity = beat(k, 0.69, 0.71, 0.8, 0.92);
       };
     },
   },

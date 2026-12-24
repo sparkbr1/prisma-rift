@@ -21,6 +21,9 @@ export const mob = ({ size, parts, pieces, paint }) => ({
   layers: { skin: { color: '#ffffff', shade: 150, shadeSteps: 3, glow: 0.16 }, paint: { color: '#ffffff', flat: true } },
   parts: {
     body: { pivot: [0, 0, 0] },
+    // O olhar da luta e o de depois da libertação: o jogo mostra um de cada vez
+    gaze: { pivot: [0, 0, 0], role: 'gaze' },
+    calm: { pivot: [0, 0, 0], role: 'calm' },
     ...parts,
     crack: { pivot: [0, 0, 0], role: 'crack' },
     armor: { pivot: [0, 0, 0], role: 'armor' },
@@ -34,8 +37,8 @@ export const mob = ({ size, parts, pieces, paint }) => ({
   paint,
 });
 
-export const face = ({ projector, brush, paint, strip }, on) => {
-  const surface = projector(on), b = brush(500, 'body', 'paint', surface);
+export const face = ({ projector, brush }, on, part = 'body') => {
+  const surface = projector(on), b = brush(500, part, 'paint', surface);
   return {
     ...b,
     /** Olho grande com pupila; `dark` é a borda dos cílios */
@@ -53,6 +56,17 @@ export const face = ({ projector, brush, paint, strip }, on) => {
         b.spot(dark, 0.0125, cx, y + c * 0.08, a * 0.42, c * 0.5, undefined, 10);
       }
       for (const side of [1, -1]) b.spot('#ffffff', 0.014, side * cx - a * 0.3, y + c * 0.48, a * 0.3, c * 0.26, [1], 8);
+    },
+    /** Olho fechado de quem ri, em arco para cima */
+    laugh: (color, x, y, rx, h, w) => b.band(color, 0.012, [[x - rx, y - 2], [x - rx * 0.55, y + h * 0.8], [x, y + h], [x + rx * 0.55, y + h * 0.8], [x + rx, y - 2]], [[x - rx - w * 0.5, y + 1], [x - rx * 0.62, y + h * 0.8 + w * 0.9], [x, y + h + w], [x + rx * 0.62, y + h * 0.8 + w * 0.9], [x + rx + w * 0.5, y + 1]], 10, 1),
+    /** Sobrancelha relaxada, em arco */
+    arch: (color, x0, x1, y, h, w) => b.band(color, 0.008, [[x0, y], [(x0 + x1) / 2, y + h], [x1, y]], [[x0, y + w * 0.5], [(x0 + x1) / 2, y + h + w], [x1, y + w * 0.5]], 8, 1),
+    /** Sorriso com os cantos para cima, centrado em x = 0 */
+    smile: (color, y, w, h, width) => b.line(color, 0.012, [[-w, y + h], [-w * 0.55, y + h * 0.2], [0, y], [w * 0.55, y + h * 0.2], [w, y + h]], width, 10, [1]),
+    /** Boca aberta de alegria, com a língua */
+    grin(dark, y, w, h) {
+      b.band(dark, 0.011, [[-w, y + h], [0, y + h * 0.82], [w, y + h]], [[-w, y + h - 1], [0, y - h * 0.5], [w, y + h - 1]], 12, 2, [1]);
+      b.spot('#ff8f8a', 0.0135, 0, y + h * 0.28, w * 0.42, h * 0.24, [1], 10);
     },
     /** Sobrancelha preocupada: alta por dentro, caída por fora */
     brow: (color, x0, y0, x1, y1, w) => b.band(color, 0.008, [[x0, y0], [(x0 + x1) / 2, (y0 + y1) / 2 + w * 0.15], [x1, y1]], [[x0 + w * 0.3, y0 + w], [(x0 + x1) / 2 + w * 0.2, (y0 + y1) / 2 + w * 1.25], [x1 + 2, y1 + 2]], 6, 1),

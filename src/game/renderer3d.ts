@@ -15,6 +15,7 @@ import {
   shareLook,
   type AnimatedRig,
   type SharedLook,
+  warmCreature,
 } from './models3d';
 import { wholeTeam, StageCamera, type Shot } from './stageCamera';
 import { ImpactFx, elementLike } from './impact';
@@ -211,10 +212,17 @@ const CAPTAIN_TEAM_IN_VIEW_S = 0.9;
 const CAPTAIN_STAYS_S = 0.3;
 /** How long a spell still in the air takes to leave once the fight is won */
 const SPELLS_LEAVE_S = 0.3;
+/** The longest the first drawing waits for the scenery's file and for the graphics driver */
+const SCENERY_LIMIT_MS = 700;
+const COMPILE_LIMIT_MS = 4000;
+const OPENING_TEXT = 'Preparando a arena…';
+const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 /** Drawn after the dark veil: the arriving guardian and the floor warnings */
 const SPOT_LAYER = 1;
 
 /** Between leaving the portal and the end of its entrance */
+/** The clock of wings, tails and halos: stopped for reduced motion. Blows and techniques have their own. */
+const resting = (phase: number): number => (reducedMotion() ? 0 : phase);
 const arriving = (u: ActiveUnit): boolean => u.isGuardian === true && u.alive && u.bobPhase < ARRIVAL * IDLE_PACE;
 
 function enemySpot(e: ActiveEnemy): { x: number; z: number } {
@@ -369,6 +377,7 @@ export class Arena3DRenderer {
   private readonly pace = new PaceWatch();
   private paceWave = 0;
   private lastWorkMs = 0;
+  private opening: 'due' | 'going' | 'over' = 'due';
 
   constructor(glCanvas: HTMLCanvasElement, hudCanvas: HTMLCanvasElement, theme: 'meadow' | 'crystal' | 'altar') {
     this.glCanvas = glCanvas;
@@ -558,6 +567,8 @@ export class Arena3DRenderer {
 
   private openRenderer(): THREE.WebGLRenderer {
     const renderer = new THREE.WebGLRenderer({ canvas: this.stageCanvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    // Asking each program for its errors makes the first frame of the fight wait for the graphics driver
+    renderer.debug.checkShaderErrors = import.meta.env.DEV;
     renderer.setPixelRatio(this.light ? Math.min(LIGHT_DPR, this.dpr) : this.dpr);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = false; // crisp mobile shadow blobs = 60fps everywhere!
@@ -605,13 +616,13 @@ export class Arena3DRenderer {
     this.drawAgain();
   }
 
-  private drawWaiting(): void {
+  private drawWaiting(message = 'Recuperando a arena…'): void {
     const ctx = this.hudCtx;
     ctx.save();
     ctx.setTransform(this.hudCanvas.width / ARENA_W, 0, 0, this.hudCanvas.height / ARENA_H, 0, 0);
     ctx.clearRect(0, 0, ARENA_W, ARENA_H);
     ctx.font = `800 16px ${HUD_FONT}`;
-    outlinedText(ctx, 'Recuperando a arena…', ARENA_W / 2, ARENA_H / 2, HUD.text, 4);
+    outlinedText(ctx, message, ARENA_W / 2, ARENA_H / 2, HUD.text, 4);
     ctx.restore();
   }
 
@@ -684,7 +695,57 @@ export class Arena3DRenderer {
       this.onContextLost?.();
       return;
     }
+    if (this.opening !== 'over') {
+      if (this.opening === 'due') void this.open(engine);
+      return;
+    }
     this.lastDrawn = { engine, nowMs };
+    this.pass(engine, nowMs);
+    // 5. Render WebGL 3D Scene
+    this.drawStage();
+
+    // 6. Render Crisp 2D HUD Overlay projected onto 3D positions
+    this.renderHudOverlay(engine, nowMs * 0.001);
+    // Counted from the frame's own start, so the fight's rules are included
+    this.lastWorkMs = performance.now() - nowMs;
+  }
+
+  /** False while the arena is being prepared. The fight must not go on until then: nobody fights unseen. */
+  public get ready(): boolean {
+    return this.opening === 'over';
+  }
+
+  /** Everything the first drawing needs, spread over several frames with the waiting message on screen */
+  private async open(engine: BattleEngine): Promise<void> {
+    this.opening = 'going';
+    this.renderer.setClearColor(0x0b1031);
+    this.renderer.clear();
+    this.drawWaiting(OPENING_TEXT);
+    try {
+      await wait(0);
+      if (this.disposed) return;
+      // On a slow connection the props come later, as the fight goes on
+      await Promise.race([this.ensureScenery(engine.stage).arrived, wait(SCENERY_LIMIT_MS)]);
+      for (const id of new Set([...engine.units.map((u) => u.def.id), ...engine.enemies.map((e) => e.archetype)])) await warmCreature(id);
+      if (this.disposed) return;
+      this.pass(engine, performance.now());
+      await wait(0);
+      if (this.disposed) return;
+      // A driver that never answers must not keep the player out: the first drawing then waits for it
+      await Promise.race([this.renderer.compileAsync(this.scene, this.camera), wait(COMPILE_LIMIT_MS)]);
+      if (this.disposed) return;
+      // The hud paints its portraits the first time: done here, unseen, so the first drawing is shorter
+      this.renderHudOverlay(engine, performance.now() * 0.001);
+      this.drawWaiting(OPENING_TEXT);
+      await wait(0);
+    } catch (err) {
+      console.warn('The arena was not prepared ahead:', err);
+    }
+    this.opening = 'over';
+  }
+
+  /** Brings the whole scene up to date with the fight, without drawing it */
+  private pass(engine: BattleEngine, nowMs: number): void {
     const t = nowMs * 0.001;
     this.chooseDetail(engine, nowMs);
 
@@ -803,7 +864,7 @@ export class Arena3DRenderer {
       const pMat = node.pulseRing.material as THREE.MeshBasicMaterial;
       // Only around the pair the game suggests linking
       if (suggested.includes(u)) {
-        const pulse = (Math.sin(t * 7 + u.bobPhase) + 1) * 0.5;
+        const pulse = reducedMotion() ? 0.5 : (Math.sin(t * 7 + u.bobPhase) + 1) * 0.5;
         node.pulseRing.scale.setScalar(0.92 + pulse * 0.28);
         pMat.opacity = (0.72 - pulse * 0.5) * this.labelsShown;
       } else {
@@ -825,7 +886,7 @@ export class Arena3DRenderer {
         node.move?.dispose();
         node.move = undefined;
       }
-      animateRig3D(node.rig, u.bobPhase, node.move ? 0 : u.attackAnim, u.hitFlash > 0, false, false);
+      animateRig3D(node.rig, resting(u.bobPhase), node.move ? 0 : u.attackAnim, u.hitFlash > 0, false, false);
       node.move?.play(played, reducedMotion());
       node.mood.play({ ...feeling, health: u.isGuardian ? 1 : u.hp / u.maxHp, busy: !!node.move });
       if (u.isGuardian) {
@@ -900,14 +961,14 @@ export class Arena3DRenderer {
       const wp = enemySpot(e);
       if (node.trail) this.updateTrail(node.trail, wp.x, wp.z);
       node.rig.root.position.set(wp.x, 0.02, wp.z);
-      node.rig.root.rotation.y = Math.sin(e.bobPhase * 0.4) * 0.14;
+      node.rig.root.rotation.y = Math.sin(resting(e.bobPhase) * 0.4) * 0.14;
       node.shadow.position.set(wp.x, 0.02, wp.z);
 
       node.move?.rest();
       node.move?.follow(e, engine.telegraphs);
-      animateRig3D(node.rig, e.bobPhase, node.move ? node.move.lunge(e, reducedMotion()) : e.attackAnim, e.hitFlash > 0, e.freezeTimer > 0, true);
+      animateRig3D(node.rig, resting(e.bobPhase), node.move ? node.move.lunge(e, reducedMotion()) : e.attackAnim, e.hitFlash > 0, e.freezeTimer > 0, true);
       node.phase = e.bobPhase;
-      animateBoss3D(node.rig, e.bobPhase, { health: Math.max(0, e.hp / e.maxHp), enraged: e.enraged, staggered: e.staggerTimer > 0, healing: healingPulse(e) }, reducedMotion());
+      animateBoss3D(node.rig, resting(e.bobPhase), { health: Math.max(0, e.hp / e.maxHp), enraged: e.enraged, staggered: e.staggerTimer > 0, healing: healingPulse(e) }, reducedMotion());
       node.move?.play(reducedMotion());
       const entry = (e.bobPhase - node.born) / FOE_PACE / ENTRY_S;
       if (!e.isBoss && entry < 1 && !reducedMotion()) enter(node.rig, entry);
@@ -947,14 +1008,6 @@ export class Arena3DRenderer {
 
     // 4. Dynamic 3D FX (Telegraphs, Constellation 3D Beam, Projectiles, Shockwave Rings, Particles)
     this.rebuildDynamicFX(engine, t);
-
-    // 5. Render WebGL 3D Scene
-    this.drawStage();
-
-    // 6. Render Crisp 2D HUD Overlay projected onto 3D positions
-    this.renderHudOverlay(engine, t);
-    // Counted from the frame's own start, so the fight's rules are included
-    this.lastWorkMs = performance.now() - nowMs;
   }
 
   /** During an entrance the stage is drawn first, then darkened, and the guardian and the warnings come over it in full color */
@@ -1044,7 +1097,7 @@ export class Arena3DRenderer {
     node.ring.visible = node.pulseRing.visible = false;
     node.shadow.visible = true;
     node.mood.rest();
-    animateRig3D(node.rig, u.bobPhase, 0, false, false, false);
+    animateRig3D(node.rig, resting(u.bobPhase), 0, false, false, false);
     for (const m of node.rig.materials) if ('color' in m && m.color instanceof THREE.Color) m.color.multiplyScalar(FALLEN_SHADE);
   }
 
@@ -1345,8 +1398,8 @@ export class Arena3DRenderer {
         this.octaGeo,
         this.orbPaint(col)
       );
-      crystal.position.set(wp.x, 0.72 + Math.sin(orb.bobPhase) * 0.16, wp.z);
-      crystal.rotation.y = orb.bobPhase * 0.9;
+      crystal.position.set(wp.x, 0.72 + Math.sin(resting(orb.bobPhase)) * 0.16, wp.z);
+      crystal.rotation.y = resting(orb.bobPhase) * 0.9;
       crystal.rotation.x = 0.35;
 
       const orbRing = new THREE.Mesh(
@@ -1355,7 +1408,7 @@ export class Arena3DRenderer {
       );
       orbRing.rotation.x = -Math.PI / 2;
       orbRing.position.set(wp.x, 0.06, wp.z);
-      orbRing.scale.setScalar(0.5 + Math.sin(orb.bobPhase * 1.5) * 0.05);
+      orbRing.scale.setScalar(0.5 + Math.sin(resting(orb.bobPhase) * 1.5) * 0.05);
       this.dynamicGroup.add(crystal, orbRing);
     }
 
@@ -1721,7 +1774,7 @@ export class Arena3DRenderer {
     }
 
     // Project HP/Shield bars & Ready ELO badges onto 3D friendly heroes
-    const showElo = engine.dragMode === 'none' && (!engine.tutorialActive || engine.tutorial?.id === 'combo');
+    const showElo = engine.dragMode === 'none' && engine.units.filter((u) => !u.isGuardian && u.alive).length > 1 && (!engine.tutorialActive || engine.tutorial?.id === 'combo');
     for (const u of engine.units) {
       if (!u.alive) continue;
       const wp = arenaToWorld(u.x, u.y);
@@ -1931,12 +1984,12 @@ export class Arena3DRenderer {
       // The tutorial shows its own hint, and two at once compete
       const readyCount = engine.units.filter((u) => u.alive && !u.isGuardian && u.prisma >= 100).length;
       const tipText =
-        engine.portalGems >= 3
+        engine.isPortalReady()
           ? '🌀 Arraste o Portal para invocar!'
           : readyCount >= 2
             ? '✦ Elo pronto! Ligue dois aliados'
             : '👆 Arraste para desviar e pegar orbes';
-      const lit = readyCount >= 2 || engine.portalGems >= 3;
+      const lit = readyCount >= 2 || engine.isPortalReady();
       hudPanel(ctx, 130, 12, ARENA_W - 144, 30, 15, lit);
       ctx.fillStyle = lit ? HUD.gold : HUD.text;
       ctx.font = `700 12.5px ${HUD_FONT}`;
@@ -1978,21 +2031,25 @@ export class Arena3DRenderer {
       const a = engine.bossAlert;
       const pulse = 0.85 + Math.sin(t * 22) * 0.15;
       ctx.save();
-      ctx.globalAlpha = Math.min(1, a.timer * 2.5) * pulse;
-      ctx.fillStyle = a.color;
+      // Always dark under the letters, so any arena behind it stays readable; only the border pulses
+      const fade = Math.min(1, a.timer * 2.5);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = 'rgba(12, 16, 51, 0.94)';
       ctx.beginPath();
       ctx.roundRect(22, 60, ARENA_W - 44, 24, 10);
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = fade * pulse;
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = a.color;
       ctx.stroke();
 
+      ctx.globalAlpha = fade;
       ctx.fillStyle = '#ffffff';
-      ctx.font = '900 10.5px system-ui, sans-serif';
+      ctx.font = `800 11.5px ${HUD_FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const alertTxt = a.text.length > 42 ? a.text.slice(0, 41) + '…' : a.text;
-      ctx.fillText(alertTxt, ARENA_W / 2, 72.5);
+      ctx.fillText(alertTxt, ARENA_W / 2, 72.5, ARENA_W - 60);
       ctx.restore();
     }
 

@@ -79,8 +79,11 @@ const weld = ({ position, normal, index }) => {
 };
 
 const sources = {}, simplified = {};
-for (const [name, { error, soft }] of Object.entries(PIECES)) {
-  const mesh = (sources[name] = soft ? weld(load(name)) : load(name));
+// `from` tira a peça de um arquivo com várias, e `only` diz quais triângulos são dela, pelo centro (x, y, z) em unidades do jogo
+const pick = ({ position, normal, index }, only) => ({ position, normal, index: index.filter((_, i) => only(...[0, 1, 2].map((c) => (position[index[i - (i % 3)] * 3 + c] + position[index[i - (i % 3) + 1] * 3 + c] + position[index[i - (i % 3) + 2] * 3 + c]) / 3))) });
+for (const [name, { error, soft, from, only }] of Object.entries(PIECES)) {
+  const whole = only ? pick(load(from), only) : load(name);
+  const mesh = (sources[name] = soft ? weld(whole) : whole);
   const extent = MeshoptSimplifier.getScale(mesh.position, 3);
   [simplified[name]] = MeshoptSimplifier.simplifyWithAttributes(
     mesh.index, mesh.position, 3, mesh.normal, 3, [0.003, 0.003, 0.003].map((w) => w / extent), null, 0, error / 100 / extent, []
@@ -319,7 +322,7 @@ import type { CreatureMesh } from './models3d';
 
 export const ${name.replace(/[A-Z]/g, '_$&').toUpperCase()}: CreatureMesh = {
   size: ${creature.size},
-  ink: '${creature.ink}',${creature.haloSway ? `\n  haloSway: ${creature.haloSway},` : ''}${creature.boss ? `\n  boss: true,` : ''}${creature.rooted ? `\n  rooted: true,` : ''}${creature.drape ? `\n  drape: true,` : ''}
+  ink: '${creature.ink}',${creature.haloSway ? `\n  haloSway: ${creature.haloSway},` : ''}${creature.boss ? `\n  boss: true,` : ''}${creature.rooted ? `\n  rooted: true,` : ''}${creature.shield ? `\n  shield: true,` : ''}${creature.drape ? `\n  drape: true,` : ''}
   layers: {
 ${table(creature.layers)}
   },

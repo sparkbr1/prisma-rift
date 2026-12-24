@@ -13,8 +13,11 @@ export default mob({
   },
   paint(tools) {
     const f = face(tools, 'nucleo');
-    f.eye(70, 226, 43, 45);
-    f.brow('#ffe9c0', 34, 290, 126, 262, 18);
+    const gaze = face(tools, 'nucleo', 'gaze'), calm = face(tools, 'nucleo', 'calm');
+    gaze.eye(70, 226, 43, 45);
+    gaze.brow('#ffe9c0', 34, 290, 126, 262, 18);
+    calm.laugh('#ffe9c0', 70, 214, 38, 30, 14);
+    calm.spot('#ff9fb4', 0.006, 126, 176, 21, 12, undefined, 12);
     f.spot('#7f9df0', 0.004, -104, 344, 30, 17, [1]);
     crack(tools, 'nucleo', crackY(336, 62, 76), '#ffffff');
   },

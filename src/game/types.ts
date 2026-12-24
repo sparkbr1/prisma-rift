@@ -178,6 +178,8 @@ export interface SaveState {
   muted: boolean;
   /** Estrelas, Jornada e Passe. Só existe com progressConfig.enabled. */
   progress?: ProgressState;
+  /** Mochila: amigos da fenda e itens, id -> quantidade. Entra junto com `progress`. */
+  bag?: Record<string, number>;
 }
 
 export interface ProgressState {

@@ -5,3 +5,5 @@ Mob do capítulo 5, elemento Éter. A arte de referência é [../capitulo5/conce
 **Movimento** (`src/game/foeMoves.ts`): ergue a traseira e sacode o guizo enquanto o anel enche; no golpe, balança a cauda para a frente. A barra de vida fica acima do guizo.
 
 Perfil e costas não aparecem na arte e seguem a lógica da frente.
+
+**Rosto** — `gaze` é o olhar da luta e `calm` o de depois da libertação, os dois pintados em 3d/pecas.mjs; o jogo troca um pelo outro quando a rachadura fecha.

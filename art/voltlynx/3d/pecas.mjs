@@ -1,5 +1,6 @@
 // Voltlynx: o que é só dele na conversão feita por art/kitsune_sol/3d/montar.mjs
 import { faces, moods } from '../../rostos/3d/rosto.mjs';
+import { stroke } from '../../rostos/3d/mechas.mjs';
 const INK = 0.0095;
 const ORANGE = '#fba61f', YELLOW = '#fdd61b', CREAM = '#fdf0dc', NAVY = '#34344c', DARK = '#371d33', GOLD = '#fdb92c', LINE = '#2a1430';
 const gem = (x, y, z) => (z > 0.97 ? '#e8fbff' : y > 0 ? (x < 0 ? '#8fe4ff' : '#4fcbfd') : x < 0 ? '#29b4f6' : '#0f8fe0');
@@ -76,13 +77,17 @@ export default {
     ear.band(CREAM, 0.004, [[92, 604], [84, 640], [104, 690], [126, 730]], [[120, 596], [156, 640], [154, 690], [130, 730]], 9, 4, [1]);
     // Raio único da nuca
     const back = brush(500, 'head', 'paint', projector(['cabeca', 'nuca'], 180));
-    back.zigzag(DARK, 0.012, [[0, 418], [-14, 486], [-3, 488], [-24, 548], [-12, 550], [4, 634]], [[1, 418], [17, 500], [5, 502], [12, 562], [0, 564], [6, 634]], 20, 1, [1]);
+    back.zigzag(DARK, 0.012, [[-2, 414], [-24, 486], [-4, 488], [-40, 548], [-18, 550], [6, 640]], [[2, 414], [30, 502], [10, 504], [22, 566], [0, 568], [12, 640]], 20, 1, [1]);
     // Reflexos do topete e da juba
     const hair = brush(500, 'head', 'yellow', projector('topete'));
     hair.band('#fff07a', 0.004, [[-84, 606], [-50, 632], [-6, 640]], [[-76, 618], [-46, 646], [-8, 648]], 5, 1, [1]);
     const mane = brush(500, 'body', 'yellow', projector('juba'));
     mane.band('#fff07a', 0.004, [[30, 362], [56, 366], [84, 362]], [[36, 370], [58, 378], [82, 372]], 4, 1);
     // Olhos felizes e tontos
+    // Pelo da nuca
+    const fur = brush(500, 'head', 'orange', projector(['cabeca', 'nuca'], 180));
+    for (const p of [[[-62, 634], [-92, 566], [-104, 486]], [[-126, 598], [-156, 540], [-160, 470]], [[-44, 500], [-58, 456], [-46, 416]]]) stroke(fur, '#d9760c', 0.006, p, [2, 9, 2], 8);
+    for (const p of [[[-88, 618], [-120, 556], [-128, 492]], [[-34, 640], [-52, 590], [-60, 530]]]) stroke(fur, '#ffd27a', 0.006, p, [2, 8, 2], 7);
     moods('voltlynx', decal, face, 488 / 500, LINE);
   },
 };

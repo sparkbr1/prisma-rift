@@ -1,4 +1,5 @@
 import { STAGES, createDefaultSave, sanitizeSaveData } from './game/data';
+import { mergeBag } from './game/bag';
 import { mergeProgress, replaceProgress } from './game/progress';
 import type { OwnedCreature, SaveState } from './game/types';
 
@@ -89,6 +90,7 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
     discoveredCombos: mergeList(base.discoveredCombos, mine.discoveredCombos, remote.discoveredCombos),
     muted: pick(base.muted, mine.muted, remote.muted),
     progress,
+    bag: mergeBag(base.bag, mine.bag, remote.bag),
   });
 }
 

@@ -4,9 +4,9 @@ import { EXPANSION } from './release';
 import type { CreatureVisualId, EnemyArchetype } from './types';
 
 /** Heroes that are modelled but not in the game yet: their files are only fetched when asked for by name */
-export type ComingHero = 'kirion' | 'nerissa' | 'noctis' | 'mochi' | 'rokuro' | 'kaze' | 'salamira';
+export type ComingHero = 'kirion' | 'nerissa' | 'noctis' | 'mochi' | 'rokuro' | 'kaze' | 'salamira' | 'kuro' | 'pinguito' | 'folhito' | 'nimbus' | 'zizi';
 /** The foes of chapter 5 wait for its release in the same way */
-const COMING: ReadonlySet<string> = new Set<ComingHero | EnemyArchetype>(['kirion', 'nerissa', 'noctis', 'mochi', 'rokuro', 'kaze', 'salamira', ...(EXPANSION ? [] : (['bell_larva', 'boss_elia'] as const))]);
+const COMING: ReadonlySet<string> = new Set<ComingHero | EnemyArchetype>(['kirion', 'nerissa', 'noctis', 'mochi', 'rokuro', 'kaze', 'salamira', 'kuro', 'pinguito', 'folhito', 'nimbus', 'zizi', ...(EXPANSION ? [] : (['bell_larva', 'boss_elia'] as const))]);
 
 export type MeshId = CreatureVisualId | EnemyArchetype | ComingHero;
 
@@ -49,6 +49,11 @@ const MESH_FILES: Record<MeshId, () => Promise<CreatureMesh>> = {
   rokuro: () => import('./rokuroMesh').then((m) => m.ROKURO),
   kaze: () => import('./kazeMesh').then((m) => m.KAZE),
   salamira: () => import('./salamiraMesh').then((m) => m.SALAMIRA),
+  kuro: () => import('./kuroMesh').then((m) => m.KURO),
+  pinguito: () => import('./pinguitoMesh').then((m) => m.PINGUITO),
+  folhito: () => import('./folhitoMesh').then((m) => m.FOLHITO),
+  nimbus: () => import('./nimbusMesh').then((m) => m.NIMBUS),
+  zizi: () => import('./ziziMesh').then((m) => m.ZIZI),
 };
 
 /** The title shows these three. main.ts already imports them by this same address, so their first request joins that one. */

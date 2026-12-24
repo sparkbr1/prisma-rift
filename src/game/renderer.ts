@@ -478,12 +478,12 @@ function drawTopHud(ctx: CanvasRenderingContext2D, engine: BattleEngine): void {
     // Slow-mo / gesture tip pill top-right
     const readyCount = engine.units.filter((u) => u.alive && !u.isGuardian && u.prisma >= 100).length;
     const tipText =
-      engine.portalGems >= 3
+      engine.isPortalReady()
         ? '🌀 Arraste o Portal!'
         : readyCount >= 2
           ? '✦ Ligue 2+ criaturas!'
           : '👆 Arraste para desviar';
-    ctx.fillStyle = readyCount >= 2 || engine.portalGems >= 3 ? '#fef3c7' : '#ffffff';
+    ctx.fillStyle = readyCount >= 2 || engine.isPortalReady() ? '#fef3c7' : '#ffffff';
     ctx.beginPath();
     ctx.roundRect(134, 14, ARENA_W - 150, 30, 15);
     ctx.fill();

@@ -61,6 +61,7 @@ import {
   animateRig3D,
   buildCreatureModel3D,
   getCreaturePortrait3D,
+  getCreaturePortraitSoon,
   type AnimatedRig,
 } from '../game/models3d';
 import { renderArena } from '../game/renderer';
@@ -109,6 +110,7 @@ import {
   type PassMission,
   type Reward,
 } from '../game/progress';
+import { FRIENDS, ITEMS, awaken, awakenCost, bagCount, dropsCore, homeEssence, planTraining, sendHome, stageFriends, trainWithFriends, type ItemDef } from '../game/bag';
 import type {
   BlessingDef,
   CreatureDef,
@@ -149,6 +151,15 @@ import icoSomLigado from '../assets/ui/icones/som_ligado.webp';
 import icoTecelao from '../assets/ui/icones/tecelao.webp';
 import icoTopazBreaker from '../assets/ui/icones/topaz_breaker.webp';
 import icoTorre from '../assets/ui/icones/torre.webp';
+import amigoSlimeMoss from '../assets/ui/amigos/slime_moss.webp';
+import amigoWolfEmber from '../assets/ui/amigos/wolf_ember.webp';
+import amigoCrabFrost from '../assets/ui/amigos/crab_frost.webp';
+import amigoWispStorm from '../assets/ui/amigos/wisp_storm.webp';
+import amigoPufferPearl from '../assets/ui/amigos/puffer_pearl.webp';
+import amigoBellLarva from '../assets/ui/amigos/bell_larva.webp';
+import amigoDrakeAsh from '../assets/ui/amigos/drake_ash.webp';
+import amigoGolemMoss from '../assets/ui/amigos/golem_moss.webp';
+import amigoSerpentFrost from '../assets/ui/amigos/serpent_frost.webp';
 import frame3Stars from '../assets/ui/molduras/3_estrelas.webp';
 import frame4Stars from '../assets/ui/molduras/4_estrelas.webp';
 import frame5Stars from '../assets/ui/molduras/5_estrelas.webp';
@@ -579,6 +590,37 @@ const ELEMENT_ICONS: Record<ElementType, string> = {
   eter: icoEter,
 };
 
+const FRIEND_IMAGES: Partial<Record<string, string>> = {
+  slime_moss: amigoSlimeMoss,
+  wolf_ember: amigoWolfEmber,
+  crab_frost: amigoCrabFrost,
+  wisp_storm: amigoWispStorm,
+  puffer_pearl: amigoPufferPearl,
+  bell_larva: amigoBellLarva,
+  drake_ash: amigoDrakeAsh,
+  golem_moss: amigoGolemMoss,
+  serpent_frost: amigoSerpentFrost,
+};
+
+/** Lascas e núcleo: um cristal na cor do elemento, com o símbolo dele no meio. */
+function itemIcon(item: ItemDef): string {
+  const color = item.element ? ELEMENT_META[item.element].color : '#ffd15a';
+  const symbol = item.element ? uiIcon(ELEMENT_ICONS[item.element], 'bag-item-el') : '<span class="bag-item-el core" aria-hidden="true">✦</span>';
+  return `<span class="bag-item-ico" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 2 42 15 36 40 24 46 12 40 6 15Z" fill="${color}" stroke="#0b1031" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 2 42 15 24 19 6 15Z" fill="#fff" opacity=".5"/><path d="M24 19 42 15 36 40 24 46Z" fill="#0b1031" opacity=".22"/></svg>${symbol}</span>`;
+}
+
+const bagName = (id: string): string => FRIENDS.find((f) => f.id === id)?.name ?? ITEMS().find((i) => i.id === id)?.name ?? '';
+
+/** Imagem de qualquer coisa da mochila, para o resultado da luta e os detalhes da fase. */
+function bagIcon(id: string): string {
+  const image = FRIEND_IMAGES[id];
+  if (image) return `<img class="bag-thumb" src="${image}" alt="" decoding="async" />`;
+  const item = ITEMS().find((i) => i.id === id);
+  return item ? itemIcon(item) : '';
+}
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
 const ROLE_ICONS: Record<RoleType, string> = {
   bastiao: icoBastiao,
   cacador: icoCacador,
@@ -826,7 +868,7 @@ function describeOwnedComboPair(
   const formatList = (list: CreatureDef[]) =>
     list
       .map((c) => {
-        const inTeam = save.squad.includes(c.id);
+        const inTeam = ownedSquad(save).includes(c.id);
         return `<span class="album-maker-chip ${inTeam ? 'in-team' : ''}">${c.name.split(' ')[0]}</span>`;
       })
       .join('');
@@ -840,7 +882,7 @@ function describeOwnedComboPair(
         readyNow: false,
       };
     }
-    const readyNow = eterOwned.some((c) => save.squad.includes(c.id)) && othersOwned.some((c) => save.squad.includes(c.id));
+    const readyNow = eterOwned.some((c) => ownedSquad(save).includes(c.id)) && othersOwned.some((c) => ownedSquad(save).includes(c.id));
     return {
       html: `<span class="album-maker-label">Suas criaturas:</span> ${formatList(eterOwned)} <span class="album-arrow">+</span> <span class="album-maker-any">qualquer aliado</span>`,
       readyNow,
@@ -867,7 +909,7 @@ function describeOwnedComboPair(
       readyNow: false,
     };
   }
-  const readyNow = firstList.some((c) => save.squad.includes(c.id)) && secondList.some((c) => save.squad.includes(c.id));
+  const readyNow = firstList.some((c) => ownedSquad(save).includes(c.id)) && secondList.some((c) => ownedSquad(save).includes(c.id));
   return {
     html: `<span class="album-maker-label">Suas criaturas:</span> ${formatList(firstList)} <span class="album-arrow">→</span> ${formatList(secondList)}`,
     readyNow,
@@ -1286,8 +1328,8 @@ function computeNextLobbyGoal(save: SaveState): LobbyGoalSuggestion | null {
       secondList = ownedCombat.filter((c) => c.element === combo.second);
     }
     if (firstList.length === 0 || secondList.length === 0) continue;
-    const inSquadFirst = firstList.find((c) => save.squad.includes(c.id));
-    const inSquadSecond = secondList.find((c) => save.squad.includes(c.id));
+    const inSquadFirst = firstList.find((c) => ownedSquad(save).includes(c.id));
+    const inSquadSecond = secondList.find((c) => ownedSquad(save).includes(c.id));
     const readyNow = Boolean(inSquadFirst && inSquadSecond);
     const a = inSquadFirst ?? firstList[0];
     const b = inSquadSecond ?? secondList[0];
@@ -1368,6 +1410,8 @@ type StoryAssetKey = StoryFrame | `busto_${SavedPortrait}`;
 
 const STORY_ASSET_LOADERS: Record<StoryAssetKey, () => Promise<{ default: string }>> = {
   noite_partida: () => import('../assets/ui/historia/noite_partida.webp'),
+  primeiros_aliados: () => import('../assets/ui/historia/primeiros_aliados.webp'),
+  o_portal_se_abre: () => import('../assets/ui/historia/o_portal_se_abre.webp'),
   gemeas: () => import('../assets/ui/historia/gemeas.webp'),
   torre: () => import('../assets/ui/historia/torre.webp'),
   chegada_a_baia: () => import('../assets/ui/historia/chegada_a_baia.webp'),
@@ -1492,11 +1536,12 @@ function renderFramedImage(
 function renderFramedPortrait(
   id: CreatureVisualId,
   extraClass = '',
-  attrs = ''
+  attrs = '',
+  soon = false
 ): string {
   const def = CREATURES[id];
   const frameSrc = RARITY_FRAMES[def.rarity];
-  return renderFramedImage(getCreaturePortrait3D(id), def.name, frameSrc, extraClass, attrs);
+  return renderFramedImage(soon ? getCreaturePortraitSoon(id) : getCreaturePortrait3D(id), def.name, frameSrc, extraClass, attrs);
 }
 
 const SVG_SETTINGS = `<svg class="svg-ico settings-gear-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`;
@@ -2952,15 +2997,12 @@ function createTransparentSpotlight3D(
   const def = CREATURES[id];
   const el = ELEMENT_META[def.element];
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const W = 360;
-  const H = 260;
   renderer.setPixelRatio(dpr);
-  renderer.setSize(W, H, false);
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 40);
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
   camera.position.set(0, 1.56, 5.15);
   camera.lookAt(0, 0.92, 0);
 
@@ -3019,6 +3061,21 @@ function createTransparentSpotlight3D(
     technique.frame(dt, () => animateRig3D(rig, phase, technique.playing ? 0 : attackAnim, false, false, false), reduced);
     renderer.render(scene, camera);
   };
+
+  const resizeStage = () => {
+    if (disposed) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.position.z = 5.15 * Math.max(1, 0.82 / camera.aspect);
+    camera.lookAt(0, 0.92, 0);
+    camera.updateProjectionMatrix();
+    if (reduced) renderFrame(0);
+  };
+  resizeStage();
+  const stageObserver = new ResizeObserver(resizeStage);
+  stageObserver.observe(canvas);
 
   const onDown = (e: PointerEvent) => {
     dragging = true;
@@ -3082,6 +3139,7 @@ function createTransparentSpotlight3D(
     },
     dispose: () => {
       disposed = true;
+      stageObserver.disconnect();
       unwatch();
       technique.dispose();
       cancelAnimationFrame(rafId);
@@ -3114,6 +3172,9 @@ export class PrismaRiftApp {
   private showTitleScreen = !hasSeenTitle();
   private settingsOpen = false;
   private eloAlbumOpen = false;
+  private bagTab: 'Amigos' | 'Itens' | null = null;
+  private bagPick: Record<string, number> = {};
+  private bagNote = '';
   private milestonesOpen = false;
   private summonOddsOpen = false;
   private passModalOpen = false;
@@ -3132,6 +3193,10 @@ export class PrismaRiftApp {
   private activeTab: TabId = 'battle';
   private battleMode: BattleMode = 'campaign';
   private selectedChapterId: number | null = null;
+  private heroTab: 'Resumo' | 'Técnica' | 'Relíquia' | 'História' | null = null;
+  private sheetOrigin = '';
+  /** Elemento escolhido na coleção; vazio mostra todos. */
+  private rosterElement: ElementType | '' = '';
   private expandedStageId: number | null = null;
   private engine: BattleEngine | null = null;
   private arena3D: Arena3DRenderer | null = null;
@@ -3415,6 +3480,10 @@ export class PrismaRiftApp {
     this.ritualPulls = null;
     this.battleSummary = null;
     this.newlyDiscoveredCombos = [];
+    this.heroTab = null;
+    this.bagTab = null;
+    this.sheetOrigin = '';
+    this.expandedStageId = null;
     this.eloAlbumOpen = false;
     this.milestonesOpen = false;
     this.summonOddsOpen = false;
@@ -3577,6 +3646,7 @@ export class PrismaRiftApp {
       this.saveConflict ||
         this.pendingBattleWait ||
         this.settingsOpen ||
+        this.heroTab || this.bagTab || this.expandedStageId ||
         this.eloAlbumOpen ||
         this.milestonesOpen ||
         this.summonOddsOpen ||
@@ -3621,6 +3691,19 @@ export class PrismaRiftApp {
         this.render(true);
       }
       this.syncBackGuard();
+      return;
+    }
+    if (this.bagTab) {
+      // Aberta pela ficha, volta para a ficha
+      this.bagTab = null;
+      this.render(true);
+      this.syncBackGuard();
+      return;
+    }
+    if (!this.viewerCreatureId && (this.heroTab || this.expandedStageId)) {
+      this.heroTab = null;
+      this.expandedStageId = null;
+      this.render(true);
       return;
     }
     if (this.eloAlbumOpen) {
@@ -4107,8 +4190,9 @@ export class PrismaRiftApp {
     }
   }
 
-  private hasBlockingModal(): boolean {
+  private hasBlockingModal(ignoreHero = false): boolean {
     return Boolean(
+      (!ignoreHero && this.heroTab) || this.bagTab || this.expandedStageId ||
       this.pendingBattleWait ||
         this.viewerCreatureId ||
         this.ritualPhase !== 'idle' ||
@@ -4121,6 +4205,97 @@ export class PrismaRiftApp {
         this.summonOddsOpen ||
         this.passModalOpen
     );
+  }
+
+  private renderDetailSheet(title: string, arrows: string, tabs: string, content: string, actions: string): string {
+    return `<div class="overlay-modal detail-overlay" role="dialog" aria-modal="true" aria-label="${title}">
+      <div class="ritual-box detail-box ${tabs ? 'hero-sheet' : ''}">
+        <div class="detail-head"><strong>${title}</strong>${arrows}<button id="close-sheet" aria-label="Fechar">✕</button></div>
+        ${tabs ? `<div class="detail-tabs">${tabs}</div>` : ''}
+        <div class="detail-body">${content}</div>
+        ${actions ? `<div class="inspector-actions detail-actions">${actions}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
+  private bindDetails(): void {
+    const shell = this.root.querySelector<HTMLElement>('.phone-shell');
+    if (!shell) return;
+    shell.querySelector('#open-hero')?.addEventListener('click', () => {
+      this.sheetOrigin = '#open-hero';
+      this.heroTab = 'Resumo';
+      this.render(true);
+    });
+    const id = this.expandedStageId;
+    const briefing = shell.querySelector('.stage-briefing');
+    if (id && briefing) {
+      const stage = STAGES.find(s => s.id === id);
+      const play = shell.querySelector<HTMLButtonElement>(`[data-play-stage="${id}"]`);
+      const action = play?.disabled ? play.title || 'Aguarde a sincronização' : play?.outerHTML ?? '';
+      shell.insertAdjacentHTML('beforeend', this.renderDetailSheet(stage?.name ?? 'Detalhes', '', '', briefing.outerHTML, action));
+      briefing.remove();
+    }
+    const sheet = shell.querySelector<HTMLElement>('.detail-overlay');
+    if (sheet) shell.append(sheet);
+    const dialog = sheet ?? shell.querySelector<HTMLElement>('#elo-album-modal') ??
+      (this.activeTab === 'team' ? shell.querySelector<HTMLElement>('.viewer-modal-box')?.parentElement : null);
+    if (!dialog) {
+      if (this.sheetOrigin) {
+        const origin = shell.querySelector<HTMLElement>(this.sheetOrigin) ?? shell.querySelector<HTMLElement>('#open-hero');
+        origin?.focus({preventScroll: true});
+        this.sheetOrigin = '';
+      }
+      return;
+    }
+    for (const child of Array.from(shell.children)) {
+      if (child instanceof HTMLElement && child !== dialog) child.inert = true;
+    }
+    const body = shell.querySelector<HTMLElement>('#screen-body');
+    if (body) body.style.overflowY = 'hidden';
+    const scroll = dialog.querySelector<HTMLElement>('.detail-body');
+    if (scroll) {
+      const updateFade = () => scroll.classList.toggle('continues', scroll.scrollHeight - scroll.scrollTop > scroll.clientHeight + 2);
+      scroll.addEventListener('scroll', updateFade);
+      requestAnimationFrame(updateFade);
+    }
+    const close = () => this.handleBackNavigation();
+    dialog.querySelector('#close-sheet')?.addEventListener('click', close);
+    if (dialog.id !== 'elo-album-modal') dialog.addEventListener('click', e => {
+      if (e.target === dialog) close();
+    });
+    dialog.querySelectorAll<HTMLButtonElement>('[data-hero-tab]').forEach(btn => {
+      btn.onclick = () => {
+        this.heroTab = btn.dataset.heroTab as typeof this.heroTab;
+        this.render(true);
+      };
+    });
+    dialog.querySelectorAll<HTMLButtonElement>('[data-step]').forEach(btn => {
+      btn.onclick = () => {
+        const owned = CREATURE_LIST.filter(c => this.save.owned[c.id]);
+        const shown = owned.filter(c => !this.rosterElement || c.element === this.rosterElement);
+        // A ficha também abre pelo time, com alguém de fora do filtro
+        const list = shown.some(c => c.id === this.inspectedId) ? shown : owned;
+        const index = list.findIndex(c => c.id === this.inspectedId);
+        this.inspectedId = list[(index + Number(btn.dataset.step) + list.length) % list.length].id;
+        this.render(true);
+        this.root.querySelector<HTMLElement>(`[data-step="${btn.dataset.step}"]`)?.focus({preventScroll: true});
+      };
+    });
+    dialog.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      } else if (e.key === 'Tab') {
+        const items = Array.from(dialog.querySelectorAll<HTMLElement>('button:enabled, a[href], [tabindex="0"]'))
+          .filter(el => el.getClientRects().length);
+        const first = items[0], last = items[items.length - 1];
+        if (document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus({preventScroll: true});
+        }
+      }
+    });
+    dialog.querySelector<HTMLElement>('[aria-pressed="true"][data-hero-tab], #btn-elo-album-close, #btn-viewer-close, #close-sheet:only-of-type')?.focus({preventScroll: true});
   }
 
   private applyDeferredAssets(): void {
@@ -4313,6 +4488,7 @@ export class PrismaRiftApp {
       </div>
     `;
 
+    this.bindDetails();
     this.applyDeferredAssets();
     this.flashInspector = false;
     if (preserveScroll) {
@@ -4468,6 +4644,8 @@ export class PrismaRiftApp {
 
   // ---------------- BATTLE LOBBY ----------------
   private renderBattleLobby(): string {
+    // Pinta os retratos da equipe com calma aqui, para o toque em JOGAR não travar
+    for (const id of [...ownedSquad(this.save), ownedGuardian(this.save)]) if (id) getCreaturePortraitSoon(id);
     const ownedCount = Object.keys(this.save.owned).length;
     const towerUnlocked = isTowerUnlocked(this.save);
     const cap1Stages = CHAPTERS[0].stageIds;
@@ -4527,7 +4705,7 @@ export class PrismaRiftApp {
 
           <div class="tower-card">
             <div class="tower-best-row">
-              <span class="banner-tag">${uiIcon(icoTorre, 'inline-ico-lg')} ${towerMaxed ? '✦ Torre concluída' : 'Subida de andares'}</span>
+              <span class="banner-tag">${uiIcon(icoTorre, 'inline-ico-lg')} ${towerMaxed ? '✦ Torre concluída' : preview.subtitle.split(' · ')[0]}</span>
               <span class="tag-badge cleared num-tabular">Recorde: Andar ${this.save.towerBestFloor}</span>
             </div>
             <h2 class="tower-heading">${towerMaxed ? `Torre concluída · Andar ${MAX_TOWER_FLOOR}` : `Torre do Eco · Andar ${targetFloor}`}</h2>
@@ -4535,7 +4713,9 @@ export class PrismaRiftApp {
               ${
                 towerMaxed
                   ? `Você alcançou o topo da Torre do Eco! Repita o último andar (${MAX_TOWER_FLOOR}) quando quiser por Cristais, Essência e Relíquias.`
-                  : 'Enfrente Chefes 3D rotativos com poder crescente! Cada vitória garante <strong>Cristais, Essência e 1 Relíquia</strong> para evoluir sua equipe.'
+                  : preview.rule
+                    ? `<strong>${preview.rule.name}</strong> · ${preview.rule.desc}`
+                    : 'Vença as quatro ondas para ganhar <strong>Cristais, Essência e uma Relíquia</strong>.'
               }
             </p>
 
@@ -4561,11 +4741,12 @@ export class PrismaRiftApp {
           <div class="cel-card tower-bosses-card">
             <div class="section-header-inline">
               <span>Chefes 3D em rotação</span>
-              <span class="num-tabular">4 ondas por andar</span>
+              <span class="num-tabular">${preview.waves.length} ondas por andar</span>
             </div>
             <ul class="boss-rotation-list">
               <li>${uiIcon(icoFaisca, 'inline-ico')} <span><strong>Soberano da Tempestade:</strong> Raios em cruz e ataques duplos!</span></li>
               <li>${uiIcon(icoMare, 'inline-ico')} <span><strong>Arconte de Cristal:</strong> Invoca Cristais Curativos — destrua-os primeiro!</span></li>
+              <li>${uiIcon(icoBrisa, 'inline-ico')} <span><strong>Golem Ancestral</strong> · Saia da área marcada antes do terremoto.</span></li>
               <li>${uiIcon(icoChama, 'inline-ico')} <span><strong>Drakon Solar e Serpente Glacial:</strong> Escudos de quebra e fúria com metade da vida!</span></li>
             </ul>
           </div>
@@ -4573,7 +4754,7 @@ export class PrismaRiftApp {
       `;
     }
 
-    const leaderId = this.save.squad[0] ?? 'kitsune_sol';
+    const leaderId = ownedSquad(this.save)[0] ?? 'kitsune_sol';
     const leader = CREATURES[leaderId];
     const leaderQuotes = [leader.lobbyQuote, leader.battleShout, leader.summonQuote];
     const currentQuote = leaderQuotes[this.lobbyQuoteStep % leaderQuotes.length];
@@ -4717,6 +4898,8 @@ export class PrismaRiftApp {
                 }
               </div>
               ${enemyStripHtml}
+              ${progressOn ? `<div class="briefing-enemies"><div class="briefing-variants-title">Pode vir com você:</div>
+                <div class="bag-loot">${stageFriends(st).map((f) => `<span class="bag-loot-chip">${bagIcon(f.id)}${f.name}</span>`).join('')}${dropsCore(st) ? `<span class="bag-loot-chip is-item">${bagIcon('nucleo')}Núcleo de Fenda</span>` : ''}</div></div>` : ''}
               <div class="briefing-variants">
                 <div class="briefing-variants-title">Variações nesta fenda:</div>
                 ${
@@ -4816,10 +4999,7 @@ export class PrismaRiftApp {
               ${SVG_GESTURE_TAP}
               <span>Tocar · Técnica</span>
             </div>
-            <div class="gesture-chip">
-              ${SVG_GESTURE_LINK}
-              <span>Ligar · Elo</span>
-            </div>
+            ${ownedSquad(this.save).length > 1 ? `<div class="gesture-chip">${SVG_GESTURE_LINK}<span>Ligar · Elo</span></div>` : ''}
           </div>
         `
         : '';
@@ -4954,7 +5134,7 @@ export class PrismaRiftApp {
         (u, idx) => `
           <button class="skill-btn" data-skill-idx="${idx}" title="${u.def.name}: ${u.def.skillName}">
             <span class="skill-el-badge" aria-hidden="true">${uiIcon(ELEMENT_ICONS[u.def.element], 'skill-el-ico')}</span>
-            <img class="skill-portrait" src="${getCreaturePortrait3D(u.def.id)}" alt="${u.def.name}" />
+            <img class="skill-portrait" src="${getCreaturePortraitSoon(u.def.id)}" alt="${u.def.name}" />
             <span class="skill-status num-tabular" data-skill-status="${idx}">Pronto!</span>
             <div class="skill-prisma-track"><div class="skill-prisma-fill" data-skill-prisma="${idx}" style="width:${Math.round(u.prisma)}%"></div></div>
           </button>
@@ -5054,7 +5234,7 @@ export class PrismaRiftApp {
             <span class="portal-title-line2"><i class="title-dash" aria-hidden="true"></i>do Alvorecer<i class="title-dash" aria-hidden="true"></i></span>
           </h2>
           <p class="portal-subtitle">
-            Quebre o cristal 3D para invocar — repetidas sobem estrelas ou viram Essência!
+            ${portalOpen ? 'Quebre o cristal para invocar. Repetidas sobem estrelas ou viram Essência!' : 'As invocações ainda estão bloqueadas.'}
           </p>
         </div>
 
@@ -5127,12 +5307,13 @@ export class PrismaRiftApp {
     const emptySlot = (cls: string) => `
       <div class="slot-card is-empty ${cls}">
         <span class="slot-empty-mark" aria-hidden="true">?</span>
-        <div class="slot-name">Vaga</div>
+        <div class="slot-name">${cls === 'guardian' ? 'Guardião' : 'Vaga'}</div>
       </div>
     `;
-    const squadSlots = this.save.squad
+    const team = ownedSquad(this.save);
+    const guardian = ownedGuardian(this.save);
+    const squadSlots = team
       .map((id) => {
-        if (!this.save.owned[id]) return emptySlot('');
         const def = CREATURES[id];
         const owned = this.save.owned[id];
         const lv = owned?.level ?? 1;
@@ -5143,7 +5324,7 @@ export class PrismaRiftApp {
           <button type="button" class="slot-card ${selected ? 'selected' : ''}" data-inspect="${id}" aria-pressed="${selected}">
             <span class="slot-lv-tag num-tabular">Nv.${lv}</span>
             ${eqRelic ? `<span class="slot-relic-badge" title="${RELICS[eqRelic].name}">${uiIcon(RELIC_ICONS[eqRelic], 'slot-relic-ico')}</span>` : ''}
-            ${renderFramedPortrait(id, 'slot-frame')}
+            ${renderFramedPortrait(id, 'slot-frame', '', true)}
             <div class="slot-name">${def.name.split(' ')[0]}</div>
             ${renderStarBarHtml(stars, { compact: true })}
           </button>
@@ -5151,54 +5332,25 @@ export class PrismaRiftApp {
       })
       .join('');
 
-    const gDef = CREATURES[this.save.guardian];
-    const gLv = this.save.owned[gDef.id]?.level ?? 1;
-    const gStars = this.save.owned[gDef.id]?.stars ?? 0;
-    const gRelic = this.save.equippedRelics[gDef.id] as RelicId | undefined;
-    const gSelected = this.inspectedId === gDef.id;
-    const guardianSlot = !ownedGuardian(this.save) ? emptySlot('guardian') : `
+    const gDef = guardian ? CREATURES[guardian] : null;
+    const gLv = guardian ? this.save.owned[guardian]?.level ?? 1 : 1;
+    const gStars = guardian ? this.save.owned[guardian]?.stars ?? 0 : 0;
+    const gRelic = guardian ? this.save.equippedRelics[guardian] as RelicId | undefined : undefined;
+    const gSelected = this.inspectedId === guardian;
+    const guardianSlot = !gDef ? emptySlot('guardian') : `
       <button type="button" class="slot-card guardian ${gSelected ? 'selected' : ''}" data-inspect="${gDef.id}" aria-pressed="${gSelected}">
         <span class="slot-lv-tag num-tabular">Nv.${gLv}</span>
         <span class="slot-guardian-badge" title="Guardião">${uiIcon(gRelic ? RELIC_ICONS[gRelic] : icoGuardiao, 'slot-relic-ico')}</span>
-        ${renderFramedPortrait(gDef.id, 'slot-frame')}
+        ${renderFramedPortrait(gDef.id, 'slot-frame', '', true)}
         <div class="slot-name">${gDef.name.split(' ')[0]}</div>
         ${renderStarBarHtml(gStars, { compact: true })}
       </button>
     `;
 
-    const pairCombos = new Map<string, ReturnType<typeof resolveCombo>>();
-    const team = ownedSquad(this.save);
-    for (let i = 0; i < team.length; i++) {
-      for (let j = 0; j < team.length; j++) {
-        if (i === j) continue;
-        const e1 = CREATURES[team[i]].element;
-        const e2 = CREATURES[team[j]].element;
-        const c = resolveCombo([e1, e2]);
-        if (!pairCombos.has(c.id)) pairCombos.set(c.id, c);
-      }
-    }
-    const combosHtml = Array.from(pairCombos.values())
-      .slice(0, 4)
-      .map(
-        (c) => `
-          <div class="synergy-row">
-            <span class="synergy-elems">
-              ${uiIcon(ELEMENT_ICONS[c.first], 'synergy-ico')}
-              <span class="synergy-arrow" aria-hidden="true">→</span>
-              ${uiIcon(ELEMENT_ICONS[c.second], 'synergy-ico')}
-            </span>
-            <strong class="synergy-name">${c.name}</strong>
-            <span class="synergy-slash" aria-hidden="true">/</span>
-            <span class="synergy-mult num-tabular">${Math.round(c.powerMult * 100)}% Dano</span>
-          </div>
-        `
-      )
-      .join('');
-
     const insp = CREATURES[this.inspectedId];
     const inspOwned = this.save.owned[insp.id];
-    const inSquad = this.save.squad.includes(insp.id);
-    const isCurrentGuardian = this.save.guardian === insp.id;
+    const inSquad = team.includes(insp.id);
+    const isCurrentGuardian = guardian === insp.id;
     const inspLevel = inspOwned?.level ?? 1;
     const inspStars = inspOwned?.stars ?? 0;
     const equippedRelicId = this.save.equippedRelics[insp.id] as RelicId | undefined;
@@ -5217,23 +5369,23 @@ export class PrismaRiftApp {
         equipButtonHtml = isCurrentGuardian
           ? `<span class="tag-badge cleared">${uiIcon(icoGuardiao, 'inline-ico')} Guardião Ativo</span>`
           : `<button id="btn-equip-creature" class="cel-btn primary compact-btn" ${blockedByCloud ? 'disabled' : ''}>Equipar Guardião</button>`;
-        if (!isCurrentGuardian) {
-          equipHintHtml = `<div class="equip-swap-hint">Substitui ${CREATURES[this.save.guardian].name} como Guardião do Portal.</div>`;
+        if (gDef && !isCurrentGuardian) {
+          equipHintHtml = `<div class="equip-swap-hint">Substitui ${gDef.name} como Guardião do Portal.</div>`;
         }
       } else if (inSquad) {
-        const isLeader = this.save.squad[0] === insp.id;
+        const isLeader = team[0] === insp.id;
         equipButtonHtml = isLeader
           ? `<span class="tag-badge cleared">★ Líder da Equipe</span>`
           : `<button id="btn-make-leader" class="cel-btn ghost compact-btn" ${blockedByCloud ? 'disabled' : ''}>★ Tornar Líder</button>`;
       } else {
         let replaceIdx = 3;
-        for (let i = 0; i < this.save.squad.length; i++) {
-          if (CREATURES[this.save.squad[i]].role === insp.role) {
+        for (let i = 0; i < team.length; i++) {
+          if (CREATURES[team[i]].role === insp.role) {
             replaceIdx = i;
             break;
           }
         }
-        const replacedName = CREATURES[this.save.squad[replaceIdx]]?.name ?? 'um aliado';
+        const replacedName = CREATURES[team[replaceIdx]]?.name ?? 'um aliado';
         equipButtonHtml = `<button id="btn-equip-creature" class="cel-btn emerald compact-btn" ${blockedByCloud ? 'disabled' : ''}>Colocar no Time</button>`;
         equipHintHtml = `<div class="equip-swap-hint">Entra no lugar de <strong>${replacedName}</strong>.</div>`;
       }
@@ -5302,13 +5454,13 @@ export class PrismaRiftApp {
 
     const rosterHtml = CREATURE_LIST.map((c) => {
       const owned = this.save.owned[c.id];
-      const equipped = Boolean(owned) && (this.save.squad.includes(c.id) || this.save.guardian === c.id);
+      const equipped = Boolean(owned) && (team.includes(c.id) || guardian === c.id);
       const eqRelic = this.save.equippedRelics[c.id] as RelicId | undefined;
       return `
-        <button type="button" class="roster-item ${owned ? '' : 'locked'} ${equipped ? 'in-team' : ''} ${this.inspectedId === c.id ? 'selected' : ''}" ${owned ? `data-inspect="${c.id}"` : `data-open-viewer="${c.id}"`} title="${owned ? `Selecionar ${c.name}` : `Ver preview 3D de ${c.name}`}">
+        <button type="button" class="roster-item ${owned ? '' : 'locked'} ${equipped ? 'in-team' : ''} ${this.inspectedId === c.id ? 'selected' : ''}" data-element="${c.element}" ${this.rosterElement && this.rosterElement !== c.element ? 'hidden' : ''} ${owned ? `data-inspect="${c.id}"` : `data-open-viewer="${c.id}"`} title="${owned ? `Selecionar ${c.name}` : `Ver preview 3D de ${c.name}`}">
           ${owned ? `<span class="roster-lv num-tabular">Nv.${owned.level}</span>` : ''}
           ${eqRelic ? `<span class="roster-relic">${uiIcon(RELIC_ICONS[eqRelic], 'slot-relic-ico')}</span>` : ''}
-          ${renderFramedPortrait(c.id, 'roster-frame')}
+          ${renderFramedPortrait(c.id, 'roster-frame', '', true)}
           <div class="roster-name-row">
             ${uiIcon(ELEMENT_ICONS[c.element], 'roster-el-ico')}
             <span class="slot-name">${c.name}</span>
@@ -5320,50 +5472,20 @@ export class PrismaRiftApp {
       `;
     }).join('');
 
+    // Com poucos heróis a coleção inteira cabe na página
+    const rosterFilterHtml = CREATURE_LIST.length > 15
+      ? `<div class="roster-filter" role="group" aria-label="Filtrar coleção por elemento">
+          <button type="button" data-roster-element="" aria-pressed="${!this.rosterElement}">Todos</button>
+          ${(Object.keys(ELEMENT_META) as ElementType[]).map((el) => `<button type="button" data-roster-element="${el}" aria-label="${ELEMENT_META[el].label}" aria-pressed="${this.rosterElement === el}">${uiIcon(ELEMENT_ICONS[el], 'roster-filter-ico')}</button>`).join('')}
+        </div>`
+      : '';
+
     const albumDiscovered = countAlbumDiscovered(this.save.discoveredCombos);
     const albumTotal = RESONANCE_COMBOS.length;
     const milestones = computeJourneyMilestones(this.save);
     const milestonesDone = milestones.filter((m) => m.done).length;
-
-    return `
-      <div class="team-header-block">
-        <div class="chamfer-banner-lg">
-          <h2>Equipe ativa (4 + Guardião)</h2>
-        </div>
-        <div class="chamfer-subtag">Toque para ver e evoluir</div>
-
-        <div class="squad-grid">
-          ${squadSlots}
-          ${guardianSlot}
-        </div>
-
-        ${combosHtml ? `<div class="synergy-panel">${combosHtml}</div>` : ''}
-
-        <div class="team-journal-row">
-          <button type="button" id="btn-open-elo-album" class="journal-shortcut-btn album-btn">
-            <span class="journal-shortcut-top">
-              <span class="journal-shortcut-title">✦ Álbum de Elos</span>
-              <span class="journal-shortcut-count num-tabular">${albumDiscovered} de ${albumTotal}</span>
-            </span>
-            <span class="journal-mini-track" aria-hidden="true">
-              <span class="journal-mini-fill" style="width:${Math.round((albumDiscovered / Math.max(1, albumTotal)) * 100)}%"></span>
-            </span>
-          </button>
-          <button type="button" id="btn-open-milestones" class="journal-shortcut-btn milestones-btn">
-            <span class="journal-shortcut-top">
-              <span class="journal-shortcut-title">★ Marcos</span>
-              <span class="journal-shortcut-count num-tabular">${milestonesDone} de ${milestones.length}</span>
-            </span>
-            <span class="journal-mini-track" aria-hidden="true">
-              <span class="journal-mini-fill gold" style="width:${Math.round((milestonesDone / Math.max(1, milestones.length)) * 100)}%"></span>
-            </span>
-          </button>
-        </div>
-      </div>
-
-      <div class="team-spotlight-section ${this.flashInspector ? 'upgrade-pop' : ''}">
-        <div class="kitsune-spotlight-head">
-          <div class="kitsune-spotlight-badge">Destaque 3D · ${insp.name}</div>
+    const stage = `        <div class="kitsune-spotlight-head">
+          
           <button id="btn-toggle-kitsune-3d" class="kitsune-mini-btn" ${this.kitsuneWebGLUnavailable ? 'disabled' : ''}>
             ${
               this.kitsuneWebGLUnavailable
@@ -5409,14 +5531,28 @@ export class PrismaRiftApp {
           </div>
         </div>
 
-        <div class="inspector-card">
-          <div class="inspector-top">
+`;
+    const tab = this.heroTab;
+    const cost = progressConfig.enabled ? awakenCost(this.save, insp.id) : null;
+    const awakenHtml = cost ? `
+      <div class="awaken-row">
+        ${cost.map((c) => `<span class="awaken-need num-tabular ${c.have >= c.need ? 'is-met' : ''}" title="${bagName(c.id)}">${bagIcon(c.id)}<span>${bagName(c.id)}<b>${c.have}/${c.need}</b></span></span>`).join('')}
+        <button id="btn-awaken" class="cel-btn emerald compact-btn" ${cost.every((c) => c.have >= c.need) && !blockedByCloud ? '' : 'disabled'}>Despertar +1★</button>
+      </div>` : '';
+    const friendsHtml = progressConfig.enabled && inspOwned && inspLevel < 30
+      ? '<button type="button" class="bag-shortcut" data-open-bag>Treinar com Amigos da Fenda →</button>'
+      : '';
+    const sheet = this.bagTab ? this.renderBagSheet() : tab && !this.viewerCreatureId ? this.renderDetailSheet(
+      insp.name,
+      `<button data-step="-1" aria-label="Anterior">‹</button><button data-step="1" aria-label="Seguinte">›</button>`,
+      ['Resumo', 'Técnica', 'Relíquia', 'História'].map(label =>
+        `<button data-hero-tab="${label}" aria-pressed="${tab === label}">${label}</button>`).join(''),
+      tab === 'Resumo' ? `${stage}<div class="inspector-card">          <div class="inspector-top">
             <div class="element-diamond" style="--el-color:${ELEMENT_META[insp.element].color};" aria-hidden="true">
               ${uiIcon(ELEMENT_ICONS[insp.element], 'diamond-el-ico')}
             </div>
             <div class="inspector-head-info">
               <div class="inspector-name-line">
-                <strong class="inspector-name">${insp.name}</strong>
                 <span class="lv-pill num-tabular">Nível ${inspLevel}/30</span>
               </div>
               <div class="inspector-title-line">
@@ -5435,12 +5571,13 @@ export class PrismaRiftApp {
               <span class="inspector-stars-count num-tabular">${inspStars}/5${inspStars > 0 ? ` (+${inspStars * 12}%)` : ''}</span>
             </div>
             <div class="inspector-stars-hint">
-              Repetida na invocação = +1 estrela (+12% Vida e Ataque)${
+              Repetida na invocação${cost ? ' ou Despertar' : ''} = +1 estrela (+12% Vida e Ataque)${
                 inspStars >= 5
                   ? ` · Máximo atingido (+${MAXED_DUPLICATE_ESSENCE[insp.rarity]} de Essência)`
                   : ''
               }
             </div>
+            ${awakenHtml}
           </div>
 
           <div class="inspector-role-card">
@@ -5451,7 +5588,9 @@ export class PrismaRiftApp {
             <span class="inspector-role-desc">${ROLE_QUICK_SUMMARY[insp.role]}</span>
           </div>
 
-          <div class="inspector-skill-row">
+
+        ${levelPreviewHtml}${friendsHtml}${equipHintHtml}</div>`
+        : tab === 'Técnica' ? `${stage}<div class="inspector-card">          <div class="inspector-skill-row">
             <div class="skill-emblem" style="--el-color:${ELEMENT_META[insp.element].color};" aria-hidden="true">
               ${uiIcon(ELEMENT_ICONS[insp.element], 'skill-emblem-ico')}
             </div>
@@ -5480,19 +5619,69 @@ export class PrismaRiftApp {
 
           ${renderCreatureBestCombosHtml(this.save, insp)}
 
-          ${levelPreviewHtml}
+</div>`
+        : `<div class="hero-portrait ${tab === 'Relíquia' ? 'relic-art' : ''}" data-bg-key="equipe">
+            ${renderFramedPortrait(insp.id, 'hero-art')}
+            <strong>${insp.title}</strong>
+          </div>${tab === 'Relíquia' ? relicStripHtml : this.renderCreatureStory(insp.id, true)}`,
+      tab === 'Resumo' ? levelButtonHtml + equipButtonHtml : ''
+    ) : '';
 
-          <div class="inspector-actions">
-            ${levelButtonHtml}
-            ${equipButtonHtml}
-          </div>
-          ${equipHintHtml}
+    return `
+      <div class="team-header-block">
+        <div class="chamfer-banner-lg">
+          <h2>Equipe ativa · ${team.length}/4${guardian ? ' + Guardião' : ''}</h2>
+        </div>
+        <div class="chamfer-subtag">${team.length === 1 ? 'Vença a primeira fenda para ganhar 2 aliados' : team.length < 4 ? 'Vença o Bosque dos Uivos para completar o time' : !guardian ? 'Vença o Lago de Cristal para ganhar um Guardião' : 'Toque para ver e evoluir'}</div>
 
-          ${this.renderCreatureStory(insp.id)}
-          ${relicStripHtml}
+        <div class="squad-grid">
+          ${squadSlots}
+          ${emptySlot('').repeat(4 - team.length)}
+          ${guardianSlot}
+        </div>
+
+
+
+        <div class="team-journal-row">
+          <button type="button" id="btn-open-elo-album" class="journal-shortcut-btn album-btn">
+            <span class="journal-shortcut-top">
+              <span class="journal-shortcut-title">✦ Elos da equipe</span>
+              <span class="journal-shortcut-count num-tabular">${albumDiscovered} de ${albumTotal}</span>
+            </span>
+            <span class="journal-mini-track" aria-hidden="true">
+              <span class="journal-mini-fill" style="width:${Math.round((albumDiscovered / Math.max(1, albumTotal)) * 100)}%"></span>
+            </span>
+          </button>
+          <button type="button" id="btn-open-milestones" class="journal-shortcut-btn milestones-btn">
+            <span class="journal-shortcut-top">
+              <span class="journal-shortcut-title">★ Marcos</span>
+              <span class="journal-shortcut-count num-tabular">${milestonesDone} de ${milestones.length}</span>
+            </span>
+            <span class="journal-mini-track" aria-hidden="true">
+              <span class="journal-mini-fill gold" style="width:${Math.round((milestonesDone / Math.max(1, milestones.length)) * 100)}%"></span>
+            </span>
+          </button>
+          ${progressConfig.enabled ? `<button type="button" id="btn-open-bag" class="journal-shortcut-btn bag-btn">
+            <span class="journal-shortcut-top">
+              <span class="journal-shortcut-title">Mochila</span>
+              <span class="journal-shortcut-count num-tabular">${plural(FRIENDS.reduce((n, f) => n + bagCount(this.save, f.id), 0), 'amigo', 'amigos')} · ${plural(ITEMS().reduce((n, i) => n + bagCount(this.save, i.id), 0), 'item', 'itens')}</span>
+            </span>
+          </button>` : ''}
         </div>
       </div>
 
+
+      <div class="team-spotlight-section team-brief ${this.flashInspector ? 'upgrade-pop' : ''}">
+        ${this.heroTab ? `<div class="kitsune-stage-frame brief-still" data-bg-key="equipe">${renderFramedPortrait(insp.id, 'stage-fb-portrait')}</div>` : stage}
+        <div class="brief-info">
+          <strong class="inspector-name">${insp.name}</strong>
+          <span class="num-tabular">Nível ${inspLevel}/30 · <span class="gold-stars">${'★'.repeat(insp.rarity)}</span></span>
+          <span class="num-tabular">Vida ${liveStats.hp} · Ataque ${liveStats.atk}</span>
+          ${this.heroTab ? levelButtonHtml.replace('id="btn-levelup-creature"', '') : levelButtonHtml}
+          <button class="cel-btn ghost compact-btn" id="open-hero">Ver ficha</button>
+        </div>
+      </div>
+      ${sheet}
       <div class="collection-section">
         <div class="section-banner compact">
           <div class="section-banner-title">
@@ -5500,11 +5689,145 @@ export class PrismaRiftApp {
             <h3>Coleção (${Object.keys(this.save.owned).length}/${CREATURE_LIST.length})</h3>
             <span class="section-rule" aria-hidden="true"></span>
           </div>
-          <div class="section-banner-sub">Toque para selecionar ou ver em 3D</div>
+          <div class="section-banner-sub">Toque para abrir a ficha</div>
         </div>
+        ${rosterFilterHtml}
         <div class="roster-grid">${rosterHtml}</div>
       </div>
     `;
+  }
+
+  // ---------------- MOCHILA: AMIGOS DA FENDA E ITENS ----------------
+  private renderBagSheet(): string {
+    const tab = this.bagTab ?? 'Amigos';
+    const tabs = (['Amigos', 'Itens'] as const)
+      .map((t) => `<button data-bag-tab="${t}" aria-pressed="${tab === t}">${t === 'Amigos' ? 'Amigos da Fenda' : 'Itens'}</button>`)
+      .join('');
+    if (tab === 'Itens') {
+      const cards = ITEMS()
+        .map((item) => `
+          <div class="bag-item ${bagCount(this.save, item.id) ? '' : 'is-empty'}">
+            ${itemIcon(item)}
+            <div class="bag-item-copy"><strong>${item.name}</strong><span>${item.desc}</span>
+              <em>${item.trade ? '⇄ Vai dar para trocar com outros jogadores' : 'Fica só com você'}</em></div>
+            <b class="num-tabular">×${bagCount(this.save, item.id)}</b>
+          </div>`)
+        .join('');
+      return this.renderDetailSheet('Mochila', '', tabs, `<p class="bag-lead">Use os itens na ficha do herói para <strong>Despertar</strong>: +1 estrela sem depender de repetida.</p>${cards}`, '');
+    }
+
+    const hero = CREATURES[this.inspectedId];
+    const blocked = this.isAccountLoading();
+    const total = Object.keys(this.bagPick).reduce((n, id) => n + (this.bagPick[id] ?? 0), 0);
+    const plan = planTraining(this.save, hero.id, this.bagPick);
+    const maxed = (this.save.owned[hero.id]?.level ?? 1) >= 30;
+    const cards = [...FRIENDS]
+      .sort((a, b) => Number(bagCount(this.save, b.id) > 0) - Number(bagCount(this.save, a.id) > 0))
+      .map((f) => {
+        const have = bagCount(this.save, f.id);
+        const picked = this.bagPick[f.id] ?? 0;
+        const same = f.element === hero.element;
+        return `
+          <div class="bag-friend ${have ? '' : 'is-empty'} ${picked ? 'is-picked' : ''}">
+            <button type="button" class="bag-friend-add" data-bag-add="${f.id}" ${have > picked ? '' : 'disabled'} aria-label="Escolher ${f.name}, ${ELEMENT_META[f.element].label}. Você tem ${have}, escolhidos ${picked}">
+              <img src="${FRIEND_IMAGES[f.id]}" alt="" decoding="async" />
+              <span class="bag-friend-el">${uiIcon(ELEMENT_ICONS[f.element], 'bag-el-ico')}</span>
+              <span class="bag-friend-qty num-tabular">×${have}</span>
+              ${same && have ? '<span class="bag-friend-bonus">+50%</span>' : ''}
+              <strong>${have ? f.name : '???'}</strong>
+              <span class="gold-stars">${'★'.repeat(f.rarity)}</span>
+            </button>
+            ${picked ? `<button type="button" class="bag-friend-less num-tabular" data-bag-less="${f.id}" aria-label="Tirar um ${f.name}">− ${picked}</button>` : ''}
+          </div>`;
+      })
+      .join('');
+    const planText = this.bagNote ? this.bagNote : maxed
+      ? `${hero.name} já está no nível máximo.`
+      : !total
+        ? `Escolha amigos para treinar <strong>${hero.name}</strong> (nível ${this.save.owned[hero.id]?.level ?? 1}) ou para voltarem para casa.`
+        : !plan
+          ? ''
+          : plan.missing > 0
+            ? `Faltam <strong>${Math.ceil(plan.missing)}</strong> de Essência para o próximo nível. Escolha mais amigos.`
+            : `<strong>${hero.name}</strong>: nível ${plan.from} → <strong class="stat-up">${plan.to}</strong>${plan.pay ? ` · usa ${plan.pay} de Essência` : plan.back ? ` · sobram ${plan.back} de Essência` : ''}`;
+    const hasAny = FRIENDS.some((f) => bagCount(this.save, f.id) > 0);
+    const actions = `
+      <button id="btn-bag-train" class="cel-btn primary compact-btn" ${plan && plan.missing === 0 && !blocked ? '' : 'disabled'}>Treinar</button>
+      <button id="btn-bag-home" class="cel-btn sky compact-btn num-tabular" ${total && !blocked ? '' : 'disabled'}>Voltar para casa${total ? ` <span class="inline-cost">${uiIcon(icoEssencia, 'inline-ico')} +${homeEssence(this.save, this.bagPick)}</span>` : ''}</button>`;
+    return this.renderDetailSheet(
+      'Mochila',
+      '',
+      tabs,
+      `<div class="bag-hero ${this.bagNote ? 'is-done' : ''}">${renderFramedPortrait(hero.id, 'bag-hero-frame', '', true)}<div role="status">${planText}</div></div>
+       ${hasAny ? `<div class="bag-tools"><button type="button" id="btn-bag-all">Escolher todos</button><button type="button" id="btn-bag-none" ${total ? '' : 'disabled'}>Limpar</button></div>` : '<p class="bag-lead">Vença as fendas para libertar criaturas. Elas vêm morar aqui!</p>'}
+       <div class="bag-grid">${cards}</div>`,
+      actions
+    );
+  }
+
+  private openBag(tab: 'Amigos' | 'Itens'): void {
+    this.bagTab = tab;
+    this.bagPick = {};
+    this.bagNote = '';
+    sound.playSelect();
+    this.render(true);
+    this.syncBackGuard();
+  }
+
+  private bindBag(): void {
+    const on = (selector: string, run: (el: HTMLElement) => void) =>
+      this.root.querySelectorAll<HTMLElement>(selector).forEach((el) => el.addEventListener('click', () => run(el)));
+    on('#btn-open-bag', () => { this.sheetOrigin = '#btn-open-bag'; this.openBag('Amigos'); });
+    on('[data-open-bag]', () => this.openBag('Amigos'));
+    on('#btn-awaken', () => {
+      if (this.isAccountLoading() || !awaken(this.save, this.inspectedId)) return;
+      this.flashInspector = true;
+      sound.playLinkNode(4);
+      this.persistProgress();
+      this.render(true);
+    });
+    if (!this.bagTab) return;
+    /** Redesenha sem perder a rolagem nem o foco. */
+    const refresh = (focus = '') => {
+      const top = this.root.querySelector('.detail-body')?.scrollTop ?? 0;
+      this.render(true);
+      this.root.querySelector<HTMLElement>('.detail-box')?.style.setProperty('animation', 'none');
+      const body = this.root.querySelector('.detail-body');
+      if (body) body.scrollTop = top;
+      if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    };
+    const setPick = (id: string, n: number) => {
+      const next = Math.max(0, Math.min(bagCount(this.save, id), n));
+      if (next) this.bagPick[id] = next;
+      else delete this.bagPick[id];
+      this.bagNote = '';
+    };
+    on('[data-bag-tab]', (el) => { this.bagTab = el.dataset.bagTab as 'Amigos' | 'Itens'; this.bagNote = ''; refresh(`[data-bag-tab="${this.bagTab}"]`); });
+    on('[data-bag-add]', (el) => { const id = el.dataset.bagAdd!; setPick(id, (this.bagPick[id] ?? 0) + 1); sound.playSelect(); refresh(`[data-bag-add="${id}"]`); });
+    on('[data-bag-less]', (el) => { const id = el.dataset.bagLess!; setPick(id, (this.bagPick[id] ?? 0) - 1); refresh(`[data-bag-less="${id}"]`); });
+    on('#btn-bag-all', () => { FRIENDS.forEach((f) => setPick(f.id, bagCount(this.save, f.id))); refresh('#btn-bag-all'); });
+    on('#btn-bag-none', () => { this.bagPick = {}; refresh('#btn-bag-all'); });
+    const done = (note: string) => {
+      this.bagPick = {};
+      this.bagNote = note;
+      this.persistProgress();
+      refresh('[data-bag-tab="Amigos"]');
+    };
+    on('#btn-bag-train', () => {
+      if (this.isAccountLoading()) return;
+      const plan = trainWithFriends(this.save, this.inspectedId, this.bagPick);
+      if (!plan) return;
+      sound.playLinkNode(4);
+      done(`✦ ${CREATURES[this.inspectedId].name} chegou ao nível ${plan.to}! Os amigos voltaram felizes para casa.`);
+    });
+    on('#btn-bag-home', () => {
+      if (this.isAccountLoading()) return;
+      const n = Object.values(this.bagPick).reduce((a, b) => a + b, 0);
+      const essence = sendHome(this.save, this.bagPick);
+      if (!essence) return;
+      sound.playLinkNode(2);
+      done(`${plural(n, 'amigo voltou', 'amigos voltaram')} para casa e ${n === 1 ? 'deixou' : 'deixaram'} ${essence} de Essência.`);
+    });
   }
 
   // ---------------- STORY ----------------
@@ -5666,12 +5989,12 @@ export class PrismaRiftApp {
     next?.focus({ preventScroll: true });
   }
 
-  private renderCreatureStory(id: CreatureVisualId): string {
+  private renderCreatureStory(id: CreatureVisualId, labelWish = false): string {
     const story = CREATURE_STORY[id];
     const secret = isSecretUnlocked(this.save.owned[id])
       ? `<strong>Segredo:</strong> ${story.secret}`
       : `🔒 <strong>Segredo:</strong> alcance o nível ${SECRET_LEVEL} ou desperte 1 estrela.`;
-    return `<div class="creature-story"><div>${story.wish}</div><div>${secret}</div></div>`;
+    return `<div class="creature-story"><div>${labelWish ? '<strong>Desejo</strong> ' : ''}${story.wish}</div><div>${labelWish ? secret.replace('Segredo:', 'Segredo') : secret}</div></div>`;
   }
 
   // ---------------- MODALS ----------------
@@ -5769,7 +6092,7 @@ export class PrismaRiftApp {
       );
     }
     if (!techMet) {
-      missingParts.push('faça 2 Elos ou 1 Esquiva Perfeita');
+      missingParts.push(summary.totalSquad === 1 ? 'faça 1 Esquiva Perfeita' : 'faça 2 Elos ou 1 Esquiva Perfeita');
     }
 
     const headline =
@@ -5825,9 +6148,18 @@ export class PrismaRiftApp {
         tip: 'Toque nos retratos lá embaixo assim que recarregarem — as técnicas causam dano extra e enchem o Prisma muito mais rápido.',
       };
     }
+    // A dica da fase fala do chefe ou do minichefe: só serve para quem chegou até ele.
+    const waves = summary.stage.waves;
+    const wave = summary.waveIndex ?? waves.length - 1;
+    if (wave < waves.length - 1 && !waves[wave]?.some((entry) => entry.isBoss || entry.isCaptain)) {
+      return {
+        title: wave < 2 ? 'Segure o começo' : 'Aguente até o fim',
+        tip: `Seu time caiu na onda ${wave + 1} de ${waves.length}. Use as técnicas logo que a onda chegar e chame o Guardião assim que ele estiver pronto: não precisa guardar para o fim.`,
+      };
+    }
     return {
       title: 'Ajuste a tática',
-      tip: `Você chegou perto! ${summary.stage.tip}`,
+      tip: wave === waves.length - 1 ? `Você chegou perto! ${summary.stage.tip}` : summary.stage.tip,
     };
   }
 
@@ -5861,7 +6193,7 @@ export class PrismaRiftApp {
     const rank = summary.rank ?? 'A';
     const quiet = prefersReducedMotion() || this.resultAnimDone;
 
-    const leaderId = this.save.squad[0] ?? 'kitsune_sol';
+    const leaderId = ownedSquad(this.save)[0] ?? 'kitsune_sol';
     const leader = CREATURES[leaderId];
     const leaderLine = summary.victory
       ? leader.battleShout
@@ -5884,6 +6216,11 @@ export class PrismaRiftApp {
       `
       : '';
 
+    const dropIds = Object.keys(summary.drops ?? {});
+    const dropsHtml = dropIds.length
+      ? `<div class="bag-loot bag-drops">${dropIds.map((id) => `<span class="bag-loot-chip ${FRIEND_IMAGES[id] ? '' : 'is-item'}">${bagIcon(id)}<span>${bagName(id)}${summary.drops![id] > 1 ? ` ×${summary.drops![id]}` : ''}</span></span>`).join('')}</div>`
+      : '';
+
     const towerUnlocked = isTowerUnlocked(this.save);
     const chapterDone = this.getChapterCompletion(summary);
 
@@ -5895,7 +6232,7 @@ export class PrismaRiftApp {
             <div class="tower-unlock-banner-ico">${uiIcon(icoTorre, 'relic-drop-img')}</div>
             <div class="tower-unlock-banner-body">
               <div class="tower-unlock-banner-title">✦ CAPÍTULO 1 CONCLUÍDO · TORRE DO ECO ABERTA!</div>
-              <div class="tower-unlock-banner-desc">${chapterDone.chapter.name} completo! Suba andar por andar por Cristais, Essência e Relíquias.</div>
+              <div class="tower-unlock-banner-desc">Você concluiu ${chapterDone.chapter.name}! Suba a Torre para ganhar Cristais, Essência e Relíquias.</div>
             </div>
             <button id="btn-res-tower" class="cel-btn ghost compact-btn">Abrir Torre</button>
           </div>
@@ -5917,7 +6254,7 @@ export class PrismaRiftApp {
             <div class="tower-unlock-banner-ico">${uiIcon(icoCristal, 'relic-drop-img')}</div>
             <div class="tower-unlock-banner-body">
               <div class="tower-unlock-banner-title">✦ CAPÍTULO ${chapterDone.chapter.id} CONCLUÍDO!</div>
-              <div class="tower-unlock-banner-desc">${chapterDone.chapter.name} completo!${nextCh ? ` Capítulo ${nextCh.id} (${nextCh.name}) liberado.` : ''}</div>
+              <div class="tower-unlock-banner-desc">Você concluiu ${chapterDone.chapter.name}!${nextCh ? ` Capítulo ${nextCh.id} (${nextCh.name}) liberado.` : ''}</div>
             </div>
           </div>
         `;
@@ -5925,6 +6262,7 @@ export class PrismaRiftApp {
     }
 
     const gifts = summary.gifts ?? [];
+    const guardianAtResult = ownedGuardian(this.save);
     const giftHtml =
       gifts.length > 0
         ? `
@@ -5936,7 +6274,7 @@ export class PrismaRiftApp {
                 summary.stage.id === 2
                   ? 'Um Guardião vai lutar ao seu lado. Junte 3 Elos na batalha para chamá-lo!'
                   : summary.stage.id === 10
-                    ? 'Sua equipe está completa e o Portal se abriu para novas invocações!'
+                    ? 'Você já tem 4 heróis e pode invocar no Portal!'
                     : 'Eles entram na sua equipe agora mesmo.'
               }</div>
             </div>
@@ -6135,7 +6473,7 @@ export class PrismaRiftApp {
                 <div class="rank-explain-card rank-${rank.toLowerCase()}">
                   <div class="rank-criteria-row">
                     <span class="rank-crit ${rankInfo.allAlive ? 'is-met' : 'is-miss'}">${rankInfo.allAlive ? '✓' : '○'} Todos vivos</span>
-                    <span class="rank-crit ${rankInfo.techMet ? 'is-met' : 'is-miss'}">${rankInfo.techMet ? '✓' : '○'} 2 Elos ou 1 Esquiva perfeita</span>
+                    <span class="rank-crit ${rankInfo.techMet ? 'is-met' : 'is-miss'}">${rankInfo.techMet ? '✓' : '○'} ${summary.totalSquad > 1 ? '2 Elos ou ' : ''}1 Esquiva perfeita</span>
                   </div>
                   <div class="rank-explain-line">${rankInfo.headline}</div>
                   ${rankInfo.missingForS ? `<div class="rank-missing-line">${rankInfo.missingForS}</div>` : ''}
@@ -6151,6 +6489,7 @@ export class PrismaRiftApp {
                     <div class="reward-pill cyan">${uiIcon(icoEssencia, 'inline-ico')}<span>+<span data-count-target="${summary.essenceReward}">${essenceDisplay}</span> Essência</span></div>
                   </div>
                   ${relicHtml}
+                  ${dropsHtml}
                 </div>
               `
               : `
@@ -6174,9 +6513,9 @@ export class PrismaRiftApp {
           }
 
           <div class="result-stats num-tabular">
-            <div class="stat-tile"><strong>${summary.combosUsed}</strong><span>Elos feitos</span></div>
+            ${summary.totalSquad > 1 ? `<div class="stat-tile"><strong>${summary.combosUsed}</strong><span>Elos feitos</span></div>` : ''}
             <div class="stat-tile"><strong>${summary.perfectDodges}</strong><span>${(summary.clutchDodges ?? 0) > 0 ? `Esquivas (${summary.clutchDodges} no limite)` : 'Esquivas perfeitas'}</span></div>
-            <div class="stat-tile"><strong>${summary.overSummons}</strong><span>Guardiões</span></div>
+            ${guardianAtResult && !gifts.includes(guardianAtResult) ? `<div class="stat-tile"><strong>${summary.overSummons}</strong><span>Guardiões</span></div>` : ''}
           </div>
 
           ${newCombosHtml}
@@ -6482,7 +6821,7 @@ export class PrismaRiftApp {
             const stars = owned?.stars ?? 0;
             return `
               <button type="button" class="odds-row ${owned ? 'is-owned' : ''}" data-open-viewer="${creature.id}" title="Ver ${creature.name} em 3D">
-                ${renderFramedPortrait(creature.id, 'odds-portrait')}
+                ${renderFramedPortrait(creature.id, 'odds-portrait', '', true)}
                 <div class="odds-row-info">
                   <div class="odds-row-top">
                     ${uiIcon(ELEMENT_ICONS[creature.element], 'odds-el-ico')}
@@ -6955,7 +7294,7 @@ export class PrismaRiftApp {
                             : `5★ Máx (+${MAXED_DUPLICATE_ESSENCE[4]} Essência)`;
                         return `
                           <button type="button" class="journey-pick-item ${isSel ? 'is-selected' : ''}" data-pick-creature="${c.id}" aria-pressed="${isSel}">
-                            ${renderFramedPortrait(c.id, 'journey-pick-portrait')}
+                            ${renderFramedPortrait(c.id, 'journey-pick-portrait', '', true)}
                             <span class="journey-pick-name">${c.name}</span>
                             <span class="journey-pick-status num-tabular">${statusTxt}</span>
                           </button>
@@ -7721,6 +8060,7 @@ export class PrismaRiftApp {
         ev.stopPropagation();
         const cid = el.dataset.openViewer as CreatureVisualId;
         if (cid && CREATURES[cid]) {
+          if (this.activeTab === 'team' && !this.heroTab) this.sheetOrigin = `.roster-item[data-open-viewer="${cid}"]`;
           this.viewerCreatureId = cid;
           sound.playSelect();
           this.render(true);
@@ -7811,6 +8151,8 @@ export class PrismaRiftApp {
     });
     this.root.querySelector('#btn-viewer-portal')?.addEventListener('click', () => {
       this.viewerCreatureId = null;
+      this.heroTab = null;
+      this.sheetOrigin = '';
       this.markPortalVisited();
       this.activeTab = 'summon';
       this.render();
@@ -7833,7 +8175,7 @@ export class PrismaRiftApp {
       const leaderCanvas = this.root.querySelector<HTMLCanvasElement>('#leader-canvas-3d');
       const leaderFigure = this.root.querySelector<HTMLElement>('.leader-figure');
       if (leaderCanvas) {
-        const leaderId = this.save.squad[0] ?? 'kitsune_sol';
+        const leaderId = ownedSquad(this.save)[0] ?? 'kitsune_sol';
         const mountLeader = () => {
           leaderFigure?.querySelector('.mesh-wait-inline')?.remove();
           leaderFigure?.classList.remove('is-mesh-loading');
@@ -7869,7 +8211,7 @@ export class PrismaRiftApp {
               this.battleMode !== 'campaign' ||
               this.hasBlockingModal() ||
               !leaderCanvas.isConnected ||
-              (this.save.squad[0] ?? 'kitsune_sol') !== leaderId
+              (ownedSquad(this.save)[0] ?? 'kitsune_sol') !== leaderId
             ) {
               return;
             }
@@ -7979,7 +8321,8 @@ export class PrismaRiftApp {
       btn.addEventListener('click', () => {
         const stId = Number(btn.dataset.toggleStageInfo);
         if (!stId) return;
-        this.expandedStageId = this.expandedStageId === stId ? null : stId;
+        this.sheetOrigin = `[data-toggle-stage-info="${stId}"]`;
+        this.expandedStageId = stId;
         sound.playSelect();
         this.render(true);
       });
@@ -7990,6 +8333,8 @@ export class PrismaRiftApp {
         const stageId = Number(btn.dataset.playStage);
         const stage = STAGES.find((s) => s.id === stageId);
         if (stage && isStageUnlocked(this.save.clearedStages, stage.id)) {
+          this.expandedStageId = null;
+          this.sheetOrigin = '';
           this.startBattle(stage);
         }
       });
@@ -8520,8 +8865,10 @@ export class PrismaRiftApp {
       }
       const dt = Math.min(0.05, Math.max(0, (now - this.lastFrameMs) / 1000));
       this.lastFrameMs = now;
-      this.engine.update(dt);
+      // A luta espera a arena aparecer
+      if (renderer3D?.ready !== false) this.engine.update(dt);
 
+      const activeGuardian = ownedGuardian(this.save);
       if (waveWaitEl && waveWaitTextEl) {
         let nextWaitText = '';
         let showActions = false;
@@ -8541,8 +8888,8 @@ export class PrismaRiftApp {
           }
         } else if (
           now < this.battleGuardianWaitUntil &&
-          this.save.guardian &&
-          !areMeshesReady([this.save.guardian])
+          activeGuardian &&
+          !areMeshesReady([activeGuardian])
         ) {
           nextWaitText = this.battleGuardianLoadFailed
             ? 'Sem sinal para o guardião. Toque de novo.'
@@ -8609,13 +8956,13 @@ export class PrismaRiftApp {
         lastDragging = hideFloatingQuick;
       }
 
-      const portalReady = this.engine.isPortalReady();
+      const portalReady = Boolean(activeGuardian) && this.engine.isPortalReady();
       // Um único botão compacto na faixa ELOS mostrando sempre a ação mais forte disponível: GUARDIÃO > ELO 3× > ELO
       if (quickPortalBtn) {
         if (portalReady !== lastPortalReady) {
           lastPortalReady = portalReady;
-          if (portalReady) {
-            const gDef = CREATURES[this.save.guardian];
+          if (portalReady && activeGuardian) {
+            const gDef = CREATURES[activeGuardian];
             quickPortalBtn.textContent = '✦ GUARDIÃO';
             quickPortalBtn.title = `Chamar Guardião: ${gDef.name}`;
             quickPortalBtn.classList.remove('hidden');
@@ -9456,7 +9803,7 @@ export class PrismaRiftApp {
     return (
       !this.engine &&
       this.activeTab === 'team' &&
-      !this.hasBlockingModal() &&
+      !this.hasBlockingModal(true) &&
       this.kitsuneLive3DEnabled &&
       !this.kitsuneWebGLUnavailable &&
       this.teamSpotlightInView &&
@@ -9688,7 +10035,7 @@ export class PrismaRiftApp {
       this.triggerTeamTechniquePreview(true);
     });
 
-    if (this.hasBlockingModal() || this.engine) {
+    if (this.hasBlockingModal(true) || this.engine) {
       return;
     }
 
@@ -9707,7 +10054,7 @@ export class PrismaRiftApp {
           this.syncTeamSpotlight();
         },
         {
-          root: screenBody ?? null,
+          root: this.heroTab ? null : screenBody ?? null,
           threshold: 0.08,
         }
       );
@@ -9721,7 +10068,10 @@ export class PrismaRiftApp {
   private bindTeamEvents(): void {
     this.bindKitsuneSpotlightEvents();
 
+    this.bindBag();
+
     this.root.querySelector('#btn-open-elo-album')?.addEventListener('click', () => {
+      this.sheetOrigin = '#btn-open-elo-album';
       sound.playSelect();
       this.eloAlbumOpen = true;
       this.render(true);
@@ -9733,20 +10083,26 @@ export class PrismaRiftApp {
       this.render(true);
     });
 
+    this.root.querySelectorAll<HTMLElement>('[data-roster-element]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        // Só esconde e mostra: redesenhar a página reiniciaria o 3D do herói
+        this.rosterElement = btn.dataset.rosterElement as ElementType | '';
+        this.root.querySelectorAll('[data-roster-element]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+        this.root.querySelectorAll<HTMLElement>('.roster-item').forEach((item) => {
+          item.hidden = Boolean(this.rosterElement) && item.dataset.element !== this.rosterElement;
+        });
+      });
+    });
+
     this.root.querySelectorAll<HTMLElement>('[data-inspect]').forEach((el) => {
       el.addEventListener('click', () => {
         const id = el.dataset.inspect as CreatureVisualId;
         if (!id || !this.save.owned[id]) return;
-        const fromCollection = el.classList.contains('roster-item');
+        this.sheetOrigin = `.${el.classList.contains('roster-item') ? 'roster-item' : 'slot-card'}[data-inspect="${id}"]`;
         this.inspectedId = id;
+        this.heroTab = 'Resumo';
         sound.playSelect();
         this.render(true);
-        if (fromCollection) {
-          this.root.querySelector<HTMLElement>('.inspector-card')?.scrollIntoView({
-            behavior: prefersReducedMotion() ? 'instant' : 'smooth',
-            block: 'center',
-          });
-        }
       });
     });
 
@@ -9786,9 +10142,9 @@ export class PrismaRiftApp {
 
     this.root.querySelector('#btn-make-leader')?.addEventListener('click', () => {
       if (this.isAccountLoading()) return;
-      const idx = this.save.squad.indexOf(this.inspectedId);
+      const idx = ownedSquad(this.save).indexOf(this.inspectedId);
       if (idx <= 0) return;
-      const prevLeader = this.save.squad[0];
+      const prevLeader = ownedSquad(this.save)[0];
       this.save.squad[0] = this.inspectedId;
       this.save.squad[idx] = prevLeader;
       this.flashInspector = true;
@@ -9804,10 +10160,11 @@ export class PrismaRiftApp {
 
       if (def.role === 'guardiao') {
         this.save.guardian = def.id;
-      } else if (!this.save.squad.includes(def.id)) {
+      } else if (!ownedSquad(this.save).includes(def.id)) {
+        const team = ownedSquad(this.save);
         let replaceIdx = 3;
-        for (let i = 0; i < this.save.squad.length; i++) {
-          if (CREATURES[this.save.squad[i]].role === def.role) {
+        for (let i = 0; i < team.length; i++) {
+          if (CREATURES[team[i]].role === def.role) {
             replaceIdx = i;
             break;
           }

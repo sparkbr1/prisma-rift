@@ -1,5 +1,6 @@
 // Coralli: o que é só dela na conversão feita por art/kitsune_sol/3d/montar.mjs
 import { faces, moods } from '../../rostos/3d/rosto.mjs';
+import { stroke } from '../../rostos/3d/mechas.mjs';
 const INK = 0.0095;
 const BLUE = '#16a6f5', DEEP = '#0c74d2', CREAM = '#fff1e8', CORAL = '#fb7185', GROOVE = '#dc4e66', GOLD = '#fdbf2a', LINE = '#141a3c';
 const prism = (x, y, z) => (Math.abs(z) > 0.97 ? '#ffe6e6' : y > 0 ? (x < 0 ? '#ffb3bb' : '#fb8593') : x < 0 ? '#f0607a' : '#cf3f5f');
@@ -84,6 +85,16 @@ export default {
     wave.line(GOLD, 0.0055, [[-46, 186], [-34, 192], [-24, 202], [-12, 204], [-8, 196], [-18, 192]], 6, 14, [1]);
     wave.line(GOLD, 0.0055, [[-20, 190], [0, 185], [14, 196], [28, 200], [38, 190], [52, 189]], 6, 14, [1]);
     // Olhos felizes e tontos
+    // Mechas da chama, na frente e atrás, e escamas da nuca
+    const flameFront = brush(500, 'head', 'blue', projector(['chama_a', 'chama_b', 'chama_c'])), flameBack = brush(500, 'head', 'blue', projector(['cabeca', 'chama_a', 'chama_b', 'chama_c'], 180));
+    for (const [b, m] of [[flameFront, 1], [flameBack, -1]]) {
+      const at = (p) => p.map(([x, y]) => [x * m, y]);
+      stroke(b, '#8be0ff', 0.005, at([[-132, 640], [-112, 696], [-66, 742], [-6, 772]]), [2, 13, 11, 2], 10, [1]);
+      stroke(b, DEEP, 0.005, at([[-64, 622], [-44, 676], [-2, 716], [40, 760]]), [2, 9, 8, 2], 10, [1]);
+      stroke(b, DEEP, 0.005, at([[84, 628], [124, 660], [168, 704]]), [2, 9, 2], 8, [1]);
+      stroke(b, '#8be0ff', 0.005, at([[118, 632], [158, 668], [194, 712]]), [2, 10, 2], 8, [1]);
+    }
+    for (const p of [[[-124, 560], [-66, 524], [0, 512]], [[-104, 508], [-54, 476], [0, 466]]]) stroke(flameBack, DEEP, 0.005, p, [2, 9, 7], 9);
     moods('coralli', decal, face, 513 / 500, LINE);
   },
 };
