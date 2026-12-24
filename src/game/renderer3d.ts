@@ -24,7 +24,7 @@ import { reducedMotion, settings } from './settings';
 import { HeroMood } from './heroMoods';
 import { ENTRY_S, FoeMove, dissolveCrystal, enter, goHome } from './foeMoves';
 import { ARRIVAL, SkillMove, beat, moveInk } from './skillMoves';
-import type { ElementType, FloatingText, StageDef, TelegraphZone } from './types';
+import type { EnemyArchetype, ElementType, FloatingText, StageDef, TelegraphZone } from './types';
 
 const WORLD_W = 11.4;
 const WORLD_D = 17.6;
@@ -41,6 +41,8 @@ const HUD = {
   soft: '#d9e3ff',
 };
 const HUD_FONT = "'Exo 2', system-ui, sans-serif";
+/** Seconds a floating text takes to go away */
+const TEXT_LEAVES_S = 0.12;
 /** From this scale up, a text born at the center of the arena is an announcement, not a combat number */
 const ANNOUNCE_SCALE = 1.15;
 // Every enemy warning is red outside; the element only colors the inside
@@ -52,6 +54,17 @@ const HELD_EDGE = 0x1d4ed8;
 const BREAK_S = 0.22;
 const PREVENTED = 0xffe08a;
 const WARNING_EDGE = 0.14;
+/** The spared centre of a ring: a pale tick over ink, told by its shape and not by its color */
+const SAFE = 0xeafff4;
+const SAFE_INK = 0x14304a;
+
+/** A tick lying flat, one unit to each side; `grow` thickens it into its own outline */
+function tickShape(grow: number): THREE.ShapeGeometry {
+  const [w, d] = [0.13 + grow, grow * 0.7];
+  const [a, b, c] = [[-0.62 - d, 0.02 + d], [-0.18, -0.42], [0.72 + d, 0.48 + d]];
+  const k = w * Math.SQRT1_2;
+  return new THREE.ShapeGeometry(new THREE.Shape([[a[0] - k, a[1] - k], [b[0], b[1] - 2 * k], [c[0] + k, c[1] - k], [c[0] - k, c[1] + k], [b[0], b[1] + 2 * k], [a[0] + k, a[1] + k]].map(([x, y]) => new THREE.Vector2(x, y))));
+}
 
 export function arenaToWorld(ax: number, ay: number): { x: number; z: number } {
   return {
@@ -96,6 +109,8 @@ interface EnemyNode {
   /** `bobPhase` when it joined the fight */
   born: number;
   scale: number;
+  /** Closes a stage that has no boss */
+  captain: boolean;
   /** `hitAnim` and `staggerTimer` of the frame before, to notice a new blow */
   lastHit: number;
   lastStagger: number;
@@ -116,7 +131,7 @@ interface FreedMob {
   /** Leaves towards the nearest side */
   side: number;
 }
-/** More than this at once and the first ones leave at once, so a big wave does not weigh twice */
+/** More than this at once and the first ones leave at once, so a big wave does not weigh on the next. The last wave has no next. */
 const FREED_MAX = 5;
 /** How fast the engine advances an enemy's `bobPhase`, per second */
 const FOE_PACE = 3.5;
@@ -176,6 +191,9 @@ const STAGGER_S = 5.5;
 
 const BOSS_SCALE = 2.5;
 const OLD_BOSS_SCALE = 1.58;
+const ELITE_SCALE = 1.42;
+/** The mob that closes a stage without a boss: above the elite of its middle wave, still far from a boss */
+const CAPTAIN_SCALE = 1.7;
 /** Keeps a boss that stands by the edge whole on narrow screens */
 const BOSS_REACH = 3.75;
 
@@ -187,6 +205,10 @@ const SPOT_DARK = 0.25;
 const FALLEN_SHADE = 0.78;
 /** What is left of the victory pause when the camera leaves the freed boss for the whole scene */
 const TEAM_IN_VIEW_S = 1.1;
+/** The same for a captain, whose pause is shorter */
+const CAPTAIN_TEAM_IN_VIEW_S = 0.9;
+/** With reduced motion a freed captain stops here, crack closed and not yet fading, and stays to the end like a boss */
+const CAPTAIN_STAYS_S = 0.3;
 /** How long a spell still in the air takes to leave once the fight is won */
 const SPELLS_LEAVE_S = 0.3;
 /** Drawn after the dark veil: the arriving guardian and the floor warnings */
@@ -243,6 +265,8 @@ function betweenPair(bosses: readonly Spot[]): Spot | null {
   return { x: (a.x + b.x) / 2, z: Math.min(a.z, b.z) - BEHIND_PAIR };
 }
 
+/** The bell stands behind the body and rises for the blow: the bar waits above it */
+const BAR_LIFT: Partial<Record<EnemyArchetype, number>> = { bell_larva: 0.62 };
 const figureTop = (rig: AnimatedRig): number => new THREE.Box3().setFromObject(rig.root).max.y;
 
 interface FxPaint {
@@ -302,6 +326,10 @@ export class Arena3DRenderer {
   private ringGeo = new THREE.RingGeometry(0.82, 1.0, 28);
   private circleGeo = new THREE.CircleGeometry(1, 28);
   private halfDiscGeo = new THREE.CircleGeometry(1, 14, 0, Math.PI);
+  private tickGeo = tickShape(0);
+  private tickInkGeo = tickShape(0.075);
+  /** Rings by inner edge, in hundredths of the outer one: whole, half and hatched */
+  private bandGeos = new Map<string, THREE.BufferGeometry>();
   private halfRingGeo = new THREE.RingGeometry(0.82, 1, 14, 1, 0, Math.PI);
   private cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
   private coneGeo = new THREE.ConeGeometry(0.45, 2.8, 5);
@@ -328,6 +356,7 @@ export class Arena3DRenderer {
   private strike: ElementType[] = [];
   private strikes = 0;
   private readonly view = new StageCamera();
+  /** When the boss or the captains came in */
   private bossSince = -Infinity;
   /** Length of the victory pause, seen on its first frame */
   private pauseS = 0;
@@ -379,12 +408,12 @@ export class Arena3DRenderer {
   /** One at a time, the rarest first */
   private chooseShot(engine: BattleEngine, t: number, winning: boolean): Shot | null {
     if (winning) {
-      const freed = this.rescued.find(({ node }) => node.rig.boss)?.node;
+      const freed = this.rescued.find(({ node }) => node.rig.boss)?.node ?? this.freed.findLast(({ node }) => node.captain)?.node;
       // Close on the freed boss first; then back, so the team celebrating is also in view
       const team = engine.units.filter((u) => !u.isGuardian).map((u) => arenaToWorld(u.x, u.y));
       const whole = wholeTeam(this.camera, team, freed ? 0.04 : 0.07);
       // Closer to the freed boss at first, but less so with a hero by the edge of the screen
-      if (freed && engine['victorySlowTimer'] > TEAM_IN_VIEW_S) {
+      if (freed && engine['victorySlowTimer'] > (freed.captain ? CAPTAIN_TEAM_IN_VIEW_S : TEAM_IN_VIEW_S)) {
         return { at: freed.rig.root.position.clone().setY(freed.top * 0.5), closer: whole.closer < 0 ? 0.04 : 0.155, turn: 0.38 };
       }
       return whole;
@@ -395,10 +424,17 @@ export class Arena3DRenderer {
       return { at: new THREE.Vector3(x + (this.unitNodes.get(guardian.uid)?.sidestep ?? 0), 1.7, z), closer: 0.1, turn: 0.22 };
     }
     if (engine.cutIn) return { at: new THREE.Vector3(0, 1, -1.5), closer: 0.07, turn: 0.15 };
-    const boss = engine.enemies.find((e) => e.isBoss);
-    if (boss && t - this.bossSince < BOSS_SHOT_S) {
-      const { x, z } = enemySpot(boss);
-      return { at: new THREE.Vector3(x, (this.enemyNodes.get(boss.uid)?.top ?? 3) * 0.55, z), closer: 0.1, turn: 0.22 };
+    if (t - this.bossSince < BOSS_SHOT_S) {
+      const leaders = engine.enemies.filter((e) => e.isBoss || this.enemyNodes.get(e.uid)?.captain);
+      if (leaders.length > 0) {
+        // Halfway between them when a stage closes with a pair
+        const at = new THREE.Vector3();
+        for (const e of leaders) {
+          const { x, z } = enemySpot(e);
+          at.add(new THREE.Vector3(x, (this.enemyNodes.get(e.uid)?.top ?? 3) * 0.55, z));
+        }
+        return { at: at.divideScalar(leaders.length), closer: leaders.length > 1 ? 0.05 : 0.1, turn: 0.22 };
+      }
     }
     const caster = engine.units.find((u) => u.alive && u.skillAnim > 0.2);
     if (!caster) return null;
@@ -671,7 +707,7 @@ export class Arena3DRenderer {
     const busy = winning || engine.cutIn !== null || engine.spellVfx.length > 0 || engine.units.some((u) => u.alive && (u.skillAnim > 0 || arriving(u)));
     this.labelsShown = THREE.MathUtils.clamp(this.labelsShown + (busy ? -dt * 9 : dt * 4), 0, 1);
 
-    this.ensureScenery(engine.stage).update(t);
+    this.ensureScenery(engine.stage).update(t, winning);
 
     // 2. Sync Friendly 3D Units
     const aliveUnitIds = new Set<string>();
@@ -795,7 +831,7 @@ export class Arena3DRenderer {
       if (u.isGuardian) {
         const shown = casting ? beat(played, 0.02, 0.24, 0.78, 1) : 0;
         this.spotlight = Math.max(this.spotlight, shown);
-        if (!reducedMotion()) node.rig.root.position.y += (u.def.id === 'aurelion' ? SPOT_RAISE_SUN : SPOT_RAISE) * shown;
+        if (!reducedMotion()) node.rig.root.position.y += (node.rig.legs ? 0 : u.def.id === 'aurelion' ? SPOT_RAISE_SUN : SPOT_RAISE) * shown; // hooves strike the floor
         if (casting || node.inSpot) node.rig.root.traverse((o) => o.layers.set(casting ? SPOT_LAYER : 0));
         node.inSpot = casting;
       }
@@ -827,7 +863,8 @@ export class Arena3DRenderer {
       if (!node) {
         const rig = buildEnemyModel3D(e.archetype);
         const variant = e.variant ? MOB_VARIANTS[e.variant] : undefined;
-        const scale = e.isBoss ? (rig.boss ? BOSS_SCALE : OLD_BOSS_SCALE) : e.isElite ? 1.42 : 1.12 * (variant?.size ?? 1);
+        const captain = Boolean(e.isElite && engine.stage.waves[engine.waveIndex]?.some((entry) => entry.isCaptain));
+        const scale = e.isBoss ? (rig.boss ? BOSS_SCALE : OLD_BOSS_SCALE) : e.isElite ? (captain ? CAPTAIN_SCALE : ELITE_SCALE) : 1.12 * (variant?.size ?? 1);
         if (variant) {
           const tint = new THREE.Color(variant.color);
           for (const color of rig.baseColors.values()) color.lerp(tint, 0.26);
@@ -844,10 +881,10 @@ export class Arena3DRenderer {
           this.shades.enemy
         );
         shadow.rotation.x = -Math.PI / 2;
-        shadow.scale.setScalar(e.isBoss ? (rig.boss ? 1.75 : 1.45) : e.isElite ? 0.9 : 0.65 * (variant?.size ?? 1));
+        shadow.scale.setScalar(e.isBoss ? (rig.boss ? 1.75 : 1.45) : e.isElite ? (captain ? 1.08 : 0.9) : 0.65 * (variant?.size ?? 1));
 
         this.scene.add(rig.root, shadow);
-        node = { archetype: e.archetype, rig, top: figureTop(rig), shadow, phase: e.bobPhase, scale, lastHit: e.hitAnim, lastStagger: e.staggerTimer, born: e.bobPhase, move: FoeMove.for(e, rig, this.light) };
+        node = { archetype: e.archetype, rig, top: figureTop(rig), shadow, phase: e.bobPhase, scale, captain, lastHit: e.hitAnim, lastStagger: e.staggerTimer, born: e.bobPhase, move: FoeMove.for(e, rig, this.light) };
         if (e.variant === 'veloz') {
           node.trail = new THREE.Mesh(
             this.trailGeo,
@@ -858,7 +895,7 @@ export class Arena3DRenderer {
           this.scene.add(node.trail);
         }
         this.enemyNodes.set(e.uid, node);
-        if (e.isBoss) this.bossSince = t;
+        if (e.isBoss || captain) this.bossSince = t;
       }
       const wp = enemySpot(e);
       if (node.trail) this.updateTrail(node.trail, wp.x, wp.z);
@@ -903,7 +940,7 @@ export class Arena3DRenderer {
 
     this.flying = engine.projectiles.filter((p) => p.fromAlly).map(({ x, y, vx, vy, element }) => ({ x, y, vx, vy, element }));
     this.updateRescued(t, engine.enemies.length > 0);
-    this.updateFreed(t);
+    this.updateFreed(t, engine.waveIndex + 1 < engine.stage.waves.length);
 
     this.impact.finish(dt, reducedMotion());
     this.lastFrameMs = nowMs;
@@ -947,14 +984,14 @@ export class Arena3DRenderer {
   }
 
   /** Mobs are not beaten, they are set free: calm first, then off home. They carry no bar, so nobody aims at them. */
-  private updateFreed(t: number): void {
+  private updateFreed(t: number, moreToCome: boolean): void {
     const still = reducedMotion();
     this.freed = this.freed.filter(({ node, since, side }, i) => {
       const { rig, scale } = node;
       const elapsed = t - since;
       node.move?.rest();
       animateRig3D(rig, node.phase + elapsed * FOE_PACE, 0, elapsed < 0.08, false, true);
-      const left = i < this.freed.length - FREED_MAX ? 0 : goHome(node.archetype, rig, elapsed, side, still);
+      const left = moreToCome && i < this.freed.length - FREED_MAX ? 0 : goHome(node.archetype, rig, still && node.captain ? Math.min(elapsed, CAPTAIN_STAYS_S) : elapsed, side, still);
       if (left <= 0) {
         this.scene.remove(rig.root, node.shadow);
         disposeRig(rig);
@@ -1044,6 +1081,39 @@ export class Arena3DRenderer {
     this.dynamicGroup.add(strip);
   }
 
+  private bandGeo(inner: number, kind: 'whole' | 'half' | 'hatch' = 'whole'): THREE.BufferGeometry {
+    const hundredths = Math.min(99, Math.max(0, Math.round(inner * 100)));
+    const key = kind + hundredths;
+    let geo = this.bandGeos.get(key);
+    if (!geo) {
+      const from = hundredths / 100;
+      if (kind === 'hatch') {
+        const stripes = 26;
+        const at = (turns: number, radius: number): number[] => [Math.cos(turns * Math.PI * 2) * radius, Math.sin(turns * Math.PI * 2) * radius, 0];
+        const corners = Array.from({ length: stripes }, (_, i) => {
+          const [a, thick, lean] = [i / stripes, 0.36 / stripes, 0.75 / stripes];
+          const [p, q, u, v] = [at(a, from), at(a + thick, from), at(a + lean + thick, 1), at(a + lean, 1)];
+          return [p, u, q, p, v, u].flat();
+        });
+        geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(corners.flat(), 3));
+      } else {
+        geo = new THREE.RingGeometry(from, 1, kind === 'half' ? 28 : 56, 1, 0, kind === 'half' ? Math.PI : Math.PI * 2);
+      }
+      this.bandGeos.set(key, geo);
+    }
+    return geo;
+  }
+
+  /** Flat ring on the floor, from the radius `inner` to `outer` */
+  private addWarningBand(x: number, z: number, inner: number, outer: number, color: THREE.ColorRepresentation, opacity: number, y: number, kind?: 'hatch'): void {
+    const band = new THREE.Mesh(this.bandGeo(inner / outer, kind), this.fxPaint({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
+    band.rotation.x = -Math.PI / 2;
+    band.position.set(x, y, z);
+    // The arena is a little shallower than wide in world units, and here a step decides who is hit
+    band.scale.set(outer, outer * (WORLD_D / ARENA_H) / (WORLD_W / ARENA_W), 1);
+    this.dynamicGroup.add(band);
+  }
+
   /** A warning that goes away before its time, with its owner's guard broken, was prevented by the player: it splits in two */
   private breakWarnings(engine: BattleEngine, t: number): void {
     for (const tel of this.warned) {
@@ -1074,14 +1144,22 @@ export class Arena3DRenderer {
         split(x, 0, WORLD_D * 0.85, 0);
         split(0, z, WORLD_W * 0.92, Math.PI / 2);
       } else {
-        const radius = (tel.radius / ARENA_W) * WORLD_W;
+        const thick = tel.kind === 'ring' ? width : 0;
+        const radius = (tel.radius / ARENA_W) * WORLD_W + thick / 2;
+        const pieces: [THREE.BufferGeometry, number, number, number, number][] = thick
+          ? [
+              [this.bandGeo(1 - thick / radius, 'half'), DANGER, 0.5, 0.055, radius],
+              [this.bandGeo(1 - WARNING_EDGE / radius, 'half'), PREVENTED, 1, 0.06, radius],
+              [this.bandGeo(1 - WARNING_EDGE / (radius - thick), 'half'), PREVENTED, 1, 0.06, radius - thick],
+            ]
+          : [[this.halfDiscGeo, DANGER, 0.5, 0.055, radius], [this.halfRingGeo, PREVENTED, 1, 0.06, radius]];
         for (const side of [0, 1]) {
           const cut = 0.6 + side * Math.PI;
-          for (const [geometry, color, opacity, y] of [[this.halfDiscGeo, DANGER, 0.5, 0.055], [this.halfRingGeo, PREVENTED, 1, 0.06]] as const) {
+          for (const [geometry, color, opacity, y, size] of pieces) {
             const half = new THREE.Mesh(geometry, this.fxPaint({ color, transparent: true, opacity: opacity * left, side: THREE.DoubleSide }));
             half.rotation.set(-Math.PI / 2, 0, cut + (side ? -1 : 1) * apart * 0.25);
             half.position.set(x - Math.sin(cut) * apart, y, z - Math.cos(cut) * apart);
-            half.scale.setScalar(radius);
+            half.scale.setScalar(size);
             this.dynamicGroup.add(half);
           }
         }
@@ -1128,6 +1206,22 @@ export class Arena3DRenderer {
         border.position.set(wp.x, 0.06, wp.z);
         border.scale.setScalar(wr);
         this.dynamicGroup.add(border);
+      } else if (tel.kind === 'ring') {
+        // Only the band hurts: it fills from its middle to both edges, and the centre shows a tick
+        const middle = (tel.radius / ARENA_W) * WORLD_W;
+        const h = ((tel.width ?? 40) / ARENA_W) * WORLD_W / 2;
+        const e = WARNING_EDGE / 2;
+        this.addWarningBand(wp.x, wp.z, middle - h, middle + h, fill, 0.26, 0.045);
+        this.addWarningBand(wp.x, wp.z, middle - h, middle + h, edge, 0.42, 0.05, 'hatch');
+        this.addWarningBand(wp.x, wp.z, middle - h * p, middle + h * p, fill, 0.46, 0.055);
+        for (const at of [middle - h, middle + h]) this.addWarningBand(wp.x, wp.z, at - e, at + e, edge, 0.95, 0.06);
+        for (const [geometry, color, y] of [[this.tickInkGeo, SAFE_INK, 0.05], [this.tickGeo, SAFE, 0.055]] as const) {
+          const tick = new THREE.Mesh(geometry, this.fxPaint({ color, transparent: true, opacity: 0.85, depthWrite: false }));
+          tick.rotation.x = -Math.PI / 2;
+          tick.position.set(wp.x, y, wp.z);
+          tick.scale.setScalar((middle - h) * 0.5);
+          this.dynamicGroup.add(tick);
+        }
       } else if (tel.kind === 'line' && tel.x2 !== undefined && tel.y2 !== undefined) {
         const wp2 = arenaToWorld(tel.x2, tel.y2);
         const dx = wp2.x - wp.x;
@@ -1551,6 +1645,8 @@ export class Arena3DRenderer {
     /** What an announcement should not cover, and the labels no text may cover */
     const bodies: Box[] = [];
     const labels: Box[] = [];
+    /** Health bars of the mobs, with the name of their variant */
+    const bars: Box[] = [];
     /** Announcements stay under the feet of a boss, freed or not: its face tells the story */
     let bossFeet = 0;
     const addBody = (x: number, z: number, top: number, below = 0): void => {
@@ -1577,7 +1673,7 @@ export class Arena3DRenderer {
     for (const e of engine.enemies) {
       const wp = enemySpot(e);
       const top = this.enemyNodes.get(e.uid)?.top ?? 1.4;
-      const sp = this.projectToHud(wp.x, top + 0.12, wp.z);
+      const sp = this.projectToHud(wp.x, top + (BAR_LIFT[e.archetype] ?? 0.12), wp.z);
       addBody(wp.x, wp.z, top);
       if (e.isBoss || e.isElite) bossFeet = Math.max(bossFeet, this.projectToHud(wp.x, 0, wp.z).y);
       // An entrance has the stage to itself; the boss's bar at the top stays
@@ -1585,6 +1681,7 @@ export class Arena3DRenderer {
       let statusY = sp.y - 12;
       if (!e.isBoss && !e.isElite) {
         drawMiniBar(ctx, sp.x - 22, sp.y - 6, 44, 6, e.hp / e.maxHp, '#ef4444');
+        bars.push([sp.x - 23, sp.y - (e.variant ? 22 : 7), sp.x + 23, sp.y + 1]);
         if (e.variant) {
           const { name, color } = MOB_VARIANTS[e.variant];
           ctx.font = '800 9px system-ui, sans-serif';
@@ -1662,7 +1759,7 @@ export class Arena3DRenderer {
       }
     }
 
-    this.drawFloatingTexts(ctx, engine, bodies, labels, bossFeet);
+    this.drawFloatingTexts(ctx, engine, bodies, labels, bars, bossFeet);
 
     // Screen-space Top HUD, Bottom Over-Summon Orb & Anime Cut-In Banner (scaled cleanly to arena logical coords)
     ctx.save();
@@ -1679,19 +1776,21 @@ export class Arena3DRenderer {
    * Announcements stay still where they cover the fewest creatures, normally between heroes and enemies.
    * Combat numbers rise from their creature, moved aside just enough to never touch a hero's ELO label.
    */
-  private drawFloatingTexts(ctx: CanvasRenderingContext2D, engine: BattleEngine, bodies: Box[], labels: Box[], bossFeet: number): void {
+  private drawFloatingTexts(ctx: CanvasRenderingContext2D, engine: BattleEngine, bodies: Box[], labels: Box[], bars: Box[], bossFeet: number): void {
     // Damage on a boss in the middle of the arena is large and centered too, but it is a number
     const isAnnouncement = (ft: FloatingText): boolean =>
       ft.scale >= ANNOUNCE_SCALE && /\p{L}{3}/u.test(ft.text) && (ft.x === ARENA_W / 2 || BOSS_NEWS.test(ft.text));
     const taken = [...labels];
+    const news: Box[] = [];
     // The victory has one line of its own, at the top
     const settling = this.settling(engine);
     if (settling <= 0) return;
 
     const draw = (ft: FloatingText, x: number, y: number, size: number): void => {
-      ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4) * settling;
+      // Solid until the last instant: half gone, ink and color would both turn into the floor
+      ctx.globalAlpha = Math.min(1, ft.life / TEXT_LEAVES_S) * settling;
       ctx.font = `800 ${size}px ${HUD_FONT}`;
-      outlinedText(ctx, ft.text, x, y, onInk(ft.color), size > 16 ? 4 : 3);
+      outlinedText(ctx, ft.text, x, y, onInk(ft.color), size > 16 ? 5 : 3);
     };
     const measure = (text: string, size: number): number => {
       ctx.font = `800 ${size}px ${HUD_FONT}`;
@@ -1705,7 +1804,8 @@ export class Arena3DRenderer {
       const size = wanted * Math.min(1, (this.width / 2 - 10) / measure(ft.text, wanted));
       const half = measure(ft.text, size);
       const x = this.width / 2;
-      const boxAt = (y: number): Box => [x - half, y - size, x + half, y + size * 0.3];
+      const boxAt = (y: number): Box => [x - half, y - size - 1, x + half, y + size * 0.3 + 1];
+      const free = (y: number): boolean => !news.some((other) => overlap(boxAt(y), other) > 0);
       let spot = this.textSpots.get(ft);
       if (!spot) {
         const middle = this.height * 0.44;
@@ -1718,9 +1818,9 @@ export class Arena3DRenderer {
           const box = boxAt(y);
           const cost =
             bodies.reduce((sum, body) => sum + overlap(box, body), 0) +
-            taken.reduce((sum, label) => sum + overlap(box, label) * 6, 0) +
+            [...taken, ...bars].reduce((sum, label) => sum + overlap(box, label) * 6, 0) +
             Math.abs(y - middle);
-          if (cost < best) {
+          if (cost < best && free(y)) {
             best = cost;
             spot = { x: 0, y };
           }
@@ -1733,10 +1833,13 @@ export class Arena3DRenderer {
         spot.y = bossFeet + size;
         while (!clear(spot.y) && spot.y < this.height * 0.78) spot.y += 4;
       }
+      while (!free(spot.y) && spot.y < this.height * 0.85) spot.y += 4;
+      news.push(boxAt(spot.y));
       taken.push(boxAt(spot.y));
       draw(ft, x, spot.y, size);
     }
 
+    const numbers: Box[] = [];
     for (const ft of engine.texts) {
       if (isAnnouncement(ft) || SHOUTS.has(ft.text) || REPEATED.test(ft.text) || this.spotlight > 0.4) continue;
       const size = Math.round(14 * ft.scale);
@@ -1753,14 +1856,21 @@ export class Arena3DRenderer {
         const box: Box = [x - half, now.y + dy - path - size, x + half, now.y + dy + size * 0.25];
         return taken.some((label) => overlap(box, label) > 0);
       };
+      // Numbers of one creature climb together, so they only have to be apart when born; the same goes for health bars
+      const crowded = (dx: number, dy: number): boolean => {
+        const x = placed(dx);
+        const box: Box = [x - half, now.y + dy - size, x + half, now.y + dy + size * 0.25];
+        return numbers.some((other) => overlap(box, other) > 0) || bars.some((bar) => overlap([box[0], box[1] - climb, box[2], box[3]], bar) > 0);
+      };
       let spot = this.textSpots.get(ft);
       if (!spot || collides(spot.x, spot.y, 0)) {
         spot = { x: 0, y: 0 };
         let best = Infinity;
+        const born = !this.textSpots.has(ft);
         for (let dy = 0; dy >= -72; dy -= 4) {
           for (let dx = -96; dx <= 96; dx += 8) {
             const cost = Math.abs(dx) - dy;
-            if (cost < best && !collides(dx, dy, climb)) {
+            if (cost < best && !collides(dx, dy, climb) && !(born && crowded(dx, dy))) {
               best = cost;
               spot = { x: dx, y: dy };
             }
@@ -1768,9 +1878,31 @@ export class Arena3DRenderer {
         }
         this.textSpots.set(ft, spot);
       }
-      draw(ft, placed(spot.x), now.y + spot.y, size);
+      const [x, y] = [placed(spot.x), now.y + spot.y];
+      numbers.push([x - half, y - size, x + half, y + size * 0.25]);
+      draw(ft, x, y, size);
     }
     ctx.restore();
+  }
+
+  /** Name, health and shield of a boss or elite. In a pair the shield bar alone tells of the shield, so the name keeps its size. */
+  private drawLeader(ctx: CanvasRenderingContext2D, foe: ActiveEnemy, x: number, w: number, pair: boolean): void {
+    const shield = !pair && foe.breakShield > 0 ? ' 🛡️' : '';
+    const title = `${foe.isBoss ? '👑' : '★'} ${foe.name}${shield}`;
+    ctx.fillStyle = foe.isBoss ? HUD.gold : HUD.soft;
+    ctx.textAlign = 'left';
+    ctx.font = `800 11.5px ${HUD_FONT}`;
+    const fit = Math.min(1, w / ctx.measureText(title).width);
+    if (fit < 1) ctx.font = `800 ${11.5 * fit}px ${HUD_FONT}`;
+    ctx.fillText(title, x, 19);
+    drawMiniBar(ctx, x, 27, w, 8, foe.hp / foe.maxHp, foe.enraged ? '#ef4444' : '#f97316');
+
+    // 50% Boss Enrage threshold notch!
+    if (foe.isBoss) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x + w * 0.5 - 1, 26, 2, 10);
+    }
+    if (foe.maxBreakShield > 0) drawMiniBar(ctx, x, 39, w, 5, foe.breakShield / foe.maxBreakShield, foe.staggerTimer > 0 ? '#fbbf24' : '#38bdf8');
   }
 
   private drawTopHud(ctx: CanvasRenderingContext2D, engine: BattleEngine, t: number): void {
@@ -1784,41 +1916,17 @@ export class Arena3DRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(`ONDA ${engine.waveIndex + 1} / ${engine.stage.waves.length}`, 68, 27.5);
 
-    const boss = engine.enemies.find((e) => e.isBoss || e.isElite);
-    if (boss) {
+    // Boss first; a stage that closes with a pair shows both in the same panel
+    const leaders = engine.enemies.filter((e) => e.isBoss || e.isElite).sort((a, b) => Number(Boolean(b.isBoss)) - Number(Boolean(a.isBoss))).slice(0, 2);
+    if (leaders.length > 0) {
       const bx = 130;
       const bw = ARENA_W - bx - 14;
       hudPanel(ctx, bx, 8, bw, 46, 12);
-      ctx.fillStyle = boss.isBoss ? HUD.gold : HUD.soft;
-      ctx.font = `800 11.5px ${HUD_FONT}`;
-      ctx.textAlign = 'left';
-      const statusLabel = boss.breakShield > 0 ? ' 🛡️' : '';
-      const title = `${boss.isBoss ? '👑' : '★'} ${boss.name}${statusLabel}`;
-      const fit = Math.min(1, (bw - 20) / ctx.measureText(title).width);
-      if (fit < 1) ctx.font = `800 ${11.5 * fit}px ${HUD_FONT}`;
-      ctx.fillText(title, bx + 10, 19);
-
-      const barX = bx + 10;
-      const barW = bw - 20;
-      drawMiniBar(ctx, barX, 27, barW, 8, boss.hp / boss.maxHp, boss.enraged ? '#ef4444' : '#f97316');
-
-      // 50% Boss Enrage threshold notch!
-      if (boss.isBoss) {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(barX + barW * 0.5 - 1, 26, 2, 10);
-      }
-
-      if (boss.maxBreakShield > 0) {
-        drawMiniBar(
-          ctx,
-          barX,
-          39,
-          barW,
-          5,
-          boss.breakShield / boss.maxBreakShield,
-          boss.staggerTimer > 0 ? '#fbbf24' : '#38bdf8'
-        );
-      }
+      const pair = leaders.length > 1;
+      const inner = bw - (pair ? 28 : 20);
+      const share = !pair ? 1 : leaders[0].isBoss ? 0.6 : 0.5;
+      this.drawLeader(ctx, leaders[0], bx + 10, inner * share, pair);
+      if (pair) this.drawLeader(ctx, leaders[1], bx + 18 + inner * share, inner * (1 - share), true);
     } else if (!engine.tutorialActive && !won) {
       // The tutorial shows its own hint, and two at once compete
       const readyCount = engine.units.filter((u) => u.alive && !u.isGuardian && u.prisma >= 100).length;
@@ -1836,8 +1944,9 @@ export class Arena3DRenderer {
       ctx.fillText(tipText, 130 + (ARENA_W - 144) / 2, 27.5);
     }
 
-    // Techniques in use, in the corner of the sky: by the creatures there is always someone to cover
-    if (settling > 0) engine.texts.filter((ft) => SHOUTS.has(ft.text)).slice(-2).forEach((ft, i) => {
+    // Techniques in use, in the corner of the sky: by the creatures there is always someone to cover.
+    // The tutorial speaks from this same corner, and what it says comes first.
+    if (settling > 0 && !engine.tutorial) engine.texts.filter((ft) => SHOUTS.has(ft.text)).slice(-2).forEach((ft, i) => {
       const y = (engine.bossAlert && !won ? 90 : 60) + i * 21;
       ctx.save();
       ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 3) * settling;
@@ -1905,7 +2014,7 @@ export class Arena3DRenderer {
       ctx.font = '700 10px system-ui, sans-serif';
       const desc = c.shortDesc.length > 35 ? c.shortDesc.slice(0, 34).trimEnd() + '…' : c.shortDesc;
       ctx.fillText(desc, 24, ARENA_H - 49);
-    } else {
+    } else if (engine.hasGuardian) {
       hudPanel(ctx, 18, ARENA_H - 74, 176, 40, 20);
       ctx.fillStyle = HUD.text;
       ctx.font = `800 12.5px ${HUD_FONT}`;
@@ -1931,6 +2040,10 @@ export class Arena3DRenderer {
       }
     }
 
+    if (!engine.hasGuardian) {
+      ctx.restore();
+      return;
+    }
     const hasGuardianActive = engine.units.some((u) => u.isGuardian && u.alive);
     const ready = engine.portalGems >= 3 && !hasGuardianActive;
     const pulse = ready ? Math.sin(t * 7) * 3 : 0;
@@ -2089,6 +2202,9 @@ export class Arena3DRenderer {
     this.circleGeo.dispose();
     this.halfDiscGeo.dispose();
     this.halfRingGeo.dispose();
+    this.tickGeo.dispose();
+    this.tickInkGeo.dispose();
+    this.bandGeos.forEach((geo) => geo.dispose());
     this.cylGeo.dispose();
     this.coneGeo.dispose();
     this.planeGeo.dispose();

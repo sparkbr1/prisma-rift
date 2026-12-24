@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { AnimatedRig } from './models3d';
+import { rockCradle, type AnimatedRig } from './models3d';
+import type { ComingHero } from './creatureMeshes';
 import type { CreatureVisualId } from './types';
 
 // The gesture and the light stage effect of each unique technique. Everything here is in body space: feet at 0,
@@ -17,6 +18,8 @@ const pop = (k: number, from: number, to: number): number => {
   const x = THREE.MathUtils.clamp((k - from) / (to - from), 0, 1) - 1;
   return 1 + 2.4 * x * x * x + 1.4 * x * x;
 };
+/** One arch between `from` and `to` */
+const hop01 = (k: number, from: number, to: number): number => (k > from && k < to ? Math.sin(((k - from) / (to - from)) * Math.PI) : 0);
 const turn = (i: number, of: number): number => (i / of) * Math.PI * 2;
 
 /**
@@ -190,6 +193,18 @@ const spread = (rig: AnimatedRig, open: number, size: number): void => {
   for (const wing of [rig.leftWing, rig.rightWing]) wing.scale.multiplyScalar(size);
 };
 
+/** Where the hind hooves of a four-legged hero stand */
+const HIND_Z = -0.3;
+/** Goes up on the hind legs by `angle`, the front ones folding under the chest. Negative bows down over the front hooves. */
+export const rear = (rig: AnimatedRig, angle: number, fold = 1): void => {
+  const at = angle > 0 ? HIND_Z : 0.28;
+  const size = rig.body.scale.z;
+  rig.body.rotation.x -= angle;
+  rig.body.position.y -= at * Math.sin(angle) * size;
+  rig.body.position.z += at * (1 - Math.cos(angle)) * size;
+  rig.legs?.forEach((leg, i) => (leg.rotation.x += i < 2 ? -angle * 1.5 * fold : angle * 0.9));
+};
+
 /** Two barks, the second one longer */
 const barks = (k: number): number => beat(k, 0.31, 0.36, 0.41, 0.49) + beat(k, 0.51, 0.56, 0.66, 0.8);
 
@@ -254,7 +269,424 @@ const petals = (open: number, spin: number, light: boolean): Sketch => {
   return s;
 };
 
-const MOVES: Partial<Record<CreatureVisualId, Move>> = {
+const MOVES: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
+  // Valsa da Ressaca: a wide turn that drags the water round, then a tight one that gathers it all into a single swell
+  nerissa: {
+    pose(rig, k) {
+      const wide = beat(k, 0.04, 0.18, 0.42, 0.56);
+      const tight = beat(k, 0.5, 0.62, 0.74, 0.9);
+      const dip = beat(k, 0, 0.06, 0.08, 0.16) + beat(k, 0.44, 0.5, 0.52, 0.6);
+      rig.body.rotation.y = (rise(k, 0.08, 0.5) + rise(k, 0.52, 0.82)) * Math.PI * 2;
+      // She waltzes across the floor and back to her place
+      rig.body.position.x += Math.sin(rise(k, 0.08, 0.56) * Math.PI * 2) * 0.16;
+      rig.body.position.y += wide * 0.1 + tight * 0.34;
+      rig.body.scale.y *= 1 - dip * 0.09 + tight * 0.05;
+      rig.body.rotation.z += wide * 0.1;
+      rig.arms?.forEach((arm, i) => (arm.rotation.z += (i === 0 ? -1 : 1) * (wide * 0.7 + tight * 1.9)));
+      for (const wing of [rig.leftWing, rig.rightWing]) {
+        if (!wing) continue;
+        wing.scale.x *= 1 + wide * 0.2 - tight * 0.22;
+        wing.rotation.y += (wing === rig.leftWing ? 1 : -1) * (wide * 0.12 - tight * 0.14);
+      }
+      rig.tails?.forEach((tail) => {
+        tail.rotation.z += wide * 0.7;
+        tail.scale.multiplyScalar(1 + wide * 0.15);
+      });
+      if (rig.head) rig.head.rotation.x = -tight * 0.14;
+    },
+    build(stage) {
+      const DEEP = '#0b1f7a';
+      // Three streams of water circling her, one for each enemy the turn can reach
+      const streams = new Sketch();
+      const STEPS = 14;
+      const pieces = [0, 1, 2].flatMap((n) => Array.from({ length: STEPS }, (_, i) => ({ n, i, a: turn(n, 3) + (i / STEPS) * 1.75 }))).sort((p, q) => Math.sin(p.a) - Math.sin(q.a));
+      for (const { n, i } of pieces) {
+        const at = (step: number, r: number, y: number): Point => {
+          const a = turn(n, 3) + (step / STEPS) * 1.75;
+          return [Math.cos(a) * r, y, Math.sin(a) * r];
+        };
+        // Thin at the tail, tall and curling over at the front
+        const high = (step: number) => 0.05 + 0.42 * Math.sin(Math.PI * Math.min(1, (step / STEPS) ** 1.4 * 0.94));
+        const layer = (color: string, low: number, top: number, out: number, extra = 0) => {
+          const [a, b] = [at(i, 1 + out, high(i) * low - extra), at(i + 1, 1 + out, high(i + 1) * low - extra)];
+          const [c, d] = [at(i + 1, 1.1 + out, high(i + 1) * top + extra), at(i, 1.1 + out, high(i) * top + extra)];
+          streams.leaf(a, b, c, color, 0.95).leaf(a, c, d, color, 0.95);
+        };
+        if (!stage.light) layer(DEEP, 0, 1, 0, 0.03);
+        layer('#1668ee', 0, 1, 0.008);
+        layer('#19cdff', 0.42, 1, 0.016);
+        layer('#f4fdff', 0.84, 1, 0.024);
+      }
+      const ring = stage.add(streams, undefined, 1);
+
+      // The swell: a round wall of water that closes and climbs in front of her, towards the toughest one
+      const swell = stage.add(fence(new Sketch(), stage.light ? 20 : 30, 0.62, 0.22, (n) => 0.92 + 0.16 * Math.sin(turn(n, stage.light ? 20 : 30) * 5), [['#1047eb', 1, 0, 0.9, 0.55], ['#19cdff', 0.72, 0, 0.85, 0.35], ['#dff8ff', 0.3, 0, 0.9, 0]]), undefined, -1);
+      const spray = new Sketch();
+      const drops = stage.light ? 7 : 12;
+      for (let i = 0; i < drops; i++) {
+        const a = Math.PI * (0.06 + (0.88 * i) / (drops - 1));
+        const [far, size] = [0.86 + (i % 3) * 0.17, 0.05 + (i % 2) * 0.025];
+        const [x, y] = [Math.cos(a) * far, Math.sin(a) * far];
+        const drop = (r: number, color: string, z: number) => {
+          const [ux, uy] = [Math.cos(a), Math.sin(a)];
+          spray.tri([x + ux * r * 2.3, y + uy * r * 2.3, z], [x - uy * r, y + ux * r, z], [x + uy * r, y - ux * r, z], color).tri([x - ux * r, y - uy * r, z], [x + uy * r, y - ux * r, z], [x - uy * r, y + ux * r, z], color);
+        };
+        if (!stage.light) drop(size + 0.022, DEEP, 0);
+        drop(size, i % 2 ? '#19cdff' : '#f4fdff', 0.006);
+      }
+      const splash = stage.add(spray, undefined, 2);
+      const floor = stage.light ? null : stage.add(new Sketch()
+        .arc([0, FLOOR, 0], 0.35, 0.9, 0, Math.PI * 2, 32, '#19cdff', [0, 0.55])
+        .arc([0, FLOOR, 0], 0.9, 0.98, 0, Math.PI * 2, 32, '#f4fdff', [1, 1])
+        .arc([0, FLOOR, 0], 0.98, 1.04, 0, Math.PI * 2, 32, DEEP, [0.8, 0.8]), undefined, -2);
+      return (k) => {
+        const out = pop(k, 0.08, 0.3);
+        const gather = rise(k, 0.5, 0.68);
+        ring.rotation.y = -rise(k, 0.04, 0.7) * Math.PI * 3.2;
+        const wide = (0.45 + out * 0.6) * (1 - gather * 0.45);
+        ring.scale.set(wide, 0.4 + out * 0.7 + gather * 0.7, wide);
+        ring.position.y = 0.04 + gather * 0.3;
+        ring.material.opacity = beat(k, 0.08, 0.16, 0.56, 0.72);
+        const climb = pop(k, 0.54, 0.7);
+        const fall = rise(k, 0.76, 0.96);
+        swell.position.set(0, 0, -0.42);
+        swell.rotation.y = -k * 5;
+        swell.scale.set(1.15 - climb * 0.25 + fall * 0.6, Math.max(0.001, climb * 1.25 * (1 - fall * 0.75)), 1.15 - climb * 0.25 + fall * 0.6);
+        swell.visible = k > 0.54;
+        swell.material.opacity = beat(k, 0.54, 0.6, 0.78, 0.96);
+        const burst = rise(k, 0.6, 0.9);
+        splash.position.set(0, 0.62 - burst * burst * 0.25, 0.1);
+        splash.scale.setScalar(0.55 + burst * 0.65);
+        splash.material.opacity = beat(k, 0.6, 0.65, 0.76, 0.93);
+        if (!floor) return;
+        floor.scale.setScalar(0.4 + rise(k, 0.08, 0.4) * 0.75 + fall * 0.35);
+        floor.material.opacity = beat(k, 0.1, 0.22, 0.7, 0.95);
+      };
+    },
+  },
+
+  // Lua de Ninar: she breathes six nightmares in through the trunk, and breathes out sleep for everyone
+  mochi: {
+    pose(rig, k) {
+      const breath = beat(k, 0.04, 0.3, 0.42, 0.52);
+      const out = beat(k, 0.46, 0.58, 0.78, 0.98);
+      rockCradle(rig, breath * 0.22 - out * 0.16 + Math.sin(rise(k, 0.5, 1) * Math.PI * 3) * 0.1 * out);
+      rig.body.scale.multiplyScalar(1 + breath * 0.05);
+      rig.bubble?.scale.multiplyScalar(Math.max(0.001, 1 - rise(k, 0.04, 0.16) + pop(k, 0.48, 0.66) * (1 + out * 1.1)));
+      rig.tails?.forEach((tail) => (tail.rotation.z += breath * 0.45 - out * 0.35));
+      if (rig.head) rig.head.rotation.x += out * 0.08 - breath * 0.2;
+      rig.ears?.forEach((ear, i) => (ear.rotation.z += (i === 0 ? 1 : -1) * (breath * 0.3 - out * 0.12)));
+    },
+    build(stage) {
+      const INK = '#2a1758';
+      const GOLD = '#ffc61c';
+      const TRUNK: Point = [-0.53, 0.62, 0.22];
+      // Six dark wisps with a pale rim, each with its tail behind, drawn towards the trunk along a spiral
+      const wisp = (s: Sketch, i: number, k: number): void => {
+        const go = rise(k, 0.06 + i * 0.03, 0.34 + i * 0.03);
+        const at = (g: number): Point => {
+          const [a, r] = [turn(i, 6) + 0.4 + g * 2.6, (1 - g) * 1.15];
+          return [TRUNK[0] + Math.cos(a) * r + (1 - g) * 0.5, TRUNK[1] + Math.sin(a) * r * 0.62 + (1 - g) * 0.25, TRUNK[2] + 0.12];
+        };
+        const size = 0.115 * (1 - go * 0.6);
+        const trail = Array.from({ length: 6 }, (_, j) => at(Math.max(0, go - (5 - j) * 0.05)));
+        s.ribbon(trail, (f) => size * 0.75 * f, [0.5, 0.87, 0], '#8f5cf0', (f) => f * 0.8);
+        const [x, y, z] = at(go);
+        s.arc([x, y, z + 0.004], 0, size * 1.22, 0, Math.PI * 2, 12, '#d9c2ff', [1, 1], false).arc([x, y, z + 0.008], 0, size, 0, Math.PI * 2, 12, '#4a2a92', [1, 1], false);
+        for (const side of [-1, 1]) s.arc([x + side * size * 0.36, y + size * 0.1, z + 0.012], 0, size * 0.17, 0, Math.PI * 2, 6, '#ffffff', [1, 1], false);
+      };
+      const nightmares = (k: number): Sketch => {
+        const s = new Sketch();
+        for (let i = 0; i < 6; i++) wisp(s, i, k);
+        return s;
+      };
+      const dark = stage.add(nightmares(0), undefined, 3);
+      // Sleep itself: three letters that grow as they rise
+      const letter = (size: number): Sketch => {
+        const s = new Sketch();
+        const [w, h, t] = [size * 0.42, size * 0.5, size * 0.13];
+        for (const [grow, z, color] of stage.light ? ([[0, 0.01, '#fff3cf']] as const) : ([[size * 0.09, 0, INK], [0, 0.01, '#fff3cf']] as const)) {
+          s.ribbon([[-w - grow, h, z], [w + grow, h, z]], () => t + grow, [0, 1, 0], color, () => 1);
+          s.ribbon([[w - t * 0.4, h, z], [-w + t * 0.4, -h, z]], () => t * 1.25 + grow, [0.9, -0.42, 0], color, () => 1);
+          s.ribbon([[-w - grow, -h, z], [w + grow, -h, z]], () => t + grow, [0, 1, 0], color, () => 1);
+        }
+        return s;
+      };
+      const letters = [0.24, 0.32, 0.42].map((size, i) => stage.add(letter(size), undefined, 4 + i));
+      // A crescent on the floor inside a ring of small stars, spreading like a blanket
+      const night = new Sketch().arc([0, FLOOR, 0], 0.3, 1.08, 0, Math.PI * 2, 36, '#8f6cf0', [0, 0.55]).arc([0, FLOOR, 0], 1.08, 1.14, 0, Math.PI * 2, 36, GOLD, [1, 1]);
+      if (!stage.light)
+        for (let i = 0; i < 10; i++) {
+          const [cx, cz] = [Math.cos(turn(i, 10)) * 0.9, Math.sin(turn(i, 10)) * 0.9];
+          const tip = (n: number): Point => [cx + Math.cos((n * Math.PI) / 5) * (n % 2 ? 0.035 : 0.085), FLOOR, cz - Math.sin((n * Math.PI) / 5) * (n % 2 ? 0.035 : 0.085)];
+          for (let n = 0; n < 10; n++) night.tri([cx, FLOOR, cz], tip(n), tip(n + 1), '#ffe9a3');
+        }
+      const blanket = stage.add(night, undefined, -2);
+      return (k) => {
+        nightmares(k).reshape(dark.geometry);
+        dark.material.opacity = beat(k, 0.04, 0.1, 0.44, 0.52);
+        dark.visible = k < 0.53;
+        letters.forEach((one, i) => {
+          const from = 0.5 + i * 0.07;
+          const up = rise(k, from, from + 0.4);
+          one.visible = k > from;
+          one.position.set(-0.68 + i * 0.14 + Math.sin(up * 5 + i) * 0.07 - up * 0.12, 0.95 + i * 0.2 + up * (0.28 + i * 0.16), 0.36);
+          one.rotation.z = Math.sin(up * 4 + i) * 0.16;
+          one.scale.setScalar(Math.max(0.001, pop(k, from, from + 0.12)));
+          one.material.opacity = beat(k, from, from + 0.05, 0.84, 0.98);
+        });
+        const open = rise(k, 0.46, 0.74);
+        blanket.visible = k > 0.44;
+        blanket.scale.setScalar(0.3 + open * 0.95);
+        blanket.rotation.y = open * 0.7;
+        blanket.material.opacity = beat(k, 0.45, 0.54, 0.78, 0.97);
+      };
+    },
+  },
+
+  // Postura da Forquilha: two great wing cases close behind him and call every blow, then the horn throws it all back
+  rokuro: {
+    pose(rig, k) {
+      const brace = beat(k, 0.04, 0.2, 0.5, 0.58);
+      const toss = beat(k, 0.56, 0.64, 0.76, 0.96);
+      rig.body.rotation.y = brace * 0.22;
+      rig.body.rotation.x += brace * 0.03 - toss * 0.16;
+      rig.body.position.y += hop01(k, 0.54, 0.7) * 0.16;
+      rig.body.scale.y *= 1 - brace * 0.09 - beat(k, 0.68, 0.71, 0.73, 0.82) * 0.07;
+      rig.body.scale.x *= 1 + brace * 0.05;
+      rig.arms?.forEach((arm, i) => (arm.rotation.z += (i === 0 ? -1 : 1) * (brace * 0.34 + toss * 0.95)));
+      if (rig.head) rig.head.rotation.x -= brace * 0.06 + toss * 0.26;
+    },
+    build(stage) {
+      const INK = '#201633';
+      const GOLD = '#ffcc12';
+      const HIGH = 2.05;
+      // Half of the shell, from the middle seam outwards: ink, gold rim, night-blue lacquer and its gleam
+      const half = (side: number): Sketch => {
+        const s = new Sketch();
+        const wide = (f: number, inset: number): number => 1.02 * Math.sqrt(Math.max(0, 1 - (2 * f - 0.92) ** 2 / 1.18)) - inset;
+        const wall = (from: number, inset: number, low: number, z: number, color: string, alpha: number): void => {
+          for (let i = 0; i < 12; i++) {
+            const [f0, f1] = [low + (i / 12) * (1 - low * 2), low + ((i + 1) / 12) * (1 - low * 2)];
+            const [w0, w1] = [f0, f1].map((f) => side * Math.max(from, wide(f, inset)));
+            const [a, b, c, d]: Point[] = [[side * from, f0 * HIGH, z], [w0, f0 * HIGH, z], [w1, f1 * HIGH, z], [side * from, f1 * HIGH, z]];
+            s.leaf(a, b, c, color, alpha).leaf(a, c, d, color, alpha);
+          }
+        };
+        if (!stage.light) wall(0, -0.045, 0, 0, INK, 0.95);
+        wall(0.012, 0, 0.02, 0.006, GOLD, 1);
+        wall(0.05, 0.1, 0.07, 0.012, '#352b78', 1);
+        s.leaf([side * 0.2, 1.62, 0.018], [side * 0.46, 1.5, 0.018], [side * 0.3, 1.02, 0.018], '#8f7cf0', 0.8);
+        return s;
+      };
+      const shell = [-1, 1].map((side) => stage.add(half(side), undefined, 1));
+      // On the floor, ruby arrows run in from every side: strike here
+      const ground = new Sketch().arc([0, FLOOR, 0], 0.62, 1.06, 0, Math.PI * 2, 36, GOLD, [0, 0.6]).arc([0, FLOOR, 0], 1.06, 1.13, 0, Math.PI * 2, 36, '#fff3b0', [1, 1]);
+      const floor = stage.add(ground, undefined, -2);
+      const arrows = (r: number): Sketch => {
+        const s = new Sketch();
+        for (let i = 0; i < 8; i++) {
+          const a = turn(i + 0.5, 8);
+          const spot = (out: number, across: number): Point => [Math.cos(a) * out - Math.sin(a) * across, FLOOR + 0.004, Math.sin(a) * out + Math.cos(a) * across];
+          s.leaf(spot(r, 0), spot(r + 0.24, 0.13), spot(r + 0.15, 0), '#e62a38').leaf(spot(r, 0), spot(r + 0.15, 0), spot(r + 0.24, -0.13), '#ff5a5f');
+        }
+        return s;
+      };
+      const taunt = stage.add(arrows(1.5), undefined, -1);
+      // The charge jumps between the tips of the fork and leaves towards the rift
+      const fork = lightning(new Sketch(), [[-0.44, 1.86, 0], [-0.24, 1.7, 0], [-0.08, 1.86, 0], [0.1, 1.68, 0], [0.26, 1.82, 0], [0.44, 1.86, 0]], 0.05, [0, 1, 0]);
+      const spark = stage.add(fork, undefined, 4);
+      const ray = new Sketch();
+      for (const across of [[1, 0, 0], [0, 1, 0]] as const) lightning(ray, [[0, 1.75, -0.2], [0.13, 1.66, -0.75], [-0.1, 1.6, -1.2], [0.12, 1.5, -1.75], [0, 1.4, -2.6]], 0.12, across);
+      const bolt = stage.add(ray, undefined, 3);
+      const burst = stage.add(star(star(new Sketch(), [0, 0, 0], 0.6, 0.16, 8, GOLD, 0.95, (i) => (i % 2 ? 0.6 : 1)), [0, 0, 0.01], 0.36, 0.12, 8, '#fffde0', 1), undefined, 5);
+      return (k) => {
+        const shut = pop(k, 0.06, 0.24);
+        const apart = rise(k, 0.56, 0.72);
+        shell.forEach((one, i) => {
+          one.position.set((i ? 1 : -1) * apart * 0.32, 0, -0.5 - apart * 0.1);
+          one.scale.setScalar(Math.max(0.001, 0.4 + shut * 0.6));
+          one.rotation.z = (i ? -1 : 1) * ((1 - Math.min(1, shut)) * 0.5 + apart * 0.42);
+          one.material.opacity = beat(k, 0.05, 0.12, 0.64, 0.84) * 0.88;
+        });
+        const pull = rise(k, 0.1, 0.52);
+        arrows(1.5 - ((pull * 2) % 1) * 0.72).reshape(taunt.geometry);
+        taunt.material.opacity = beat(k, 0.08, 0.16, 0.48, 0.58) * (0.45 + 0.55 * Math.sin(((pull * 2) % 1) * Math.PI));
+        floor.scale.setScalar(0.45 + pop(k, 0.05, 0.24) * 0.6 + apart * 0.25);
+        floor.material.opacity = beat(k, 0.06, 0.16, 0.72, 0.96);
+        spark.visible = k > 0.44 && k < 0.66;
+        spark.scale.y = 1 + Math.sin(k * 90) * 0.05;
+        spark.material.opacity = beat(k, 0.44, 0.48, 0.6, 0.66);
+        bolt.visible = k > 0.58;
+        bolt.material.opacity = beat(k, 0.58, 0.61, 0.68, 0.84);
+        const bloom = pop(k, 0.56, 0.68);
+        burst.visible = k > 0.55;
+        burst.position.set(0, 1.74, -0.12);
+        burst.scale.setScalar(Math.max(0.001, bloom * (1 - rise(k, 0.7, 0.88) * 0.8)));
+        burst.material.opacity = beat(k, 0.55, 0.58, 0.72, 0.88);
+      };
+    },
+  },
+
+  // Entrega Expressa: gone before the wind notices, a letter handed over at the far end, and back in his place
+  kaze: {
+    pose(rig, k) {
+      const crouch = beat(k, 0, 0.09, 0.12, 0.18);
+      const away = beat(k, 0.12, 0.3, 0.46, 0.68);
+      const speed = beat(k, 0.12, 0.17, 0.25, 0.32) + beat(k, 0.46, 0.52, 0.6, 0.7);
+      const land = beat(k, 0.66, 0.72, 0.8, 0.98);
+      rig.body.position.z -= away * 1.75;
+      rig.body.position.x += Math.sin(away * Math.PI) * 0.22;
+      rig.body.position.y += away * 0.34;
+      rig.body.rotation.y = Math.sin(rise(k, 0.3, 0.46) * Math.PI) * 0.5;
+      rig.body.rotation.x += (rise(k, 0.12, 0.2) - rise(k, 0.28, 0.36)) * -0.42 + beat(k, 0.46, 0.52, 0.6, 0.7) * 0.36;
+      rig.body.scale.y *= 1 - crouch * 0.14 - beat(k, 0.66, 0.7, 0.72, 0.8) * 0.1;
+      rig.body.scale.z *= 1 + speed * 0.14;
+      if (rig.leftWing && rig.rightWing) {
+        rig.leftWing.rotation.y += away * 0.5;
+        rig.rightWing.rotation.y -= away * 0.5;
+      }
+      rig.arms?.forEach((arm, i) => (arm.rotation.z += (i === 0 ? -1 : 1) * (speed * 0.7 + (i === 1 ? land * 1.5 : 0))));
+      rig.tails?.forEach((tail, i) => (tail.rotation.z += (i ? -0.18 : 0.3) * speed));
+      if (rig.head) rig.head.rotation.x -= land * 0.1;
+    },
+    build(stage) {
+      const LIME = '#c4f232';
+      const GREEN = '#00a876';
+      const WHITE = '#f6ffe0';
+      // Three strands of wind over the way out and back, the middle one brightest
+      const path = (bend: number, high: number): Point[] => Array.from({ length: 13 }, (_, i) => {
+        const f = i / 12;
+        return [Math.sin(f * Math.PI) * bend, high + f * 0.34 + Math.sin(f * 7 + bend * 9) * 0.05, 0.25 - f * 2.35];
+      });
+      const wind = new Sketch();
+      for (const [bend, high, wide, color] of [[-0.34, 0.45, 0.06, GREEN], [0.52, 0.7, 0.07, GREEN], [0.16, 0.95, 0.1, LIME]] as const)
+        for (const across of [[1, 0, 0], [0, 1, 0]] as const) {
+          wind.ribbon(path(bend, high), (f) => wide * Math.sin(Math.PI * Math.min(1, f * 0.85 + 0.1)), across, color, (f) => 0.35 + f * 0.6);
+          if (!stage.light) wind.ribbon(path(bend, high).map(([x, y, z]): Point => [x, y + 0.004, z + 0.004]), (f) => wide * 0.36 * Math.sin(Math.PI * Math.min(1, f * 0.85 + 0.1)), across, WHITE, (f) => f);
+        }
+      const trail = stage.add(wind, undefined, 1);
+      // The letter: ink edge, cream paper, folds and a lime seal
+      const paper = new Sketch();
+      const sheet = (w: number, h: number, z: number, color: string): void => void paper.leaf([-w, -h, z], [w, -h, z], [w, h, z], color).leaf([-w, -h, z], [w, h, z], [-w, h, z], color);
+      if (!stage.light) sheet(0.27, 0.195, 0, '#201633');
+      sheet(0.24, 0.165, 0.004, '#fff3dc');
+      paper.leaf([-0.24, 0.165, 0.008], [0.24, 0.165, 0.008], [0, -0.03, 0.008], '#f0d6a4').arc([0, 0, 0.012], 0, 0.062, 0, Math.PI * 2, 14, '#00805f', [1, 1], false).arc([0, 0, 0.016], 0, 0.042, 0, Math.PI * 2, 14, LIME, [1, 1], false);
+      const letter = stage.add(paper, undefined, 5);
+      const burst = stage.add(star(star(new Sketch(), [0, 0, 0], 0.62, 0.12, 4, LIME, 0.95), [0, 0, 0.01], 0.36, 0.09, 4, '#ffffff', 1), undefined, 4);
+      // Three arrows on the floor show the way, one after the other
+      const arrows = [0, 1, 2].map((i) => {
+        const s = new Sketch();
+        const z = -0.42 - i * 0.5;
+        for (const [grow, y, color] of [[0.035, 0, '#07604c'], [0, 0.004, i === 2 ? '#ffc31c' : LIME]] as const)
+          for (const side of [-1, 1]) s.leaf([0, FLOOR + y, z - 0.2 - grow], [side * (0.34 + grow), FLOOR + y, z + 0.1 + grow], [0, FLOOR + y, z - 0.02 + grow], color);
+        return stage.add(s, undefined, -1);
+      });
+      const floor = stage.add(new Sketch().arc([0, FLOOR, 0], 0.42, 0.82, 0, Math.PI * 2, 30, GREEN, [0, 0.6]).arc([0, FLOOR, 0], 0.82, 0.88, 0, Math.PI * 2, 30, LIME, [1, 1]), undefined, -2);
+      return (k) => {
+        arrows.forEach((one, i) => (one.material.opacity = beat(k, 0.02 + i * 0.05, 0.08 + i * 0.05, 0.4 + i * 0.05, 0.6 + i * 0.05)));
+        const out = rise(k, 0.13, 0.3);
+        trail.scale.set(1, 1, Math.max(0.001, out));
+        trail.visible = k > 0.13;
+        trail.material.opacity = beat(k, 0.13, 0.18, 0.56, 0.8) * 0.9;
+        const hand = rise(k, 0.3, 0.44);
+        letter.visible = k > 0.28;
+        letter.position.set(0.1 - hand * 0.1, 1.3 + Math.sin(hand * Math.PI) * 0.35 + rise(k, 0.44, 0.8) * 0.25, -1.75 - hand * 0.5);
+        letter.rotation.z = (1 - hand) * -2.4 + Math.sin(k * 22) * 0.06;
+        letter.scale.setScalar(Math.max(0.001, pop(k, 0.28, 0.42) * 1.25));
+        letter.material.opacity = beat(k, 0.28, 0.32, 0.7, 0.86);
+        burst.visible = k > 0.4;
+        burst.position.set(0, 1.3, -2.32);
+        burst.scale.setScalar(Math.max(0.001, pop(k, 0.4, 0.52) * (1 - rise(k, 0.6, 0.8) * 0.7)));
+        burst.rotation.z = k * 1.6;
+        burst.material.opacity = beat(k, 0.4, 0.44, 0.6, 0.8);
+        // He lands where he left, and the wind catches up
+        floor.scale.setScalar(0.5 + rise(k, 0, 0.12) * 0.3 + rise(k, 0.66, 0.84) * 0.5);
+        floor.material.opacity = beat(k, 0, 0.06, 0.12, 0.26) + beat(k, 0.66, 0.7, 0.78, 0.96);
+      };
+    },
+  },
+
+  // Paralaxe: scattered stars slide until, from where he stands, they fall into one line, and light runs along it
+  noctis: {
+    pose(rig, k) {
+      const aim = beat(k, 0.06, 0.26, 0.74, 0.94);
+      const kick = beat(k, 0.54, 0.57, 0.6, 0.78);
+      // Turns towards the rift, still showing the face
+      rig.body.rotation.y = aim * 0.62;
+      rig.body.position.y += beat(k, 0, 0.1, 0.12, 0.24) * 0.1 - aim * 0.03;
+      rig.body.position.z += kick * 0.14;
+      rig.body.rotation.x += kick * 0.14 - aim * 0.05;
+      rig.body.scale.y *= 1 - kick * 0.05;
+      rig.arms?.forEach((arm) => {
+        arm.rotation.z += aim * 0.3 + kick * 0.12;
+        arm.position.y += aim * 0.05;
+      });
+      for (const wing of [rig.leftWing, rig.rightWing]) if (wing) wing.rotation.y += (wing === rig.leftWing ? 1 : -1) * (aim * 0.08 + kick * 0.24);
+      if (rig.head) {
+        rig.head.rotation.y = -aim * 0.3;
+        rig.head.rotation.z += aim * 0.14;
+      }
+    },
+    build(stage) {
+      const NIGHT = '#1d1250';
+      const GOLD = '#ffc014';
+      // Where each star floats at first, and its place on the line towards the rift
+      const SKY: readonly (readonly [Point, Point, number])[] = [
+        [[-0.95, 0.62, 0.15], [0, 1.2, -0.45], 0.13],
+        [[-0.62, 1.62, -0.1], [0, 1.24, -0.95], 0.17],
+        [[0.12, 1.98, -0.2], [0, 1.28, -1.45], 0.14],
+        [[0.78, 1.5, -0.05], [0, 1.32, -1.95], 0.19],
+        [[1.02, 0.78, 0.15], [0, 1.36, -2.45], 0.15],
+      ];
+      const sky = (line: number): Sketch => {
+        const s = new Sketch();
+        const spots = SKY.map(([from, to]): Point => [lerp(from[0], to[0], line), lerp(from[1], to[1], line), lerp(from[2], to[2], line)]);
+        // Links stay readable whichever way they run: as wide sideways as upwards
+        if (!stage.light) s.ribbon(spots, () => 0.026, [0.7, 0.7, 0], NIGHT, () => 0.8);
+        s.ribbon(spots.map(([x, y, z]): Point => [x, y, z + 0.004]), () => 0.012, [0.7, 0.7, 0], '#ffe9a3', () => 1);
+        [...spots.keys()].sort((a, b) => spots[a][2] - spots[b][2]).forEach((i) => {
+          const [[x, y, z], size] = [spots[i], SKY[i][2]];
+          if (!stage.light) star(s, [x, y, z + 0.008], size * 1.4, size * 0.5, 4, NIGHT, 0.95);
+          star(s, [x, y, z + 0.012], size, size * 0.3, 4, GOLD, 1);
+          star(s, [x, y, z + 0.016], size * 0.5, size * 0.18, 4, '#fffbe6', 1);
+        });
+        return s;
+      };
+      const chart = stage.add(sky(0), undefined, 2);
+      // The light that runs along the line, seen from above and from the side
+      const ray = new Sketch();
+      const path: readonly Point[] = [[0, 1.14, -0.2], [0, 1.24, -1.3], [0, 1.38, -2.7]];
+      for (const across of [[1, 0, 0], [0, 1, 0]] as const) {
+        ray.ribbon(path, (f) => 0.07 + f * 0.13, across, '#25ccff', (f) => 0.75 - f * 0.45);
+        ray.ribbon(path, (f) => 0.03 + f * 0.06, across, '#f4feff', (f) => 1 - f * 0.4);
+      }
+      const beam = stage.add(ray, undefined, 1);
+      const burst = stage.add(star(star(new Sketch(), [0, 0, 0], 0.62, 0.1, 8, '#25ccff', 0.85, (i) => (i % 2 ? 0.55 : 1)), [0, 0, 0.01], 0.4, 0.09, 4, '#fffbe6', 1), undefined, 3);
+      // A star chart on the floor, with a mark for each hour
+      const dial = new Sketch().arc([0, FLOOR, 0], 0.5, 1, 0, Math.PI * 2, 32, '#4637a6', [0, 0.5]).arc([0, FLOOR, 0], 1, 1.05, 0, Math.PI * 2, 32, GOLD, [1, 1]);
+      if (!stage.light) for (let i = 0; i < 12; i++) dial.arc([0, FLOOR, 0], i % 3 ? 0.9 : 0.78, 1, turn(i, 12) - 0.025, turn(i, 12) + 0.025, 1, '#ffe9a3', [1, 1]);
+      const floor = stage.add(dial, undefined, -2);
+      return (k) => {
+        const line = rise(k, 0.3, 0.52);
+        sky(line).reshape(chart.geometry);
+        chart.material.opacity = beat(k, 0.06, 0.2, 0.7, 0.86);
+        beam.visible = k > 0.5;
+        beam.scale.set(1 - rise(k, 0.62, 0.84) * 0.8, 1, 1);
+        beam.material.opacity = beat(k, 0.52, 0.56, 0.62, 0.84);
+        const bloom = pop(k, 0.53, 0.66);
+        burst.visible = k > 0.52;
+        burst.position.set(0, 1.2, -0.3);
+        burst.scale.setScalar(Math.max(0.001, bloom * (1 - rise(k, 0.68, 0.86) * 0.7)));
+        burst.rotation.z = k * 1.4;
+        burst.material.opacity = beat(k, 0.52, 0.56, 0.68, 0.86);
+        floor.scale.setScalar(0.4 + pop(k, 0.06, 0.3) * 0.65);
+        floor.rotation.y = line * 1.2;
+        floor.material.opacity = beat(k, 0.06, 0.18, 0.76, 0.96);
+      };
+    },
+  },
+
   // Dança das Nove Brasas: one full turn with the tails open, nine embers circling her
   kitsune_sol: {
     pose(rig, k) {
@@ -798,7 +1230,95 @@ const MOVES: Partial<Record<CreatureVisualId, Move>> = {
 export const ARRIVAL = 1.5;
 
 /** The two guardians never cast: their moment is stepping out of the portal */
-const ARRIVALS: Partial<Record<CreatureVisualId, Move>> = {
+const ARRIVALS: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
+  // Kirion rears up, drives his hooves into the floor, and lightning branches out into a grove around the enemies.
+  // What it takes from their guard comes back as a cold light around the team.
+  kirion: {
+    pose(rig, k) {
+      const up = beat(k, 0.04, 0.24, 0.3, 0.38);
+      const planted = beat(k, 0.34, 0.39, 0.66, 0.9);
+      const hit = beat(k, 0.35, 0.38, 0.4, 0.52);
+      rear(rig, up * 0.52 - planted * 0.12);
+      rig.body.scale.y *= 1 - hit * 0.1;
+      rig.body.scale.x *= 1 + hit * 0.05;
+      // Braced wide once planted, antlers low and pointed at them
+      rig.legs?.forEach((leg, i) => (leg.rotation.z += (i % 2 ? 1 : -1) * planted * 0.16));
+      if (rig.head) rig.head.rotation.x += -up * 0.1 + planted * 0.26 - beat(k, 0.72, 0.84, 0.9, 1) * 0.18;
+      rig.ears?.forEach((ear) => (ear.rotation.x -= (up + planted) * 0.3));
+      rig.tails?.forEach((tail) => tail.scale.multiplyScalar(1 + planted * 0.12 + hit * 0.1));
+    },
+    build(stage, rig) {
+      const LIT = { ink: '#2a1650', color: '#ffdf2e', edge: 1.9, heart: 0.62 };
+      // The roots: jagged branches on the floor, from his hooves to the foot of each tree
+      const trees = stage.light
+        ? ([[-0.95, -0.75, 1.15], [0.95, -0.75, 1.15], [0, -1.3, 1.3]] as const)
+        : ([[0, -1.45, 1.35], [-0.72, -1.2, 1.12], [0.72, -1.2, 1.12], [-1.2, -0.6, 0.98], [1.2, -0.6, 0.98]] as const);
+      const roots = new Sketch();
+      for (const [x, z] of trees) {
+        const far = Math.hypot(x, z);
+        const across: Point = [-z / far, 0, x / far];
+        const path = [0, 1, 2, 3, 4].map((i): Point => {
+          const off = i === 0 || i === 4 ? 0 : i % 2 ? 0.11 : -0.09;
+          return [(x * i) / 4 + across[0] * off, FLOOR, 0.1 + ((z - 0.1) * i) / 4 + across[2] * off];
+        });
+        const lifted = (y: number) => path.map(([a, , c]): Point => [a, y, c]);
+        const wide = (scale: number) => (f: number) => 0.075 * scale * (1.1 - f * 0.45);
+        if (!stage.light) roots.ribbon(path, wide(1.8), across, LIT.ink, () => 0.9);
+        roots.ribbon(lifted(FLOOR + 0.004), wide(1.25), across, LIT.color, () => 1).ribbon(lifted(FLOOR + 0.008), wide(0.45), across, '#fffde0', () => 1);
+      }
+      const floor = stage.add(roots, undefined, -2);
+
+      // Each tree is a bolt that grew upwards, forked like his antlers
+      const grove = trees.map(([x, z, high], i) => {
+        const s = new Sketch();
+        const lean = x === 0 ? 0.04 : Math.sign(x) * 0.12;
+        const at = (px: number, py: number): Point => [(px + lean * py) * high, py * high, 0];
+        const limb = (points: Point[], width: number) => lightning(s, points, width, [1, 0.25, 0], LIT);
+        limb([at(0.02, 0.34), at(0.2, 0.5), at(0.16, 0.6), at(0.36, 0.84)], 0.062);
+        limb([at(-0.02, 0.24), at(-0.2, 0.42), at(-0.15, 0.5), at(-0.32, 0.72)], 0.062);
+        limb([at(0, 0), at(-0.07, 0.26), at(0.05, 0.38), at(-0.05, 0.64), at(0.04, 0.72), at(0, 1.08)], 0.096);
+        const mesh = stage.add(s, undefined, -1 + i * 0.1);
+        mesh.position.set(x, 0, z);
+        return mesh;
+      });
+
+      // The charge between the antlers
+      const charge = new Sketch();
+      if (!stage.light) charge.arc([0, 0, 0], 0, 0.42, 0, Math.PI * 2, 22, '#29e4ff', [0.75, 0], false);
+      star(charge, [0, 0, 0.004], 0.36, 0.07, 4, '#ffffff', 0.95);
+      const spark = stage.add(charge, rig.head, 2);
+
+      // The team's protection, opening towards them
+      const guard = stage.add(fence(new Sketch(), stage.light ? 20 : 32, 1, 0.1, (n) => (n % 2 ? 0.34 : 0.5), [['#0f9fdc', 1, 0, 0.7, 0.1], ['#b8f7ff', 0.45, 0, 0.8, 0]]), undefined, 1);
+      const seal = stage.add(new Sketch().arc([0, FLOOR, 0], 0.86, 1, 0, Math.PI * 2, 32, '#29e4ff', [0, 0.85]).arc([0, FLOOR, 0], 1, 1.05, 0, Math.PI * 2, 32, '#201633', [0.8, 0.8]), undefined, -3);
+      return (k) => {
+        const run = rise(k, 0.37, 0.52);
+        floor.scale.set(run, 1, run);
+        floor.material.opacity = beat(k, 0.37, 0.4, 0.68, 0.86);
+        grove.forEach((tree, i) => {
+          const from = 0.44 + i * 0.03;
+          const grown = k < from ? 0 : pop(k, from, from + 0.13);
+          tree.scale.set(0.5 + grown * 0.5, Math.max(0.001, grown), 1);
+          // Lightning never burns evenly
+          tree.material.opacity = beat(k, from, from + 0.03, 0.7 + i * 0.02, 0.88) * (0.84 + 0.16 * Math.sin(k * 95 + i * 2.1));
+          tree.visible = grown > 0;
+        });
+        const lit = beat(k, 0.08, 0.26, 0.38, 0.5);
+        spark.position.set(0, 0.44, 0.02);
+        spark.scale.setScalar(Math.max(0.001, 0.3 + lit * 0.9));
+        spark.rotation.z = k * 5;
+        spark.material.opacity = lit;
+        const open = rise(k, 0.56, 0.84);
+        for (const mesh of [guard, seal]) {
+          mesh.position.z = open * 0.12;
+          mesh.scale.set(0.55 + open * 0.75, 1, 0.55 + open * 0.75);
+          mesh.material.opacity = beat(k, 0.56, 0.64, 0.8, 0.99);
+        }
+        guard.scale.y = Math.max(0.001, pop(k, 0.56, 0.74));
+      };
+    },
+  },
+
   // Aurelion comes down with the sun rising behind him, and dawn spreads over the floor when he lands
   aurelion: {
     pose(rig, k) {
@@ -933,13 +1453,13 @@ export class SkillMove {
   private readonly move: Move;
   private readonly rig: AnimatedRig;
 
-  static for(id: CreatureVisualId, rig: AnimatedRig, light: boolean): SkillMove | null {
+  static for(id: CreatureVisualId | ComingHero, rig: AnimatedRig, light: boolean): SkillMove | null {
     const move = MOVES[id];
     return move && rig.baked ? new SkillMove(move, rig, light) : null;
   }
 
   /** A guardian stepping out of the portal, to be played along `ARRIVAL` */
-  static arriving(id: CreatureVisualId, rig: AnimatedRig, light: boolean): SkillMove | null {
+  static arriving(id: CreatureVisualId | ComingHero, rig: AnimatedRig, light: boolean): SkillMove | null {
     const move = ARRIVALS[id];
     return move && rig.baked ? new SkillMove(move, rig, light) : null;
   }
@@ -947,7 +1467,7 @@ export class SkillMove {
   private constructor(move: Move, rig: AnimatedRig, light: boolean) {
     this.move = move;
     this.rig = rig;
-    const moving = [rig.body, rig.head, rig.leftWing, rig.rightWing, rig.halo, rig.orbiters, ...(rig.tails ?? []), ...(rig.ears ?? [])];
+    const moving = [rig.body, rig.head, rig.leftWing, rig.rightWing, rig.halo, rig.orbiters, ...(rig.tails ?? []), ...(rig.ears ?? []), ...(rig.legs ?? []), ...(rig.arms ?? [])];
     this.home = moving.filter((node) => node !== undefined).map((node) => ({ node, position: node.position.clone(), rotation: node.rotation.clone(), scale: node.scale.clone() }));
     this.stage = new Stage(light);
     this.stage.root.scale.copy(rig.body.scale);

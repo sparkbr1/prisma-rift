@@ -521,7 +521,7 @@ function drawBottomControls(ctx: CanvasRenderingContext2D, engine: BattleEngine,
     ctx.fillStyle = '#334155';
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.fillText(c.shortDesc.slice(0, 44), 34, ARENA_H - 50);
-  } else {
+  } else if (engine.hasGuardian) {
     // 3 Over-Summon Resonance Gems tray on bottom-left
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     ctx.beginPath();
@@ -556,6 +556,10 @@ function drawBottomControls(ctx: CanvasRenderingContext2D, engine: BattleEngine,
   }
 
   // Guardian Over-Summon Portal Orb (bottom-right)
+  if (!engine.hasGuardian) {
+    ctx.restore();
+    return;
+  }
   const hasGuardianActive = engine.units.some((u) => u.isGuardian && u.alive);
   const ready = engine.portalGems >= 3 && !hasGuardianActive;
   const pulse = ready ? Math.sin(t * 7) * 3 : 0;

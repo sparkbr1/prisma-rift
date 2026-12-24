@@ -1,3 +1,4 @@
+import { EXPANSION, EXPANSION_HEROES } from './game/release';
 import lobbyUrl from './assets/ui/fundos/lobby.webp';
 import logoUrl from './assets/ui/logo/prisma_rift.webp';
 
@@ -64,9 +65,10 @@ async function open(root: HTMLElement): Promise<void> {
 
   await lobby;
   await loadMeshesInBackground();
+  if (EXPANSION) await whenMeshesReady([...EXPANSION_HEROES]);
   // A battle asks for its own arena, so these only save time later
-  const { loadArenaMesh } = await import('./game/arenaMeshes');
-  for (const theme of ['meadow', 'crystal', 'altar'] as const) await loadArenaMesh(theme);
+  const { loadArenasInBackground } = await import('./game/arenaMeshes');
+  await loadArenasInBackground();
 }
 
 const appRoot = document.getElementById('app');

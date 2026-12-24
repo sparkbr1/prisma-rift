@@ -1,11 +1,14 @@
 import { sound } from './audio';
 import { canVibrate, reducedMotion, settings } from './settings';
 import { music, themeForStage } from './music';
-import { MOB_VARIANTS, CREATURES, ELEMENT_META, getCreatureStats, resolveCombo, rollRandomRelic } from './data';
+import { HERO_ARRIVALS, HERO_SKILLS, HERO_TRAITS, type KitHost } from './heroKits';
+import { recordBattle } from './progress';
+import { chapterOfStage, MOB_VARIANTS, CREATURES, ELEMENT_META, getCreatureStats, resolveCombo, rollRandomRelic, grantStageGifts, ownedGuardian, ownedSquad } from './data';
 import type { MobVariant,
   BattleEnemy,
   BattleUnit,
   BlessingDef,
+  CreatureVisualId,
   CutInBanner,
   ElementType,
   EnemyArchetype,
@@ -102,6 +105,10 @@ export interface BattleEndSummary {
   orbsCollected: number;
   elapsed: number;
   rank?: 'S' | 'A' | 'B';
+  /** Aliados que entraram na coleção por esta vitória. */
+  gifts?: CreatureVisualId[];
+  /** Estrelas da fase ganhas agora pela primeira vez (1 vitória, 2 ninguém caiu, 4 desafio). */
+  newStars?: number;
 }
 
 /** Passo do tutorial. A interface desenha a mão indo de `from` até `to`. */
@@ -121,6 +128,20 @@ export interface BattleHint {
   urgent?: boolean;
 }
 
+const ECHO_RING = { radius: 80, width: 40 };
+
+/** O ponto está dentro do golpe marcado no chão? */
+function telegraphCovers(t: TelegraphZone, x: number, y: number): boolean {
+  const dist = Math.hypot(x - t.x, y - t.y);
+  if (t.kind === 'circle') return dist <= t.radius + 12;
+  if (t.kind === 'ring') return Math.abs(dist - t.radius) <= (t.width ?? 40) / 2 + 12;
+  if (t.kind === 'cross') {
+    const half = (t.width ?? 46) / 2 + 10;
+    return Math.abs(x - t.x) <= half || Math.abs(y - t.y) <= half;
+  }
+  return t.x2 !== undefined && t.y2 !== undefined && pointToSegmentDist(x, y, t.x, t.y, t.x2, t.y2) <= (t.width ?? 48) / 2 + 12;
+}
+
 const ENEMY_SPECS: Record<
   EnemyArchetype,
   { name: string; element: ElementType; hp: number; breakShield: number; atk: number; speed: number; radius: number }
@@ -135,6 +156,10 @@ const ENEMY_SPECS: Record<
   boss_solar_dragon: { name: 'Drakon Solar', element: 'chama', hp: 21500, breakShield: 2900, atk: 114, speed: 22, radius: 50 },
   boss_crystal_archon: { name: 'Arconte de Cristal', element: 'mare', hp: 15200, breakShield: 2200, atk: 94, speed: 24, radius: 46 },
   boss_storm_sovereign: { name: 'Soberano da Tempestade', element: 'faisca', hp: 17800, breakShield: 2500, atk: 106, speed: 28, radius: 46 },
+  puffer_pearl: { name: 'Baiacu de Pérola', element: 'mare', hp: 1600, breakShield: 0, atk: 58, speed: 30, radius: 24 },
+  boss_nauria: { name: 'Náuria', element: 'mare', hp: 23000, breakShield: 3000, atk: 112, speed: 20, radius: 50 },
+  bell_larva: { name: 'Lagarta de Guizo', element: 'eter', hp: 1700, breakShield: 0, atk: 60, speed: 28, radius: 24 },
+  boss_elia: { name: 'Élia', element: 'eter', hp: 24500, breakShield: 3100, atk: 116, speed: 20, radius: 50 },
   crystal_totem: { name: 'Cristal Curativo', element: 'eter', hp: 1450, breakShield: 0, atk: 0, speed: 0, radius: 22 },
 };
 
@@ -142,6 +167,37 @@ const EXPLOSION_NAME = '💥 EXPLOSÃO';
 
 let idSeq = 1;
 const nextId = (prefix: string) => `${prefix}_${idSeq++}`;
+
+/** Parte da Essência que fica com quem perde, proporcional às ondas vencidas. Sem onda vencida, nada: perder de propósito não rende. */
+const DEFEAT_ESSENCE = 0.6;
+
+const STREAK_KEY = 'prisma_rift_insistencia';
+const readStreaks = (): [string, number][] => {
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(STREAK_KEY) ?? '[]');
+    return Array.isArray(raw) ? raw.filter((e) => Array.isArray(e) && typeof e[0] === 'string' && Number.isInteger(e[1]) && e[1] > 0) : [];
+  } catch {
+    return [];
+  }
+};
+/** Derrotas seguidas por jogador e fase da campanha. Cada uma enfraquece os inimigos em 5%, até 50%; vencer zera. */
+export const defeatStreak = new Map<string, number>(readStreaks());
+let streakOwner = 'visitante';
+/** Quem está jogando: a ajuda de uma conta não passa para outra. */
+export const setInsistenceOwner = (uid: string | null): void => {
+  streakOwner = uid ?? 'visitante';
+};
+const streakKey = (stageId: number): string => `${streakOwner}:${stageId}`;
+export const getInsistenceHelp = (stageId: number): number => Math.min(10, defeatStreak.get(streakKey(stageId)) ?? 0) * 0.05;
+const recordResult = (stageId: number, victory: boolean): void => {
+  if (victory) defeatStreak.delete(streakKey(stageId));
+  else defeatStreak.set(streakKey(stageId), (defeatStreak.get(streakKey(stageId)) ?? 0) + 1);
+  try {
+    sessionStorage.setItem(STREAK_KEY, JSON.stringify([...defeatStreak]));
+  } catch {
+    // Sem armazenamento, a ajuda vale até fechar o jogo.
+  }
+};
 
 export class BattleEngine {
   public stage: StageDef;
@@ -171,6 +227,8 @@ export class BattleEngine {
   public activeBlessings = new Set<string>();
   public pendingBlessings: BlessingDef[] | null = null;
   private blessingWavesTriggered = new Set<number>();
+  /** 0 a 0,5: quanto os inimigos vêm mais fracos por causa das derrotas seguidas nesta fase. */
+  public readonly insistenceHelp: number;
 
   // Stats for summary
   public combosUsed = 0;
@@ -207,6 +265,10 @@ export class BattleEngine {
   private lastCooldownHintMs = 0;
   private damageSlot = 0;
   private pendingStrike: (() => void) | null = null;
+  /** Efeitos marcados para daqui a pouco, no tempo de luta (heroKits.ts). */
+  private delayed: { at: number; run: () => void }[] = [];
+  private hitGuards = new Map<string, { until: number; onHit: (attacker: BattleEnemy | null) => void }>();
+  private kitHost: KitHost | null = null;
   private lastImpactStopAt = -9;
   private reducedMotion = false;
   private isFirstRun = false;
@@ -232,9 +294,13 @@ export class BattleEngine {
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       reducedMotion();
-    this.isFirstRun = save.clearedStages.length === 0;
-    if (this.isFirstRun && stage.id === 1) this.tutorialQueue = ['skill', 'dodge', 'combo'];
+    // Uma novidade por fase: técnica e esquiva, depois o Elo, depois o Guardião.
+    this.isFirstRun = [1, 10, 11].includes(stage.id) && !save.clearedStages.includes(stage.id);
+    this.insistenceHelp = getInsistenceHelp(stage.id);
     this.initSquad();
+    // O Elo precisa de dois heróis: a aula dele espera a fase 10, quando os primeiros aliados já chegaram.
+    if (this.isFirstRun && stage.id === 1) this.tutorialQueue = ['skill', 'dodge'];
+    if (this.isFirstRun && stage.id === 10 && this.units.length > 1) this.tutorialQueue = ['combo'];
     this.spawnWave(0);
     this.seedAmbientPetals();
   }
@@ -260,9 +326,18 @@ export class BattleEngine {
     }
   }
 
+  /** Sem guardião na coleção, a luta não mostra o Portal nem junta gemas. */
+  public get hasGuardian(): boolean {
+    return ownedGuardian(this.save) !== null;
+  }
+
+  private addPortalGems(n: number): void {
+    if (this.hasGuardian) this.portalGems = Math.min(3, this.portalGems + n);
+  }
+
   public isPortalReady(): boolean {
     if (this.finished || this.pendingBlessings || this.pendingStrike || this.waitingForWave || this.victorySlowTimer > 0) return false;
-    if (this.portalGems < 3) return false;
+    if (this.portalGems < 3 || !this.hasGuardian) return false;
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (u.isGuardian && u.alive) return false;
@@ -288,7 +363,7 @@ export class BattleEngine {
       }
     }
 
-    // Só na primeira fase: depois dela, a dica do topo e o selo "PRONTO!" já avisam, e este cobriria o nome da técnica.
+    // Só na estreia do Guardião: depois dela, a dica do topo e o selo "PRONTO!" já avisam, e este cobriria o nome da técnica.
     if (this.isPortalReady() && this.isFirstRun) {
       return { id: 'portal', icon: '🌀', text: 'Portal 3/3! Toque em GUARDIÃO ou arraste o orbe' };
     }
@@ -388,7 +463,7 @@ export class BattleEngine {
     this.tutorialPause -= realDt;
     if (this.tutorialPause > 0) return;
     const squad = this.units.filter((u) => u.alive && !u.isGuardian);
-    if (squad.length < 2) {
+    if (squad.length < (next === 'combo' ? 2 : 1)) {
       this.tutorialQueue = [];
       return;
     }
@@ -444,7 +519,9 @@ export class BattleEngine {
       { x: 142, y: 478 },
       { x: 248, y: 478 },
     ];
-    this.units = this.save.squad.map((id, idx) => {
+    const squad = ownedSquad(this.save);
+    if (squad.length === 1) startPositions[0] = { x: ARENA_W / 2, y: 430 };
+    this.units = squad.map((id, idx) => {
       const def = CREATURES[id];
       const owned = this.save.owned[id];
       const stars = owned?.stars ?? 0;
@@ -471,7 +548,7 @@ export class BattleEngine {
         maxHp,
         shield: initialShield,
         atk,
-        prisma: 60 + idx * 8,
+        prisma: Math.min(100, 60 + idx * 8 + (HERO_TRAITS[id]?.startPrisma ?? 0)),
         atkCooldown: 0.32 + idx * 0.12,
         skillCooldown: 0.65 + idx * 0.35, // Ready quickly for active play!
         skillMaxCooldown,
@@ -509,7 +586,7 @@ export class BattleEngine {
     this.waveIndex = index;
     const wave = this.stage.waves[index];
     if (!wave) return;
-    const scale = this.stage.statScale ?? 1;
+    const scale = (this.stage.statScale ?? 1) * (1 - this.insistenceHelp);
 
     // Inter-wave recovery for longer 5-wave tactical battles
     if (index > 0) {
@@ -520,27 +597,27 @@ export class BattleEngine {
       }
     }
 
-    const list: { archetype: EnemyArchetype; isBoss: boolean; name?: string; variant?: MobVariant }[] = [];
+    const list: { archetype: EnemyArchetype; isBoss: boolean; isCaptain: boolean; name?: string; variant?: MobVariant }[] = [];
     for (const entry of wave) {
       for (let i = 0; i < entry.count; i++) {
-        list.push({ archetype: entry.archetype, isBoss: Boolean(entry.isBoss), name: entry.name, variant: entry.variant });
+        list.push({ archetype: entry.archetype, isBoss: Boolean(entry.isBoss), isCaptain: Boolean(entry.isCaptain), name: entry.name, variant: entry.variant });
       }
     }
 
     const eliteWaveIdx = Math.min(2, this.stage.waves.length - 2);
     const total = list.length;
     // Chefes ou minichefe são os primeiros da lista e ficam no meio, com os guardas dos lados.
-    const leaders = list.filter((item) => item.isBoss).length || (index === eliteWaveIdx ? 1 : 0);
+    const leaders = list.filter((item) => item.isBoss || item.isCaptain).length || (index === eliteWaveIdx ? 1 : 0);
     list.forEach((item, i) => {
       const spec = ENEMY_SPECS[item.archetype];
       // Promote first enemy on Wave 3 (or penultimate Tower wave) into an Elite Sub-Boss with a Break Shield!
-      const isElite = index === eliteWaveIdx && i === 0 && !item.isBoss;
+      const isElite = item.isCaptain || (index === eliteWaveIdx && i === 0 && !item.isBoss);
       const variant = isElite ? undefined : item.variant;
       const mod = variant ? MOB_VARIANTS[variant] : undefined;
-      const baseHp = isElite ? Math.round(spec.hp * 2.4) : spec.hp * (mod?.hp ?? 1);
+      const baseHp = isElite ? Math.round(spec.hp * (item.isCaptain ? 4.2 : 2.4)) : spec.hp * (mod?.hp ?? 1);
       const hp = Math.round(baseHp * scale);
-      const breakShield = Math.round((isElite ? 950 : spec.breakShield + (mod?.breakShield ?? 0)) * Math.min(2.2, 1 + (scale - 1) * 0.65));
-      const atk = Math.round(spec.atk * (isElite ? 1.2 : mod?.atk ?? 1) * this.enemyAtkScale());
+      const breakShield = Math.round((isElite ? (item.isCaptain ? 1300 : 950) : spec.breakShield + (mod?.breakShield ?? 0)) * Math.min(2.2, 1 + (scale - 1) * 0.65));
+      const atk = Math.round(spec.atk * (isElite ? (item.isCaptain ? 1.35 : 1.2) : mod?.atk ?? 1) * this.enemyAtkScale());
       const x = leaders ? leaderFormationX(i, total, leaders) : total === 1 ? ARENA_W / 2 : 48 + (i * (ARENA_W - 96)) / (total - 1);
       const y = item.isBoss ? 128 : isElite ? 132 : 112 + (i % 2) * 34;
 
@@ -580,7 +657,7 @@ export class BattleEngine {
     if (index > 0) {
       const label =
         index === this.stage.waves.length - 1
-          ? '⚠ CHEFE DA FENDA!'
+          ? wave.some((entry) => entry.isCaptain) ? '★ MINICHEFE FINAL!' : '⚠ CHEFE DA FENDA!'
           : index === eliteWaveIdx
             ? `★ ONDA ${index + 1} · MINICHEFE!`
             : `ONDA ${index + 1}/${this.stage.waves.length}`;
@@ -602,7 +679,7 @@ export class BattleEngine {
       }
       this.addFloatingText(ARENA_W / 2, 340, '🛡️ MURALHA CELESTE ATIVA!', '#0ea5e9', 1.2);
     } else if (blessingId === 'titan_flame') {
-      this.portalGems = Math.min(3, this.portalGems + 1);
+      this.addPortalGems(1);
       this.addFloatingText(ARENA_W / 2, 340, '🌀 +1 GEMA DE ELO!', '#f59e0b', 1.2);
     } else if (blessingId === 'skill_mastery') {
       for (const u of this.units) {
@@ -644,7 +721,12 @@ export class BattleEngine {
     const vitalMult = u.relicId === 'emerald_vital' ? 1.25 : 1.0;
     const breakMult = u.relicId === 'topaz_breaker' ? 1.5 : 1.0;
 
-    if (u.def.role === 'bastiao') {
+    const ownSkill = HERO_SKILLS[u.def.id];
+    if (ownSkill) {
+      ownSkill(this.kit(), u);
+      if (u.def.role === 'cacador') u.prisma = Math.min(100, u.prisma + 8);
+      this.addFloatingText(u.x, u.y - 34, `${elMeta.icon} ${u.def.skillName.toUpperCase()}!`, elMeta.color, 1.1);
+    } else if (u.def.role === 'bastiao') {
       // Protective Shield + Taunt + Break Shockwave
       u.tauntTimer = 4.5;
       this.healSquad(0, Math.round(u.maxHp * 0.22 * vitalMult));
@@ -673,6 +755,8 @@ export class BattleEngine {
         const ang = baseAngle + spread;
         this.projectiles.push({
           id: nextId('sk'),
+          sourceUid: u.uid,
+          breakMult,
           fromAlly: true,
           x: u.x,
           y: u.y - 12,
@@ -692,6 +776,52 @@ export class BattleEngine {
       this.addFloatingText(u.x, u.y - 34, `${elMeta.icon} ${u.def.skillName.toUpperCase()}!`, elMeta.color, 1.1);
     }
     return true;
+  }
+
+  private kit(): KitHost {
+    const engine = this;
+    return (this.kitHost ??= {
+      get units() { return engine.units; },
+      get enemies() { return engine.enemies; },
+      get projectiles() { return engine.projectiles; },
+      get elapsed() { return engine.elapsed; },
+      hit: (u, e, atkMult, extraBreak = 0) => {
+        const damage = Math.round(u.atk * atkMult);
+        // A mesma quebra por dano dos disparos de técnica.
+        this.damageEnemy(e, damage, ELEMENT_META[u.def.element].color, true, Math.round((damage * 1.45 + extraBreak) * (u.relicId === 'topaz_breaker' ? 1.5 : 1)));
+      },
+      heal: (u, amount) => {
+        const actual = Math.min(u.maxHp - u.hp, amount);
+        if (!u.alive || actual <= 0) return;
+        u.hp += actual;
+        this.addFloatingText(u.x, u.y - 24, `+${actual}`, '#10b981', 0.95);
+        this.spawnBurst(u.x, u.y, '#34d399', 6);
+      },
+      shield: (u, amount) => {
+        if (u.alive) u.shield = Math.max(u.shield, Math.min(Math.round(u.maxHp * 0.55), u.shield + amount));
+      },
+      later: (u, seconds, run, acrossWaves = false) => {
+        const wave = this.waveIndex;
+        this.delayed.push({ at: this.elapsed + seconds, run: () => {
+          if (u.alive && (acrossWaves || wave === this.waveIndex)) run();
+        } });
+      },
+      guard: (u, seconds, onHit) => void this.hitGuards.set(u.uid, { until: this.elapsed + seconds, onHit }),
+      mark: (x, y, color) => this.spawnRing(x, y, color, 60),
+    });
+  }
+
+  /** Bônus que os outros heróis de pé dão aos ataques deste. */
+  private allyAttackBonus(u: BattleUnit): number {
+    return this.units.reduce((bonus, a) => (a.alive && a !== u ? bonus * (HERO_TRAITS[a.def.id]?.allyAttack ?? 1) : bonus), 1);
+  }
+
+  private runDelayed(): void {
+    if (this.delayed.length === 0) return;
+    const due = this.delayed.filter((d) => d.at <= this.elapsed);
+    if (due.length === 0) return;
+    this.delayed = this.delayed.filter((d) => d.at > this.elapsed);
+    for (const d of due) d.run();
   }
 
   /** Ponto mais perto do pedido em que o Guardião não sai da tela nem cobre um aliado. */
@@ -914,6 +1044,8 @@ export class BattleEngine {
         const ang = Math.atan2(target.y - fxY, target.x - fxX);
         this.projectiles.push({
           id: nextId('sk'),
+          sourceUid: unit.uid,
+          breakMult: unit.relicId === 'topaz_breaker' ? 1.5 : 1,
           fromAlly: true,
           x: fxX,
           y: fxY - 10,
@@ -945,16 +1077,7 @@ export class BattleEngine {
     let bestProgress = -1;
     let bestSource = '';
     for (const t of this.telegraphs) {
-      let inside = false;
-      if (t.kind === 'circle') {
-        inside = Math.hypot(px - t.x, py - t.y) <= t.radius + 12;
-      } else if (t.kind === 'line' && t.x2 !== undefined && t.y2 !== undefined) {
-        inside = pointToSegmentDist(px, py, t.x, t.y, t.x2, t.y2) <= (t.width ?? 48) / 2 + 12;
-      } else if (t.kind === 'cross') {
-        const halfW = (t.width ?? 46) / 2 + 10;
-        inside = Math.abs(px - t.x) <= halfW || Math.abs(py - t.y) <= halfW;
-      }
-      if (inside) {
+      if (telegraphCovers(t, px, py)) {
         const prog = Math.min(1, t.elapsed / Math.max(0.01, t.duration));
         if (prog > bestProgress) {
           bestProgress = prog;
@@ -1032,7 +1155,7 @@ export class BattleEngine {
     const breakDamage = Math.round((isTriple ? 1150 : 620) * ELO_BREAK * blessingAmp * relicBreakMult);
 
     this.combosUsed += 1;
-    this.portalGems = Math.min(3, this.portalGems + (isTriple ? 2 : 1));
+    this.addPortalGems(isTriple ? 2 : 1);
     if (!this.save.discoveredCombos.includes(combo.id)) {
       this.save.discoveredCombos.push(combo.id);
     }
@@ -1081,6 +1204,7 @@ export class BattleEngine {
             const angle = -Math.PI / 2 + i * 0.16;
             this.projectiles.push({
               id: nextId('proj'),
+              breakMult: hasTopazBreaker ? 1.5 : 1,
               fromAlly: true,
               x: origin.x,
               y: origin.y - 12,
@@ -1210,6 +1334,7 @@ export class BattleEngine {
 
       const entryDamage = Math.round(stats.atk * 4.2);
       const breakMult = relicId === 'topaz_breaker' ? 1.5 : 1.0;
+      const shielded = this.enemies.filter((e) => e.breakShield > 0);
       for (const e of this.enemies) {
         const dist = Math.hypot(e.x - x, e.y - y);
         if (dist <= 185) {
@@ -1230,6 +1355,8 @@ export class BattleEngine {
           if (u.alive && !u.isGuardian) u.prisma = Math.min(100, u.prisma + 40);
         }
         this.addFloatingText(ARENA_W / 2, 340, '🍃 +40% PRISMA PARA TODOS!', '#10b981', 1.15);
+      } else {
+        HERO_ARRIVALS[def.id]?.(this.kit(), x, y, shielded.filter((e) => e.breakShield <= 0).length);
       }
 
       const gMaxHp = Math.round(stats.hp * 1.25);
@@ -1271,7 +1398,7 @@ export class BattleEngine {
   /** Na última onda, quando o último chefe é libertado, os ajudantes fogem e a vitória vem na hora. */
   private fleeWithoutBoss(): void {
     if (this.enemies.length === 0 || this.waveIndex + 1 < this.stage.waves.length) return;
-    if (!this.stage.waves[this.waveIndex].some((entry) => entry.isBoss) || this.enemies.some((e) => e.isBoss)) return;
+    if (!this.stage.waves[this.waveIndex].some((entry) => entry.isBoss || entry.isCaptain) || this.enemies.some((e) => e.isBoss || e.isElite)) return;
     for (const e of this.enemies) this.spawnBurst(e.x, e.y, ELEMENT_META[e.element].color, 10);
     this.enemies.length = 0;
   }
@@ -1297,6 +1424,17 @@ export class BattleEngine {
     }
   }
 
+  /** Tira da arena os golpes que o inimigo preparava. Verdadeiro se o aviso no alto era de um deles, e já sai da tela. */
+  private cancelAttacks(enemy: BattleEnemy): boolean {
+    const mine = this.telegraphs.filter((t) => t.sourceUid === enemy.uid);
+    if (mine.length === 0) return false;
+    this.telegraphs = this.telegraphs.filter((t) => t.sourceUid !== enemy.uid);
+    const alert = this.bossAlert?.text ?? '';
+    if (!alert.includes(enemy.name.toUpperCase()) && !mine.some((t) => t.attackName && alert.includes(t.attackName))) return false;
+    this.bossAlert = null;
+    return true;
+  }
+
   private shredBreakShield(enemy: BattleEnemy, amount: number): void {
     if (enemy.breakShield <= 0 || amount <= 0) return;
     enemy.breakShield = Math.max(0, enemy.breakShield - amount);
@@ -1304,7 +1442,9 @@ export class BattleEngine {
       enemy.staggerTimer = 5.5;
       this.reactToHit(enemy, 1);
       // Quebrar o escudo interrompe o golpe que ele preparava.
-      this.telegraphs = this.telegraphs.filter((t) => t.sourceUid !== enemy.uid);
+      if (this.cancelAttacks(enemy)) {
+        this.bossAlert = { text: enemy.archetype === 'boss_nauria' ? '🌊 MARÉ INTERROMPIDA!' : '✦ GOLPE INTERROMPIDO!', timer: 1, maxTimer: 1, color: '#059669' };
+      }
       enemy.atkCooldown = 2.0;
       this.addHitStop(0.11);
       this.addShake(15);
@@ -1379,7 +1519,7 @@ export class BattleEngine {
     );
   }
 
-  private damageUnit(unit: BattleUnit, rawDamage: number, attackerUid?: string): void {
+  private damageUnit(unit: BattleUnit, rawDamage: number, attackerUid?: string, shooterUid = attackerUid): void {
     if (!unit.alive) return;
     if (this.elapsed < (this.dashGuardUntil.get(unit.uid) ?? -1)) {
       // Mid-dash invulnerability save counts as a heroic Perfect Dodge!
@@ -1388,6 +1528,9 @@ export class BattleEngine {
     }
     let dmg = Math.round(rawDamage * ENEMY_DAMAGE);
     if (unit.def.id === 'glacius') dmg = Math.round(dmg * 0.75);
+    dmg = Math.round(dmg * (HERO_TRAITS[unit.def.id]?.damageTaken ?? 1));
+    const guard = this.hitGuards.get(unit.uid);
+    if (guard && this.elapsed <= guard.until) guard.onHit(this.enemies.find((e) => e.uid === shooterUid) ?? null);
     if (unit.shield > 0) {
       const absorbed = Math.min(unit.shield, dmg);
       unit.shield -= absorbed;
@@ -1480,6 +1623,7 @@ export class BattleEngine {
       this.updateTexts(clampedReal);
       return;
     }
+    this.runDelayed();
     this.updateOrbs(dt);
     this.updateEnemies(dt);
     this.fleeWithoutBoss();
@@ -1514,7 +1658,8 @@ export class BattleEngine {
         this.projectiles.length = 0;
         // O chefe resgatado precisa de um instante na tela com o olhar calmo.
         const savedBoss = this.stage.waves[this.waveIndex]?.some((entry) => entry.isBoss);
-        this.victorySlowTimer = savedBoss ? 1.6 : this.reducedMotion ? 0.35 : 0.82;
+        const savedCaptain = this.stage.waves[this.waveIndex]?.some((entry) => entry.isCaptain);
+        this.victorySlowTimer = savedBoss ? 1.6 : savedCaptain ? 1.4 : this.reducedMotion ? 0.35 : 0.82;
         // Com chefe, o letreiro dele já diz tudo e este cairia em cima dos heróis.
         if (!savedBoss) this.addFloatingText(ARENA_W / 2, 245, '✦ FENDA PURIFICADA!', '#f59e0b', 1.42);
         this.spawnRing(ARENA_W / 2, 230, '#fbbf24', 150);
@@ -1540,8 +1685,11 @@ export class BattleEngine {
         // Offer Roguelike Rift Blessing before mid-wave and final boss wave!
         if ((nextWave === midWaveIdx || nextWave === bossWaveIdx) && !this.blessingWavesTriggered.has(nextWave) && this.onBlessingPrompt) {
           this.blessingWavesTriggered.add(nextWave);
-          const pool = BLESSING_POOL.filter((b) => !this.activeBlessings.has(b.id));
-          const shuffled = [...(pool.length >= 3 ? pool : BLESSING_POOL)].sort(() => Math.random() - 0.5);
+          const useful = BLESSING_POOL.filter(
+            (b) => (b.id !== 'combo_amp' || this.units.length > 1) && (b.id !== 'titan_flame' || this.hasGuardian)
+          );
+          const pool = useful.filter((b) => !this.activeBlessings.has(b.id));
+          const shuffled = [...(pool.length >= 3 ? pool : useful)].sort(() => Math.random() - 0.5);
           this.pendingBlessings = shuffled.slice(0, 3);
           this.pointerCancel();
           this.onBlessingPrompt(this.pendingBlessings);
@@ -1674,7 +1822,7 @@ export class BattleEngine {
         u.prisma = Math.min(100, u.prisma + dt * 4.5 * PRISMA_PACE * unitPrismaMult);
       }
 
-      const atkBuff = u.buffTimer > 0 ? 1.4 : 1.0;
+      const atkBuff = (u.buffTimer > 0 ? 1.4 : 1.0) * this.allyAttackBonus(u);
       u.atkCooldown -= dt * (u.buffTimer > 0 ? 1.32 : 1.0);
       if (u.atkCooldown <= 0 && this.enemies.length > 0) {
         const target = this.findNearestEnemy(u.x, u.y);
@@ -1683,9 +1831,11 @@ export class BattleEngine {
           u.attackAnim = 1;
           const angle = Math.atan2(target.y - u.y, target.x - u.x);
           const speed = u.def.role === 'bastiao' ? 360 : 450;
-          const pierce = u.def.id === 'ignis_rex' || u.def.id === 'coralli';
+          const pierce = u.def.id === 'ignis_rex' || u.def.id === 'coralli' || Boolean(HERO_TRAITS[u.def.id]?.pierce);
           this.projectiles.push({
             id: nextId('p'),
+            sourceUid: u.uid,
+            breakMult: u.relicId === 'topaz_breaker' ? 1.5 : 1,
             fromAlly: true,
             x: u.x,
             y: u.y - 10,
@@ -1724,7 +1874,7 @@ export class BattleEngine {
   }
 
   private spawnCrystalTotem(anchorX: number, anchorY: number): void {
-    const scale = this.stage.statScale ?? 1;
+    const scale = (this.stage.statScale ?? 1) * (1 - this.insistenceHelp);
     const spec = ENEMY_SPECS.crystal_totem;
     const hp = Math.round(spec.hp * scale);
     const offset = Math.random() < 0.5 ? -95 : 95;
@@ -1763,10 +1913,11 @@ export class BattleEngine {
   }
 
   private updateEnemies(dt: number): void {
-    const scale = this.stage.statScale ?? 1;
+    const scale = (this.stage.statScale ?? 1) * (1 - this.insistenceHelp);
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.hp <= 0) {
+        this.cancelAttacks(e);
         const elCol = ELEMENT_META[e.element].color;
         if (e.isBoss) {
           sound.playBossDefeat();
@@ -1778,10 +1929,6 @@ export class BattleEngine {
           this.spawnBurst(e.x, e.y, '#fde047', 26);
           this.spawnBurst(e.x, e.y, elCol, 14);
           this.addFloatingText(e.x, e.y - e.radius - 16, '★ CHEFE LIBERTADO!', '#f59e0b', 1.38);
-          // Cancel boss's own telegraphs immediately on death
-          for (let ti = this.telegraphs.length - 1; ti >= 0; ti--) {
-            if (this.telegraphs[ti].sourceUid === e.uid) this.telegraphs.splice(ti, 1);
-          }
         } else if (e.isElite) {
           sound.playShieldBreak();
           this.addHitStop(0.08);
@@ -1820,7 +1967,7 @@ export class BattleEngine {
           this.spawnRing(e.x, e.y, '#10b981', 120);
           let healedAny = false;
           for (const ally of this.enemies) {
-            if (ally.archetype === 'crystal_totem' || ally.hp >= ally.maxHp) continue;
+            if (ally.archetype === 'crystal_totem' || ally.hp <= 0 || ally.hp >= ally.maxHp) continue;
             const amount = Math.round(ally.maxHp * 0.055);
             ally.hp = Math.min(ally.maxHp, ally.hp + amount);
             healedAny = true;
@@ -1870,7 +2017,11 @@ export class BattleEngine {
                 ? 'crab_frost'
                 : e.archetype === 'serpent_frost'
                   ? 'wisp_storm'
-                  : 'wolf_ember';
+                  : e.archetype === 'boss_nauria'
+                    ? 'puffer_pearl'
+                    : e.archetype === 'boss_elia'
+                      ? 'bell_larva'
+                      : 'wolf_ember';
         const spec = ENEMY_SPECS[minionType];
         const sides = e.archetype === 'boss_crystal_archon' ? [1] : [-1, 1];
         for (const side of sides) {
@@ -1930,6 +2081,7 @@ export class BattleEngine {
         const ang = Math.atan2(target.y - e.y, target.x - e.x);
         this.projectiles.push({
           id: nextId('ep'),
+          sourceUid: e.uid,
           fromAlly: false,
           x: e.x,
           y: e.y + 10,
@@ -1946,6 +2098,8 @@ export class BattleEngine {
 
       e.skillCooldown -= dt * frozenFactor * (e.enraged ? 1.32 : 1);
       if (e.skillCooldown <= 0) {
+        // A recarga na fúria é menor que os dois avisos juntos, sobretudo sob gelo.
+        if (e.archetype === 'boss_elia' && this.telegraphs.some(t => t.sourceUid === e.uid && t.kind === 'ring')) continue;
         if (e.isBoss || e.isElite) {
           e.skillCooldown = e.enraged ? 3.2 : 4.2;
           if (e.archetype === 'boss_crystal_archon') {
@@ -2031,6 +2185,11 @@ export class BattleEngine {
               color: '#ef4444',
               attackName: atkName,
             });
+          } else if (e.archetype === 'boss_nauria') {
+            this.tideAttack(e, target);
+          } else if (e.archetype === 'boss_elia') {
+            this.pushEchoRing(e, target, '🔔 CANTIGA DE CASA', 1.8, e.enraged);
+            this.bossAlert = { text: `⚠ ÉLIA: 🔔 CANTIGA DE CASA${e.enraged ? ' DUPLA' : ''}!`, timer: 1.85, maxTimer: 1.85, color: '#7c3aed' };
           } else if (e.isElite) {
             this.miniBossAttack(e, target);
           } else if (e.archetype === 'serpent_frost') {
@@ -2071,11 +2230,20 @@ export class BattleEngine {
           }
         } else if (this.telegraphs.length < 2) {
           e.skillCooldown = 6.2;
+          if (e.archetype === 'bell_larva') {
+            this.pushEchoRing(e, target, undefined, 1.45);
+            continue;
+          }
+          // O Baiacu incha e solta um jato estreito; os outros mobs marcam um círculo.
+          const jet = e.archetype === 'puffer_pearl';
           this.telegraphs.push({
             id: nextId('tel'),
-            kind: 'circle',
-            x: target.x,
-            y: target.y,
+            kind: jet ? 'line' : 'circle',
+            x: jet ? e.x : target.x,
+            y: jet ? e.y : target.y,
+            x2: jet ? target.x : undefined,
+            y2: jet ? ARENA_H - 60 : undefined,
+            width: jet ? 32 : undefined,
             radius: 52,
             duration: 1.75,
             elapsed: 0,
@@ -2090,7 +2258,75 @@ export class BattleEngine {
 
   private enemyAtkScale(): number {
     const scale = this.stage.statScale ?? 1;
-    return this.stage.atkScale ?? Math.min(2.4, 1 + (scale - 1) * 0.55);
+    return (this.stage.atkScale ?? Math.min(2.4, 1 + (scale - 1) * 0.55)) * (1 - this.insistenceHelp);
+  }
+
+  /** Náuria varre uma faixa do mar. Enfurecida, a segunda onda vem pelo lado oposto; quebrar o escudo corta as duas. */
+  private tideAttack(e: BattleEnemy, target: BattleUnit): void {
+    const attackName = '🌊 MARÉ DA PASSAGEM';
+    const first = Math.max(72, Math.min(ARENA_W - 72, target.x));
+    const mirrored = ARENA_W - first;
+    const second = Math.abs(mirrored - first) < 90 ? (first < ARENA_W / 2 ? ARENA_W - 72 : 72) : mirrored;
+    const lanes = e.enraged ? [first, second] : [first];
+    lanes.forEach((x, i) => {
+      this.telegraphs.push({
+        id: nextId('tel'),
+        kind: 'line',
+        x,
+        y: 96,
+        x2: x,
+        y2: ARENA_H - 40,
+        radius: 60,
+        width: 112,
+        duration: 1.9 + i * 1.35,
+        elapsed: 0,
+        damage: Math.round(e.atk * 1.8),
+        sourceUid: e.uid,
+        color: '#0ea5e9',
+        attackName,
+      });
+    });
+    this.bossAlert = { text: `⚠ NÁURIA: ${attackName}${e.enraged ? ' DUPLA' : ''}!`, timer: 1.85, maxTimer: 1.85, color: '#0284c7' };
+  }
+
+  /** Anel de Eco: só a faixa machuca. O alvo começa sobre ela, a um passo curto do centro ou do lado de fora. */
+  private pushEchoRing(e: BattleEnemy, target: BattleUnit, attackName: string | undefined, power: number, echo = false): boolean {
+    // O centro fica entre o alvo e o meio da área onde o time anda, para as duas saídas caberem na tela.
+    const toX = ARENA_W / 2 - target.x;
+    const toY = 390 - target.y;
+    const far = Math.hypot(toX, toY);
+    const [ux, uy] = far > 1 ? [toX / far, toY / far] : [0, -1];
+    const x = target.x + ux * ECHO_RING.radius;
+    const y = target.y + uy * ECHO_RING.radius;
+    // Duas lagartas provocadas pelo mesmo aliado não devem esconder um golpe sob o outro.
+    if (e.archetype === 'bell_larva' && this.telegraphs.some(t => t.kind === 'ring' && Math.hypot(x - t.x, y - t.y) < 12)) {
+      e.skillCooldown = 0.5;
+      return false;
+    }
+    this.telegraphs.push({
+      id: nextId('tel'),
+      kind: 'ring',
+      x,
+      y,
+      ...ECHO_RING,
+      duration: 2,
+      elapsed: 0,
+      damage: Math.round(e.atk * power),
+      sourceUid: e.uid,
+      color: '#8b5cf6',
+      attackName,
+      echo,
+    });
+    return true;
+  }
+
+  /** Segundo anel de Élia: mira quem estiver mais longe do primeiro. Quebrar o escudo antes corta os dois. */
+  private echoAgain(first: TelegraphZone): void {
+    const e = this.enemies.find((x) => x.uid === first.sourceUid && x.hp > 0 && x.staggerTimer <= 0);
+    const target = this.units
+      .filter((u) => u.alive)
+      .sort((a, b) => Math.hypot(b.x - first.x, b.y - first.y) - Math.hypot(a.x - first.x, a.y - first.y))[0];
+    if (e && target) this.pushEchoRing(e, target, first.attackName, 1.8);
   }
 
   /** O mob Explosivo marca o aliado mais próximo ao cair; o aviso dá tempo de esquivar. */
@@ -2115,6 +2351,13 @@ export class BattleEngine {
   /** Cada mob padrão, quando vira minichefe, ganha um golpe só dele. */
   private miniBossAttack(e: BattleEnemy, target: BattleUnit): void {
     const color = ELEMENT_META[e.element].color;
+    if (e.archetype === 'bell_larva') {
+      // Só o anel, sem segundo golpe junto: é aqui que o jogador aprende a sair dele.
+      const attackName = '🔔 ANEL DE ECO';
+      if (!this.pushEchoRing(e, target, attackName, 1.6)) return;
+      this.bossAlert = { text: `★ ${e.name.toUpperCase()}: ${attackName}!`, timer: 1.6, maxTimer: 1.6, color };
+      return;
+    }
     const others = this.units.filter((u) => u.alive && u.uid !== target.uid);
     const base = { elapsed: 0, sourceUid: e.uid, color, damage: Math.round(e.atk * 1.6) };
     let attackName: string;
@@ -2124,6 +2367,11 @@ export class BattleEngine {
     } else if (e.archetype === 'crab_frost') {
       attackName = '❄️ PINÇA GLACIAL';
       this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'cross', x: target.x, y: target.y, radius: 70, width: 40, duration: 1.8 });
+    } else if (e.archetype === 'puffer_pearl') {
+      attackName = '🫧 JATO DE PÉROLA';
+      for (const u of [target, ...others].slice(0, 2)) {
+        this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'line', x: e.x, y: e.y, x2: u.x, y2: ARENA_H - 60, radius: 40, width: 34, duration: 1.7 });
+      }
     } else {
       const hits = e.archetype === 'drake_ash' ? 1 : e.archetype === 'wisp_storm' ? 2 : 3;
       attackName = hits === 1 ? '☄️ MERGULHO DE CINZAS' : hits === 2 ? '⚡ FAÍSCA DUPLA' : '🌿 CHUVA DE ESPOROS';
@@ -2133,7 +2381,7 @@ export class BattleEngine {
     }
     // Do capítulo 2 em diante, o minichefe ferido emenda um segundo golpe em outro aliado.
     const second = others.find((u) => !this.isPointInTelegraph(u.x, u.y));
-    if (this.stage.id >= 4 && e.hp < e.maxHp * 0.5 && second) {
+    if (chapterOfStage(this.stage.id) !== 1 && e.hp < e.maxHp * 0.5 && second) {
       this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'circle', x: second.x, y: second.y, radius: 58, duration: 2.5 });
     }
     this.bossAlert = { text: `★ ${e.name.toUpperCase()}: ${attackName}!`, timer: 1.6, maxTimer: 1.6, color };
@@ -2174,20 +2422,10 @@ export class BattleEngine {
         this.spawnRing(t.x, t.y, t.color, t.radius + 16);
         for (const u of this.units) {
           if (!u.alive) continue;
-          let hit = false;
-          if (t.kind === 'circle') {
-            hit = Math.hypot(u.x - t.x, u.y - t.y) <= t.radius + 12;
-          } else if (t.kind === 'line' && t.x2 !== undefined && t.y2 !== undefined) {
-            hit = pointToSegmentDist(u.x, u.y, t.x, t.y, t.x2, t.y2) <= (t.width ?? 48) / 2 + 12;
-          } else if (t.kind === 'cross') {
-            const hw = (t.width ?? 46) / 2 + 10;
-            hit = Math.abs(u.x - t.x) <= hw || Math.abs(u.y - t.y) <= hw;
-          }
-          if (hit) {
-            this.damageUnit(u, t.damage, t.sourceUid);
-          }
+          if (telegraphCovers(t, u.x, u.y)) this.damageUnit(u, t.damage, t.sourceUid);
         }
         this.telegraphs.splice(i, 1);
+        if (t.echo) this.echoAgain(t);
       }
     }
   }
@@ -2207,12 +2445,10 @@ export class BattleEngine {
       if (p.fromAlly) {
         let consumed = false;
         const isSkillBolt = p.id.startsWith('sk_');
-        const hasTopaz = this.units.some((u) => u.alive && u.relicId === 'topaz_breaker' && u.def.element === p.element);
-        const topazMult = hasTopaz ? 1.5 : 1.0;
         for (const e of this.enemies) {
           if (p.hitIds?.has(e.uid)) continue;
           if (Math.hypot(p.x - e.x, p.y - e.y) <= e.radius + p.radius) {
-            const breakDmg = Math.round((isSkillBolt ? p.damage * 1.45 : p.damage * 0.25) * topazMult);
+            const breakDmg = Math.round((isSkillBolt ? p.damage * 1.45 : p.damage * 0.25) * (p.breakMult ?? 1));
             this.damageEnemy(e, p.damage, p.color, isSkillBolt, breakDmg);
             if (p.element === 'chama') e.burnTimer = Math.max(e.burnTimer, 2.2);
             if (p.pierce && p.hitIds) {
@@ -2229,7 +2465,7 @@ export class BattleEngine {
         for (const u of this.units) {
           if (!u.alive) continue;
           if (Math.hypot(p.x - u.x, p.y - u.y) <= 22 + p.radius) {
-            this.damageUnit(u, p.damage);
+            this.damageUnit(u, p.damage, undefined, p.sourceUid);
             consumed = true;
             break;
           }
@@ -2366,12 +2602,16 @@ export class BattleEngine {
 
   private finishBattle(victory: boolean): void {
     this.finished = true;
+    music.endBattle();
     this.victory = victory;
     let reward = 0;
     let essenceReward = 0;
     let droppedRelic: RelicDef | null = null;
     let firstClear = false;
     let newTowerBest = false;
+    let gifts: CreatureVisualId[] = [];
+
+    if (!this.stage.isTower) recordResult(this.stage.id, victory);
 
     if (victory) {
       sound.playVictory();
@@ -2385,7 +2625,10 @@ export class BattleEngine {
       } else {
         firstClear = !this.save.clearedStages.includes(this.stage.id);
         reward = firstClear ? this.stage.rewardFirst : this.stage.rewardRepeat;
-        if (firstClear) this.save.clearedStages.push(this.stage.id);
+        if (firstClear) {
+          this.save.clearedStages.push(this.stage.id);
+          gifts = grantStageGifts(this.save, this.stage.id);
+        }
       }
       essenceReward = this.stage.essenceReward;
       this.save.crystals += reward;
@@ -2395,10 +2638,8 @@ export class BattleEngine {
       this.save.relics[droppedRelic.id] = (this.save.relics[droppedRelic.id] ?? 0) + 1;
     } else {
       sound.playDefeat();
-      if (this.waveIndex >= 2) {
-        essenceReward = Math.round(this.stage.essenceReward * 0.25);
-        this.save.essence += essenceReward;
-      }
+      essenceReward = Math.round((this.stage.essenceReward * DEFEAT_ESSENCE * this.waveIndex) / this.stage.waves.length);
+      this.save.essence += essenceReward;
     }
 
     let aliveCount = 0;
@@ -2416,7 +2657,7 @@ export class BattleEngine {
           ? 'A'
           : 'B';
 
-    this.onFinish({
+    const summary: BattleEndSummary = {
       victory,
       stage: this.stage,
       reward,
@@ -2434,7 +2675,10 @@ export class BattleEngine {
       orbsCollected: this.orbsCollected,
       elapsed: this.elapsed,
       rank,
-    });
+      gifts,
+    };
+    summary.newStars = recordBattle(this.save, summary);
+    this.onFinish(summary);
   }
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ARENA_W } from './engine';
 import type { AnimatedRig } from './models3d';
 import { Sketch, Stage, beat, lightning, rise, star } from './skillMoves';
 import type { BattleEnemy, EnemyArchetype, TelegraphZone } from './types';
@@ -14,6 +15,8 @@ interface Beat {
   blow: number;
   /** Seconds of battle, for trembling and flickering */
   t: number;
+  /** Where the blow falls as we see it: -1 left, 1 right, 0 in the middle or everywhere */
+  side: number;
 }
 type ReadyBeat = { ready: number; hit: number };
 
@@ -30,6 +33,8 @@ const PACE = 3.5;
 /** Share of the warning after which the body starts to come down, so that it arrives together with the blow */
 const SWING = 0.92;
 const BACK_S = 0.5;
+/** Share of the way back after which the body may already turn to the next blow */
+const BACK_EASE = 1;
 /** Minibosses act like the mob they are, only bigger and heavier: the engine's times stay, the body uses more of them */
 interface Weight {
   swing: number;
@@ -170,6 +175,145 @@ const GESTURES: Partial<Record<EnemyArchetype, FoeGesture>> = {
         for (const mesh of flash) {
           mesh.scale.setScalar(1.35 - 0.6 * blow);
           mesh.material.opacity = blow;
+        }
+      };
+    },
+  },
+
+  // Raises the fin on the side of the tide band while the water curls over it, then sweeps the wave down
+  boss_nauria: {
+    wide: 0.72,
+    pose(rig, b) {
+      const { up, blow, side } = b;
+      sides(rig.leftWing && rig.rightWing && [rig.leftWing, rig.rightWing], (fin, s) => {
+        const k = side === 0 || s === side ? 1 : 0.12;
+        fin.rotation.z += s * (1.9 * up + 0.5 * blow) * k + tremble(b) * k;
+        fin.rotation.x -= (0.2 * up + 1.15 * blow) * k;
+        fin.scale.multiplyScalar(1 + 0.12 * up * k);
+      });
+      rig.body.rotation.z += side * (0.13 * blow - 0.12 * up);
+      rig.body.rotation.x += 0.16 * blow - 0.08 * up;
+      rig.body.position.y += 0.14 * up + 0.04 * blow;
+      rig.body.position.z += 0.2 * blow;
+      if (rig.head) {
+        rig.head.rotation.x += 0.12 * blow - 0.14 * up;
+        rig.head.rotation.y += side * 0.14 * (up + blow);
+      }
+      rig.tails?.forEach((tail) => (tail.rotation.x += 0.45 * up - 0.5 * blow));
+    },
+    build(stage) {
+      // One curl of water per side, over the tip of the raised fin
+      const curl = (s: number) => {
+        const w = new Sketch();
+        for (const [r, wide, color, alpha, z] of [[0.3, 0.17, '#0f8fd0', 0.9, 0], [0.29, 0.1, '#35dcf0', 0.95, 0.01], [0.33, 0.035, '#ffffff', 1, 0.02]] as const) {
+          const spine = Array.from({ length: 13 }, (_, i) => {
+            const a = s * (-0.4 + (i / 12) * 4.6);
+            const d = r * (1 - (i / 12) * 0.62);
+            return [Math.sin(a) * d, Math.cos(a) * d, z] as const;
+          });
+          for (let i = 0; i < 12; i++) {
+            const [a, c] = [spine[i], spine[i + 1]];
+            const [h0, h1] = [i, i + 1].map((k) => (wide / 2) * Math.sin((Math.PI * k) / 12));
+            const out = (p: readonly [number, number, number], h: number): [number, number, number] => {
+              const l = Math.hypot(p[0], p[1]);
+              return [p[0] * (1 + h / l), p[1] * (1 + h / l), p[2]];
+            };
+            const [p, q, u, v] = [out(a, -h0), out(a, h0), out(c, h1), out(c, -h1)];
+            w.tri(p, q, u, color, alpha).tri(p, u, v, color, alpha).tri(u, q, p, color, alpha).tri(v, u, p, color, alpha);
+          }
+        }
+        return stage.add(w, undefined, 3);
+      };
+      const drops = (s: number) => {
+        const d = new Sketch();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + s;
+          star(d, [Math.cos(a) * 0.46, Math.sin(a) * 0.4, 0], 0.05 + (i % 3) * 0.012, 0.028, 4, i % 2 ? '#e6fdff' : '#3fd6f2', 1);
+        }
+        return stage.add(d, undefined, 4);
+      };
+      // The wave that leaves the fin: crests, low and wide, one behind the other
+      const swell = new Sketch();
+      for (const [z, h, color, alpha] of [[0, 0.52, '#e6fdff', 0.95], [0.02, 0.45, '#0f8fd0', 0.95], [0.1, 0.31, '#35dcf0', 0.95], [0.18, 0.17, '#ffffff', 0.95]] as const) {
+        const n = 20;
+        // One long back of water, falling to the floor at both ends
+        const top = (i: number) => h * Math.sin((Math.PI * i) / n) ** 0.55 * (0.93 + 0.07 * Math.cos((i / n) * Math.PI * 6 + z * 9));
+        for (let i = 0; i < n; i++) {
+          const [x0, x1] = [i / n - 0.5, (i + 1) / n - 0.5].map((x) => x * 1.05);
+          swell.leaf([x0, 0, z], [x1, 0, z], [x1, top(i + 1), z + 0.08], color, alpha).leaf([x0, 0, z], [x1, top(i + 1), z + 0.08], [x0, top(i), z + 0.08], color, alpha);
+        }
+      }
+      const both = [-1, 1].map((s) => ({ s, curl: curl(s), drops: drops(s), wave: stage.add(swell, undefined, 4) }));
+      return ({ up, blow, t, side }) => {
+        for (const { s, curl, drops, wave } of both) {
+          const mine = side === 0 || s === side;
+          curl.visible = drops.visible = mine && up > 0.05;
+          wave.visible = mine && blow > 0;
+          const [x, y] = [s * (0.6 + 0.28 * up), 0.5 + 0.84 * up];
+          curl.position.set(x, y, 0.2);
+          curl.scale.setScalar(Math.max(0.001, 0.35 + 0.85 * up));
+          curl.rotation.z = -s * (0.5 * up + Math.sin(t * 5) * 0.08);
+          curl.material.opacity = rise(up, 0.05, 0.35);
+          drops.position.set(x, y, 0.24);
+          drops.scale.setScalar(1.35 - 0.6 * up);
+          drops.rotation.z = -s * t * 1.7;
+          drops.material.opacity = rise(up, 0.1, 0.4);
+          wave.position.set(s * 0.72, 0.02, 0.55 + 0.7 * (1 - blow));
+          wave.scale.set(0.85 + 0.35 * (1 - blow), 0.55 + 0.65 * blow, 1);
+          wave.material.opacity = rise(blow, 0, 0.5);
+        }
+      };
+    },
+  },
+
+  // Opens the wing on the side of the ring and folds the other over itself; the circle painted on it lights up, then
+  // one beat sends the echo out. In its fury the first ring already opens both.
+  boss_elia: {
+    wide: 0.86,
+    pose(rig, b) {
+      const { up, blow, side } = b;
+      sides(rig.leftWing && rig.rightWing && [rig.leftWing, rig.rightWing], (wing, s) => {
+        const mine = side === 0 || s === side;
+        wing.rotation.y += s * (mine ? -0.42 * up + 0.5 * blow : 0.95 * up + 0.35 * blow);
+        wing.rotation.z += s * (mine ? 0.16 * up - 0.24 * blow : -0.1 * up) + tremble(b) * (mine ? 0.6 : 0);
+        wing.scale.multiplyScalar(mine ? 1 + 0.16 * up + 0.05 * blow : 1 - 0.1 * up);
+      });
+      rig.body.position.y += 0.14 * up - 0.03 * blow;
+      rig.body.position.z += 0.18 * blow;
+      rig.body.rotation.x += 0.14 * blow - 0.06 * up;
+      rig.body.rotation.z += side * (0.07 * blow - 0.07 * up);
+      if (rig.head) {
+        rig.head.rotation.x += 0.12 * blow - 0.08 * up;
+        rig.head.rotation.y += side * 0.2 * (up + blow);
+      }
+    },
+    build(stage, rig) {
+      // Painted over the circle of each upper wing, in the space of the wing (the left one is mirrored)
+      const HUB = [0.4, 0.238, -0.112] as const;
+      const both = [rig.leftWing, rig.rightWing].flatMap((wing, i) => {
+        if (!wing) return [];
+        const s = i === 0 ? -1 : 1;
+        const lit = new Sketch()
+          .arc([0, 0, 0], 0.125, 0.19, 0, Math.PI * 2, 28, '#fff3b0', [1, 1], false)
+          .arc([0, 0, -0.004], 0.19, 0.3, 0, Math.PI * 2, 28, '#ffb02e', [0.85, 0], false);
+        star(lit, [0, 0, 0.004], 0.12, 0.034, 4, '#fff6cf', 1);
+        const echo = new Sketch().arc([0, 0, 0], 0.2, 0.235, 0, Math.PI * 2, 32, '#ffffff', [1, 1], false).arc([0, 0, -0.002], 0.235, 0.3, 0, Math.PI * 2, 32, '#ffc83d', [0.95, 0.2], false);
+        const [glow, ring] = [stage.add(lit, wing, 3), stage.add(echo, wing, 4)];
+        for (const mesh of [glow, ring]) {
+          mesh.position.set(...HUB);
+          mesh.rotation.y = 0.39;
+        }
+        return [{ s, glow, ring }];
+      });
+      return ({ up, blow, t, side }) => {
+        for (const { s, glow, ring } of both) {
+          const mine = side === 0 || s === side;
+          glow.visible = mine && up + blow > 0.05;
+          glow.material.opacity = Math.max(rise(up, 0.05, 0.5), blow);
+          glow.scale.setScalar(0.8 + 0.25 * up + Math.sin(t * 6) * 0.03 * up);
+          ring.visible = mine && blow > 0;
+          ring.scale.setScalar(1 + 1.9 * (1 - blow));
+          ring.material.opacity = rise(blow, 0, 0.6);
         }
       };
     },
@@ -332,6 +476,33 @@ const MOB_POSES: Partial<Record<EnemyArchetype, FoeGesture['pose']>> = {
     rig.body.scale.x *= 1 - 0.12 * blow;
     wings(rig, 0.7 * up - 0.4 * blow, 1 + 0.35 * up);
   },
+  // Swells up like a balloon with fins and tail spread, then lets everything out in one jet and is pushed back
+  puffer_pearl(rig, { up, blow, t }) {
+    const full = 0.34 * up;
+    const flat = 0.24 * blow;
+    rig.body.scale.x *= 1 + full - flat;
+    rig.body.scale.y *= 1 + full * 0.9 - flat;
+    rig.body.scale.z *= 1 + full + 0.1 * blow;
+    rig.body.position.y += 0.05 * up + 0.12 * blow;
+    rig.body.position.z += 0.1 * up - 0.34 * Math.sin(Math.PI * Math.min(1, blow * 1.1));
+    rig.body.rotation.x -= 0.16 * up - 0.12 * blow;
+    rig.body.rotation.z += Math.sin(t * 34) * 0.035 * Math.max(0, up - 0.5);
+    wings(rig, 0.45 * up - 0.7 * blow, 1 + 0.2 * up);
+    rig.tails?.forEach((tail) => tail.scale.multiplyScalar(1 + 0.25 * up - 0.15 * blow));
+  },
+  // Lifts its rear and shakes the bell high over its head, then swings it down at the floor
+  bell_larva(rig, { up, blow, t }) {
+    const shake = Math.sin(t * 27) * Math.max(0, up - 0.25);
+    rig.body.rotation.x += 0.2 * up - 0.1 * blow;
+    rig.body.position.y += 0.1 * up + 0.16 * Math.sin(Math.PI * blow);
+    rig.body.position.z += 0.24 * blow - 0.06 * up;
+    rig.body.rotation.z += shake * 0.05;
+    rig.tails?.forEach((tail) => {
+      tail.rotation.x += 0.62 * blow - 0.16 * up;
+      tail.rotation.z += shake * 0.3;
+      tail.scale.multiplyScalar(1 + 0.24 * up + 0.12 * blow);
+    });
+  },
   // Rears up with a full chest and open wings, then throws the head forward and spits
   drake_ash(rig, { up, blow }) {
     rig.body.rotation.x += 0.34 * blow - 0.34 * up;
@@ -371,6 +542,17 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
     if (archetype === 'wisp_storm') {
       body.position.y += 2.3 * away;
       body.position.x += Math.sin(k * 7) * 0.22 * side;
+    } else if (archetype === 'puffer_pearl') {
+      // Lets the air out and whirls away like a loose balloon
+      const thin = 1 - 0.3 * rise(k, 0, 0.5);
+      body.scale.x *= thin;
+      body.scale.y *= thin;
+      body.rotation.y += side * 1.2 * rise(k, 0, 0.3);
+      body.rotation.z += Math.sin(k * 19) * 0.45;
+      body.position.x += side * 1.5 * away + Math.sin(k * 13) * 0.24;
+      body.position.y += 1.7 * away + Math.cos(k * 13) * 0.16 - 0.16;
+      body.position.z -= 0.5 * away;
+      wings(rig, Math.sin(k * 44) * 0.6, 1);
     } else if (archetype === 'drake_ash') {
       body.rotation.y += side * 2.3 * rise(k, 0, 0.3);
       body.position.set(body.position.x + side * 1.9 * away, body.position.y + 1.7 * away, -1 * away);
@@ -486,7 +668,7 @@ export class FoeMove {
   private show?: (b: Beat) => void;
   private wave?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
-  private readonly beat: Beat = { up: 0, blow: 0, t: 0 };
+  private readonly beat: Beat = { up: 0, blow: 0, t: 0, side: 0 };
   /** The mob's everyday attack, which no warning announces */
   private readonly lesser: ReadyBeat = { ready: 0, hit: 0 };
   /** The warning that falls next */
@@ -544,6 +726,11 @@ export class FoeMove {
     for (const w of warnings) if (w.sourceUid === e.uid && (!next || w.duration - w.elapsed < next.duration - next.elapsed)) next = w;
     const fell = this.pending !== undefined && !warnings.some((w) => w.id === this.pending);
     this.pending = next?.id;
+    // The side stays with the body until the blow it belongs to is over
+    if (next && !fell && now - this.landedAt >= this.weight.back * BACK_EASE) {
+      const off = (next.x + (next.x2 ?? next.x)) / 2 - ARENA_W / 2;
+      b.side = Math.abs(off) < ARENA_W * 0.06 ? 0 : Math.sign(off);
+    }
 
     if (e.enraged && !this.furious) this.roarAt = now;
     this.furious = e.enraged;
@@ -585,7 +772,7 @@ export class FoeMove {
     if (!still) {
       if (loud > 0) roar(this.rig, loud, b.t);
       const { ready, hit } = this.lesser;
-      const pose = this.busy > 0 || ready + hit === 0 ? b : { up: LESSER * ready * (1 - hit), blow: LESSER * hit, t: b.t };
+      const pose = this.busy > 0 || ready + hit === 0 ? b : { up: LESSER * ready * (1 - hit), blow: LESSER * hit, t: b.t, side: 0 };
       if (pose.up + pose.blow > 0) this.act(pose);
     }
     if (!this.gesture.build) return;
@@ -599,7 +786,7 @@ export class FoeMove {
 
     const stage = (this.stage ??= this.prepare());
     // Without motion the effect only fades in as the blow gets closer
-    this.show?.(!active ? { up: 0, blow: 0, t: b.t } : still ? { up: b.up > 0 ? 1 : 0, blow: b.blow > 0 ? 1 : 0, t: 0 } : b);
+    this.show?.(!active ? { up: 0, blow: 0, t: b.t, side: b.side } : still ? { up: b.up > 0 ? 1 : 0, blow: b.blow > 0 ? 1 : 0, t: 0, side: b.side } : b);
     if (still) stage.fade(this.busy);
     if (this.wave) {
       this.wave.scale.setScalar(still ? 1 : 0.5 + 0.9 * howl);

@@ -1,0 +1,178 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection playerSaves (ID: {userId} == request.auth.uid) -> fields:
+//   ownerId: string (required, immutable, == userId, size 1..128)
+//   displayName: string (required, size 1..80)
+//   crystals: int (required, 0..9999999)
+//   essence: int (required, 0..9999999)
+//   towerBestFloor: int (required, 0..999)
+//   pityEpic: int (required, 0..10)
+//   pityLegend: int (required, 0..60)
+//   totalSummons: int (required, 0..1000000)
+//   owned: map (required, size 1..24, keys subset of valid creature IDs)
+//   relics: map (required, size 0..6, keys subset of valid relic IDs)
+//   equippedRelics: map (required, size 0..24, keys subset of valid creature IDs)
+//   squad: list (required, exact size 4, unique entries, all valid creature IDs)
+//   guardian: string (required, valid creature ID)
+//   clearedStages: list (required, size <= 20, unique entries)
+//   discoveredCombos: list (required, size <= 50, unique entries)
+//   muted: bool (required)
+//   updatedAt: string (required, ISO-8601 timestamp, size 10..40)
+//
+// Access Matrix:
+// Collection playerSaves/{userId} ->
+//   get: owner only (request.auth.uid == userId);
+//   list: denied (private per-user save documents, no collection enumeration);
+//   create: owner only (ownerId == userId == request.auth.uid, full schema validation);
+//   update: owner only (ownerId immutable, full schema validation on all mutable gameplay fields);
+//   delete: owner only (request.auth.uid == userId).
+// All other paths: denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidPlayerSave(data) {
+      let allowedFields = [
+        'ownerId',
+        'displayName',
+        'crystals',
+        'essence',
+        'towerBestFloor',
+        'pityEpic',
+        'pityLegend',
+        'totalSummons',
+        'owned',
+        'relics',
+        'equippedRelics',
+        'squad',
+        'guardian',
+        'clearedStages',
+        'discoveredCombos',
+        'muted',
+        'updatedAt'
+      ];
+      let validCreatures = [
+        'kitsune_sol',
+        'zephyra',
+        'glacius',
+        'voltlynx',
+        'aurelion',
+        'ignis_rex',
+        'tsukimi',
+        'raijin_kiba',
+        'sylphina',
+        'pyropup',
+        'coralli',
+        'lumina',
+        'kirion',
+        'nerissa',
+        'noctis',
+        'mochi',
+        'rokuro',
+        'kaze',
+        'salamira',
+        'kuro',
+        'pinguito',
+        'folhito',
+        'nimbus',
+        'zizi'
+      ];
+      let validRelics = [
+        'ruby_solar',
+        'sapphire_prisma',
+        'emerald_vital',
+        'topaz_breaker',
+        'amethyst_tactic',
+        'diamond_titan'
+      ];
+      return hasRequiredFields(data, allowedFields)
+        && hasOnlyAllowedFields(data, allowedFields)
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.displayName is string
+        && data.displayName.size() > 0
+        && data.displayName.size() <= 80
+        && data.crystals is int
+        && data.crystals >= 0
+        && data.crystals <= 9999999
+        && data.essence is int
+        && data.essence >= 0
+        && data.essence <= 9999999
+        && data.towerBestFloor is int
+        && data.towerBestFloor >= 0
+        && data.towerBestFloor <= 999
+        && data.pityEpic is int
+        && data.pityEpic >= 0
+        && data.pityEpic <= 10
+        && data.pityLegend is int
+        && data.pityLegend >= 0
+        && data.pityLegend <= 60
+        && data.totalSummons is int
+        && data.totalSummons >= 0
+        && data.totalSummons <= 1000000
+        && data.owned is map
+        && data.owned.size() >= 1
+        && data.owned.size() <= 24
+        && data.owned.keys().hasOnly(validCreatures)
+        && data.relics is map
+        && data.relics.size() <= 6
+        && data.relics.keys().hasOnly(validRelics)
+        && data.equippedRelics is map
+        && data.equippedRelics.size() <= 24
+        && data.equippedRelics.keys().hasOnly(validCreatures)
+        && data.squad is list
+        && data.squad.size() == 4
+        && data.squad.toSet().size() == 4
+        && data.squad.hasOnly(validCreatures)
+        && data.guardian is string
+        && data.guardian in validCreatures
+        && data.clearedStages is list
+        && data.clearedStages.size() <= 20
+        && data.clearedStages.toSet().size() == data.clearedStages.size()
+        && data.discoveredCombos is list
+        && data.discoveredCombos.size() <= 50
+        && data.discoveredCombos.toSet().size() == data.discoveredCombos.size()
+        && data.muted is bool
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 10
+        && data.updatedAt.size() <= 40;
+    }
+
+    match /playerSaves/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidPlayerSave(request.resource.data);
+      allow update: if isOwner(userId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidPlayerSave(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

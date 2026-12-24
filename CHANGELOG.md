@@ -1,4 +1,4 @@
-﻿# Histórico de alterações
+# Histórico de alterações
 
 ## Em preparação
 
@@ -34,3 +34,25 @@
 - Os dez heróis fecham os olhos de alegria na vitória e ficam com olhos tontos ao cair, com peças novas do 3D Builds e as mesmas chamadas de desenho. Falta testar no celular.
 - Com pouca vida, os heróis se curvam mais e ficam com as pálpebras caídas, com peças novas do 3D Builds. O zoom do golpe final diminuiu, a base dos chefes congelados ficou mais escura e o retrato do orbe não some enquanto carrega. Falta testar no celular.
 - Vistoria jogando as nove fases e cinco andares da Torre: o guardião fica ao lado do chefe em vez de na frente dele, a câmera da vitória recua para mostrar a equipe, e os feixes, o véu escuro e o aviso de golpe saem de cena quando a luta termina. Na vitória, o letreiro fica fixo no alto, a dica e os números somem e um guardião chamado no último golpe já aparece de pé. As posições do motor não mudaram. Falta testar no celular.
+- Modelos do capítulo 4: Baiacu de Pérola (`puffer_pearl`) e Náuria (`boss_nauria`), com gestos próprios. O lado da faixa de maré decide a nadadeira que Náuria ergue. Na última onda, todos os ajudantes se despedem, mesmo mais de cinco. Falta testar em celular real.
+- Modelo do Kirion, primeiro herói de quatro patas, com rostos, poses, chegada "Bosque de Raios" e cena de invocação. Ainda não aparece para o jogador. Falta testar em celular real.
+- Kirion retocado para ficar mais fiel à prancha: galhada larga com chanfros, olhos amendoados, focinho comprido, patas finas, juba e cauda em três tons e pingente maior. O arquivo ficou menor. `montar.mjs` ganhou a opção `soft`, que solda as mechas antes de simplificar.
+- Rosto do Kirion refeito de frente: olhos grandes e abertos, linha de cima fina que termina no cílio e raios da bochecha menores, longe do focinho.
+- Se o download de um cenário 3D travar, o jogo volta a pedir o arquivo, com a mesma regra das criaturas (`src/game/meshDownloads.ts`).
+- Nerissa em 3D completa: modelo retocado (cabelo em mechas, perfil, gola, forro com faixas), parada, ataque, dano, técnica "Valsa da Ressaca", vitória, retrato e cena de invocação. Não aparece para o jogador: falta liberar o id e testar em celular. O manto usa a opção `drape`, que só balança as asas de leve.
+- Noctis em 3D completo: modelo retocado (sobrancelhas finas, cabeça redonda, monóculo e luneta), parado, ataque, dano, técnica "Paralaxe", nocaute, vitória, retrato e cena de invocação. Não aparece para o jogador: falta liberar o id e testar em celular.
+- Cena de invocação da Nerissa: a arraia de fundo ficou mais alta, curva e transparente, para não se confundir com a crista.
+- Mochi ganhou modelo revisado, com bolha ao lado, orelhas em gota e pingente visível de perfil, e também animações, técnica Lua de Ninar, retrato e cena de invocação. Continua desligada para o jogador. A receita dos modelos ganhou `place` e `turn`, para figuras deitadas ou viradas sobre um apoio.
+- Fases 10 a 15 com luz própria (`STAGE_LOOKS` em `src/game/arenaScenery.ts`): mata no horizonte do Bosque dos Uivos e do Eco da Matilha, raios no Campo dos Trovões, e a rachadura do capítulo 3 segue `chapterOfStage`. O capitão que fecha uma fase sem chefe é maior (1,7 contra 1,42 do minichefe da onda 3) e ganha câmera na chegada e na vitória; com movimento reduzido ele fica em cena, livre, até o fim.
+- Capítulo 4 com arena de mar própria (`arenaSeaMesh.ts`, `SEA_STAGES` em `arenaScenery.ts`): gruta, conchas gigantes, arcos de coral, parede de água e o farol da fase 20, que acende na vitória. A barra do alto mostra dois líderes ao mesmo tempo.
+- Corrigido em `montar.mjs` um defeito que quebrava o contorno de algumas malhas; 13 modelos foram gerados de novo a partir das mesmas peças. O contorno muda no Golem de Musgo, no Raijin Kiba e no Ignis Rex; os outros ficam iguais na tela.
+- Anel de Eco (capítulo 5): só a faixa fica vermelha e hachurada, enche até a hora do golpe, e o centro livre tem um sinal de certo. Congelado fica azul; com o escudo quebrado, parte-se com borda dourada.
+- Textos da batalha: anúncios centrais mantêm cor e contorno até o fim, saem em 0,12 s e não se encostam; números de dano em rajada se espalham sem cobrir a barra de vida; durante uma dica do tutorial, o nome da técnica no canto não aparece.
+- Lagarta de Guizo e Élia ganharam modelos e gestos próprios (`bellLarvaMesh.ts`, `bossEliaMesh.ts`). A Lagarta ergue e sacode o guizo; Élia abre a asa do lado do anel e, na fúria, as duas. Modelos aprovados para o capítulo 5, ainda desligado. Falta testar em celular real.
+- Cinco cenários do Observatório (fases 21 a 25) em um só arquivo, `arenaHomeMesh.ts`, baixado só com o capítulo 5 ligado. O farol da fase 25 acende na vitória. A conversão dos modelos ganhou `flat`, que guarda só a frente dos recortes planos. Falta testar em celular real.
+- A rachadura no rosto da Élia e da Náuria some antes de os olhos se acalmarem, sem cruzar a testa na libertação.
+- A abertura ganhou a opção de rever nos Ajustes e suporte ao vídeo de 12 segundos, ainda em produção. Se a reprodução falhar no início, a animação 2D assume. Uma interrupção a partir de dois segundos permite retomar em silêncio por até 1,5 segundo antes de devolver o controle.
+- A expansão está desligada. O ensaio reúne Kirion, Nerissa, Noctis, a história e as cinco batalhas de A Estrela que Respondeu, os desafios de estrelas, a Jornada e o Passe da Maré. A temporada ainda não tem data.
+- O marco de 45 estrelas mostra a evolução efetivamente recebida. Ao escolher uma criatura já no máximo, o resgate informa a Essência concedida.
+- O salvamento local do convidado conserva campos da expansão ao voltar para uma versão sem o conteúdo ativo.
+- Abertura com o vídeo final de 12 s, sem áudio no arquivo. Rokuro e Kaze ganharam modelos 3D a partir das pranchas, ainda sem técnica, retrato nem cena de invocação e desligados para o jogador. Falta medir o desempenho no celular.

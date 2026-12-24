@@ -1,0 +1,11 @@
+// Publicar as regras v2 antes de ligar. Depois de lançada, não desligue: quem já tem herói ou fase nova
+// deixaria de conseguir salvar na conta (as regras recusam apagar). Corrija e lance por cima.
+export const EXPANSION = false;
+export const SEASON_START: string | null = null;
+export const EXPANSION_HEROES = ['kirion', 'nerissa', 'noctis'] as const;
+export type ExpansionHero = (typeof EXPANSION_HEROES)[number];
+
+export function releaseRoster<T>(source: Record<ExpansionHero, T>) {
+  const ids = EXPANSION ? EXPANSION_HEROES : [];
+  return Object.fromEntries(ids.map((id) => [id, source[id]])) as Record<ExpansionHero, T>;
+}

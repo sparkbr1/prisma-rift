@@ -1,8 +1,12 @@
+import { EXPANSION, releaseRoster } from './release';
+import { NEW_HEROES } from './newHeroes';
+import { CHAPTER5, CHAPTER5_STAGES } from './chapter5';
 import type {
   CreatureDef,
   CreatureVisualId,
   ElementType,
   EnemyArchetype,
+  Rarity,
   RelicDef,
   RelicId,
   ResonanceComboDef,
@@ -10,6 +14,7 @@ import type {
   SaveState,
   MobVariant, StageRule, StageDef,
 } from './types';
+import { sanitizeProgress } from './progress';
 
 export const ELEMENT_META: Record<
   ElementType,
@@ -124,7 +129,7 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     lobbyQuote: 'O céu está límpido hoje! Perfeito para encadear um Elo Tríplice!',
     expression: 'cheerful',
     passiveName: 'Corrente Ascendente',
-    passiveDesc: 'Gera Prisma 30% mais rápido e acelera aliados próximos após um Elo.',
+    passiveDesc: 'Ganha mais Prisma por ataque e, quando participa de um Elo, acelera todo o time por 4,5 s.',
     primaryColor: '#10b981',
     secondaryColor: '#ecfdf5',
     accentColor: '#34d399',
@@ -170,7 +175,7 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     lobbyQuote: 'Quer ver velocidade de verdade? Conecta meu Prisma num Elo!',
     expression: 'cool',
     passiveName: 'Salto Voltaico',
-    passiveDesc: 'Alta cadência elétrica; amplifica em +25% o dano final de Elos.',
+    passiveDesc: 'Ataca muito rápido e aumenta em 25% o dano dos Elos de que participa.',
     primaryColor: '#f59e0b',
     secondaryColor: '#fefce8',
     accentColor: '#38bdf8',
@@ -193,7 +198,7 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     lobbyQuote: 'Acumule três Elos e abra o Portal — minhas asas protegerão todos.',
     expression: 'imperial',
     passiveName: 'Alvorada Prismática',
-    passiveDesc: 'Ao surgir do Portal, explode em luz dourada e concede escudo a todo o time.',
+    passiveDesc: 'Ao surgir do Portal, explode em luz dourada, cura o time e dá escudo a todos.',
     primaryColor: '#f59e0b',
     secondaryColor: '#fffbeb',
     accentColor: '#38bdf8',
@@ -216,7 +221,7 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     lobbyQuote: 'Um imperador não teme a Torre do Eco. Vamos reduzir tudo a brasa!',
     expression: 'imperial',
     passiveName: 'Coroa Solar',
-    passiveDesc: 'Ataques perfuram inimigos em linha e causam explosões solares em Elos.',
+    passiveDesc: 'Os ataques atravessam os inimigos em linha e deixam todos em chamas.',
     primaryColor: '#dc2626',
     secondaryColor: '#fef3c7',
     accentColor: '#f97316',
@@ -262,7 +267,7 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     lobbyQuote: 'Os chefes rugem... mas o trovão responde mais alto. Vamos à batalha!',
     expression: 'imperial',
     passiveName: 'Armadura de Trovão',
-    passiveDesc: 'Tanque lendário que cria escudo elétrico e contra-ataca com raios.',
+    passiveDesc: 'Começa a luta com um escudo elétrico e atrai os ataques para proteger o time.',
     primaryColor: '#eab308',
     secondaryColor: '#1e3a5f',
     accentColor: '#fde047',
@@ -285,7 +290,7 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     lobbyQuote: 'Chame-me pelo Portal e eu varrerei toda a arena com o ciclone!',
     expression: 'serene',
     passiveName: 'Ciclone Celestial',
-    passiveDesc: 'Puxa todos os inimigos para o centro do portal e recarrega +40% Prisma dos aliados.',
+    passiveDesc: 'Atrai os inimigos para perto do Portal e dá +40 de Prisma aos aliados.',
     primaryColor: '#059669',
     secondaryColor: '#ecfdf5',
     accentColor: '#a3e635',
@@ -308,7 +313,7 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     lobbyQuote: 'Bora treinar, Invocador! Se me der uma Relíquia eu fico ainda mais forte!',
     expression: 'cheerful',
     passiveName: 'Pelagem de Brasa',
-    passiveDesc: 'Absorve golpes frontais e aquece aliados próximos com bônus de ataque.',
+    passiveDesc: 'Reduz o dano sofrido em 25% e, enquanto está de pé, aumenta em 10% os ataques dos aliados.',
     primaryColor: '#ea580c',
     secondaryColor: '#ffedd5',
     accentColor: '#facc15',
@@ -354,11 +359,12 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     lobbyQuote: 'Sinto uma energia dourada no Portal hoje... que tal testar sua sorte?',
     expression: 'serene',
     passiveName: 'Faro Estelar',
-    passiveDesc: 'Cura o aliado mais ferido a cada 4 ataques e turbina combos de Éter.',
+    passiveDesc: 'A cada 4 ataques, cura o aliado mais ferido.',
     primaryColor: '#f59e0b',
     secondaryColor: '#fef9c3',
     accentColor: '#38bdf8',
   },
+  ...releaseRoster<CreatureDef>(NEW_HEROES),
 };
 
 export const CREATURE_LIST: CreatureDef[] = Object.values(CREATURES);
@@ -595,54 +601,85 @@ export const MOB_VARIANTS: Record<
   gigante: { name: 'Gigante', desc: 'Muita vida e golpe pesado, porém lento.', color: '#c084fc', size: 1.35, hp: 1.9, atk: 1.35, speed: 0.7, attackRate: 0.8, breakShield: 0 },
 };
 
-export const STAGES: StageDef[] = [
+/** Em ordem de história. O id é a chave do save e nunca muda: as fases 10 a 15 entraram no meio dos capítulos. */
+const BASE_STAGES: StageDef[] = [
   {
     id: 1,
     name: 'Planície de Brisa',
-    subtitle: 'Fenda 1-1 · 5 Ondas · Tático',
+    subtitle: 'Fenda 1-1 · 5 Ondas · Primeiros passos',
     theme: 'meadow',
     difficulty: 1,
-    rewardFirst: 640,
-    rewardRepeat: 180,
-    essenceReward: 220,
+    rewardFirst: 480,
+    rewardRepeat: 40,
+    essenceReward: 200,
     bossName: 'Golem de Musgo',
     tip: 'Quebre o escudo azul com Técnicas e Elos: isso interrompe o golpe do chefe!',
-    statScale: 0.9,
-    atkScale: 2.4,
+    recommendedLevel: 1,
+    statScale: 0.6,
+    atkScale: 0.55,
     miniBoss: 'Alfa da Matilha',
     waves: [
-      [{ archetype: 'slime_moss', count: 3 }],
+      [{ archetype: 'slime_moss', count: 2 }],
+      [{ archetype: 'wolf_ember', count: 2 }],
       [
+        { archetype: 'wolf_ember', count: 1 },
+        { archetype: 'slime_moss', count: 1 },
+      ],
+      [{ archetype: 'crab_frost', count: 2 }],
+      [{ archetype: 'golem_moss', count: 1, isBoss: true }],
+    ],
+  },
+  {
+    id: 10,
+    name: 'Bosque dos Uivos',
+    subtitle: 'Fenda 1-2 · 5 Ondas · Matilha',
+    theme: 'meadow',
+    difficulty: 1,
+    rewardFirst: 320,
+    rewardRepeat: 40,
+    essenceReward: 210,
+    bossName: 'Mãe da Matilha',
+    tip: 'A Mãe avança em linha reta. Arraste quem estiver na faixa para o lado!',
+    recommendedLevel: 2,
+    statScale: 1.9,
+    atkScale: 3.4,
+    miniBoss: 'Batedor Cinzento',
+    waves: [
+      [
+        { archetype: 'wolf_ember', count: 3 },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 2, variant: 'veloz' },
         { archetype: 'slime_moss', count: 2 },
-        { archetype: 'wolf_ember', count: 2 },
       ],
       [
         { archetype: 'wolf_ember', count: 3 },
-        { archetype: 'slime_moss', count: 2 },
+        { archetype: 'wisp_storm', count: 1 },
       ],
       [
-        { archetype: 'crab_frost', count: 2 },
+        { archetype: 'slime_moss', count: 2, variant: 'gigante' },
+        { archetype: 'wolf_ember', count: 2 },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 1, isCaptain: true, name: 'Mãe da Matilha' },
         { archetype: 'wolf_ember', count: 2, variant: 'veloz' },
-      ],
-      [
-        { archetype: 'golem_moss', count: 1, isBoss: true },
-        { archetype: 'slime_moss', count: 2 },
       ],
     ],
   },
   {
     id: 2,
     name: 'Lago de Cristal',
-    subtitle: 'Fenda 1-2 · 5 Ondas · Arconte & Gelo',
+    subtitle: 'Fenda 1-3 · 5 Ondas · Arconte & Gelo',
     theme: 'crystal',
     difficulty: 2,
-    rewardFirst: 800,
-    rewardRepeat: 240,
-    essenceReward: 320,
+    rewardFirst: 480,
+    rewardRepeat: 40,
+    essenceReward: 230,
     bossName: 'Arconte de Cristal',
     tip: 'Destrua os Cristais Curativos invocados pelo Arconte antes que ele regenere vida!',
-    statScale: 1.4,
-    atkScale: 3.6,
+    recommendedLevel: 3,
+    statScale: 2.6,
+    atkScale: 4.7,
     miniBoss: 'Carapaça Antiga',
     waves: [
       [
@@ -668,18 +705,58 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
+    id: 11,
+    name: 'Escadaria de Cinzas',
+    subtitle: 'Fenda 1-4 · 5 Ondas · Guardiões',
+    theme: 'altar',
+    difficulty: 2,
+    rewardFirst: 320,
+    rewardRepeat: 40,
+    essenceReward: 240,
+    bossName: 'Sentinela de Cinzas',
+    tip: 'A Sentinela mergulha em quem está parado. Mova o alvo quando o círculo aparecer!',
+    recommendedLevel: 4,
+    statScale: 3.7,
+    atkScale: 6.6,
+    miniBoss: 'Vigia do Degrau',
+    waves: [
+      [
+        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'slime_moss', count: 2 },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'wolf_ember', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'wisp_storm', count: 2 },
+      ],
+      [
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+        { archetype: 'drake_ash', count: 2 },
+      ],
+      [
+        { archetype: 'drake_ash', count: 1, isCaptain: true, name: 'Sentinela de Cinzas' },
+        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'wisp_storm', count: 1 },
+      ],
+    ],
+  },
+  {
     id: 3,
     name: 'Altar do Dragão Solar',
-    subtitle: 'Fenda 1-3 · 5 Ondas · Chefe Supremo',
+    subtitle: 'Fenda 1-5 · 5 Ondas · Chefe Supremo',
     theme: 'altar',
     difficulty: 3,
-    rewardFirst: 1200,
-    rewardRepeat: 360,
-    essenceReward: 480,
+    rewardFirst: 3200,
+    rewardRepeat: 40,
+    essenceReward: 270,
     bossName: 'Drakon Solar',
     tip: 'Guarde um Elo para quando o peito do Drakon acender: quebrar o escudo corta o golpe!',
-    statScale: 1.9,
-    atkScale: 4.4,
+    recommendedLevel: 5,
+    statScale: 4.6,
+    atkScale: 7.4,
     miniBoss: 'Guarda do Altar',
     waves: [
       [
@@ -712,9 +789,9 @@ export const STAGES: StageDef[] = [
     subtitle: 'Fenda 2-1 · 5 Ondas · Gelo',
     theme: 'meadow',
     difficulty: 2,
-    rewardFirst: 800,
-    rewardRepeat: 240,
-    essenceReward: 480,
+    rewardFirst: 480,
+    rewardRepeat: 40,
+    essenceReward: 300,
     bossName: 'Serpente Glacial',
     tip: 'As técnicas demoram mais aqui. Ligue aliados sempre que o Prisma encher!',
     rule: {
@@ -723,8 +800,9 @@ export const STAGES: StageDef[] = [
       prismaMult: 1.3,
       skillRechargeMult: 0.8,
     },
-    statScale: 2.6,
-    atkScale: 6,
+    recommendedLevel: 7,
+    statScale: 10.59,
+    atkScale: 17.13,
     miniBoss: 'Pinça Boreal',
     waves: [
       [
@@ -750,14 +828,58 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
-    id: 5,
-    name: 'Gruta das Gêmeas',
-    subtitle: 'Fenda 2-2 · 5 Ondas · Dois Chefes',
+    id: 12,
+    name: 'Ponte de Geada',
+    subtitle: 'Fenda 2-2 · 5 Ondas · Travessia',
     theme: 'crystal',
     difficulty: 2,
-    rewardFirst: 1000,
-    rewardRepeat: 300,
-    essenceReward: 560,
+    rewardFirst: 400,
+    rewardRepeat: 40,
+    essenceReward: 320,
+    bossName: 'Guardião da Ponte',
+    tip: 'Quase todos aqui têm escudo. Técnicas e Elos quebram; ataque comum só arranha!',
+    rule: {
+      name: 'Gelo Fino',
+      desc: 'Inimigos são 15% mais rápidos. Prisma enche 15% mais rápido.',
+      enemySpeedMult: 1.15,
+      prismaMult: 1.15,
+    },
+    recommendedLevel: 8,
+    statScale: 11.53,
+    atkScale: 17.8,
+    miniBoss: 'Pinça Rachada',
+    waves: [
+      [
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+        { archetype: 'wisp_storm', count: 2 },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 3, variant: 'veloz' },
+        { archetype: 'crab_frost', count: 1, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'crab_frost', count: 3 },
+        { archetype: 'wisp_storm', count: 2 },
+      ],
+      [
+        { archetype: 'slime_moss', count: 2, variant: 'blindado' },
+        { archetype: 'drake_ash', count: 2 },
+      ],
+      [
+        { archetype: 'crab_frost', count: 1, isCaptain: true, name: 'Guardião da Ponte' },
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+      ],
+    ],
+  },
+  {
+    id: 5,
+    name: 'Gruta das Gêmeas',
+    subtitle: 'Fenda 2-3 · 5 Ondas · Dois Chefes',
+    theme: 'crystal',
+    difficulty: 2,
+    rewardFirst: 480,
+    rewardRepeat: 40,
+    essenceReward: 340,
     bossName: 'Serpentes Gêmeas',
     tip: 'Quebre o escudo de uma serpente por vez e guarde o Guardião para as duas juntas!',
     rule: {
@@ -765,8 +887,9 @@ export const STAGES: StageDef[] = [
       desc: 'Gelo cai de tempos em tempos. Saia do círculo e ganhe Prisma na esquiva.',
       hazard: { every: 8, radius: 58, warning: 1.7, damage: 260, color: '#06b6d4' },
     },
-    statScale: 2.5,
-    atkScale: 6,
+    recommendedLevel: 9,
+    statScale: 10.12,
+    atkScale: 14.69,
     miniBoss: 'Escavador da Gruta',
     waves: [
       [
@@ -791,14 +914,57 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
+    id: 13,
+    name: 'Campo dos Trovões',
+    subtitle: 'Fenda 2-4 · 5 Ondas · Tempestade',
+    theme: 'meadow',
+    difficulty: 3,
+    rewardFirst: 400,
+    rewardRepeat: 40,
+    essenceReward: 370,
+    bossName: 'Centelha Mestra',
+    tip: 'A Centelha mira dois aliados de uma vez. Separe o time antes do raio!',
+    rule: {
+      name: 'Chão Eletrizado',
+      desc: 'Raios caem no campo. Orbes aparecem 50% mais.',
+      orbRateMult: 1.5,
+      hazard: { every: 9, radius: 54, warning: 1.6, damage: 250, color: '#eab308' },
+    },
+    recommendedLevel: 11,
+    statScale: 11.83,
+    atkScale: 16.59,
+    miniBoss: 'Faísca Errante',
+    waves: [
+      [
+        { archetype: 'wisp_storm', count: 3, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 2, variant: 'explosivo' },
+        { archetype: 'wisp_storm', count: 2 },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 3 },
+        { archetype: 'slime_moss', count: 2, variant: 'gigante' },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'wisp_storm', count: 2, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 1, isCaptain: true, name: 'Centelha Mestra' },
+        { archetype: 'wisp_storm', count: 3, variant: 'veloz' },
+      ],
+    ],
+  },
+  {
     id: 6,
     name: 'Olho da Tempestade',
-    subtitle: 'Fenda 2-3 · 5 Ondas · Chefe Supremo',
+    subtitle: 'Fenda 2-5 · 5 Ondas · Chefe Supremo',
     theme: 'crystal',
     difficulty: 3,
-    rewardFirst: 1200,
-    rewardRepeat: 360,
-    essenceReward: 640,
+    rewardFirst: 960,
+    rewardRepeat: 40,
+    essenceReward: 410,
     bossName: 'Soberano da Tempestade',
     tip: 'Os raios caem mais rápido que o gelo. Esquive no limite para contra-atacar!',
     rule: {
@@ -807,8 +973,9 @@ export const STAGES: StageDef[] = [
       prismaMult: 1.2,
       hazard: { every: 6.5, radius: 52, warning: 1.45, damage: 240, color: '#eab308' },
     },
-    statScale: 3.2,
-    atkScale: 5.8,
+    recommendedLevel: 12,
+    statScale: 11.98,
+    atkScale: 16.12,
     miniBoss: 'Asa do Trovão',
     waves: [
       [
@@ -838,9 +1005,9 @@ export const STAGES: StageDef[] = [
     subtitle: 'Fenda 3-1 · 5 Ondas · Eco',
     theme: 'meadow',
     difficulty: 2,
-    rewardFirst: 1000,
-    rewardRepeat: 300,
-    essenceReward: 640,
+    rewardFirst: 560,
+    rewardRepeat: 40,
+    essenceReward: 460,
     bossName: 'Eco do Golem',
     tip: 'Os orbes aparecem o tempo todo. Mova o time para buscar todos!',
     rule: {
@@ -849,8 +1016,9 @@ export const STAGES: StageDef[] = [
       orbRateMult: 2,
       enemySpeedMult: 1.2,
     },
-    statScale: 3.7,
-    atkScale: 7.5,
+    recommendedLevel: 14,
+    statScale: 11.21,
+    atkScale: 15.5,
     miniBoss: 'Alfa Esquecido',
     waves: [
       [
@@ -874,14 +1042,57 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
+    id: 14,
+    name: 'Eco da Matilha',
+    subtitle: 'Fenda 3-2 · 5 Ondas · Eco',
+    theme: 'meadow',
+    difficulty: 2,
+    rewardFirst: 480,
+    rewardRepeat: 40,
+    essenceReward: 490,
+    bossName: 'Eco da Mãe',
+    tip: 'Os ecos correm em bando. Congele ou atordoe antes que cerquem o time!',
+    rule: {
+      name: 'Lua Repetida',
+      desc: 'Inimigos são 25% mais rápidos. Técnicas recarregam 20% mais rápido.',
+      enemySpeedMult: 1.25,
+      skillRechargeMult: 1.2,
+    },
+    recommendedLevel: 15,
+    statScale: 12.55,
+    atkScale: 16.45,
+    miniBoss: 'Eco do Batedor',
+    waves: [
+      [
+        { archetype: 'wolf_ember', count: 4, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 2, variant: 'explosivo' },
+        { archetype: 'slime_moss', count: 3 },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 3 },
+        { archetype: 'drake_ash', count: 2 },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 2, variant: 'gigante' },
+        { archetype: 'wisp_storm', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 1, isCaptain: true, name: 'Eco da Mãe' },
+        { archetype: 'wolf_ember', count: 3, variant: 'veloz' },
+      ],
+    ],
+  },
+  {
     id: 8,
     name: 'Eco do Lago',
-    subtitle: 'Fenda 3-2 · 5 Ondas · Eco',
+    subtitle: 'Fenda 3-3 · 5 Ondas · Eco',
     theme: 'crystal',
     difficulty: 3,
-    rewardFirst: 1100,
-    rewardRepeat: 330,
-    essenceReward: 720,
+    rewardFirst: 560,
+    rewardRepeat: 40,
+    essenceReward: 520,
     bossName: 'Eco do Arconte',
     tip: 'Destrua o Cristal Curativo primeiro. As técnicas voltam bem mais rápido aqui!',
     rule: {
@@ -890,8 +1101,9 @@ export const STAGES: StageDef[] = [
       skillRechargeMult: 1.35,
       prismaMult: 0.85,
     },
-    statScale: 4,
-    atkScale: 7,
+    recommendedLevel: 16,
+    statScale: 13.29,
+    atkScale: 16.46,
     miniBoss: 'Reflexo da Carapaça',
     waves: [
       [
@@ -916,14 +1128,58 @@ export const STAGES: StageDef[] = [
     ],
   },
   {
-    id: 9,
-    name: 'A Noite Partida',
-    subtitle: 'Fenda 3-3 · 5 Ondas · Chefe Supremo',
+    id: 15,
+    name: 'Eco da Escadaria',
+    subtitle: 'Fenda 3-4 · 5 Ondas · Eco',
     theme: 'altar',
     difficulty: 3,
-    rewardFirst: 1400,
-    rewardRepeat: 360,
-    essenceReward: 800,
+    rewardFirst: 480,
+    rewardRepeat: 40,
+    essenceReward: 560,
+    bossName: 'Eco da Sentinela',
+    tip: 'Cinzas caem sem parar. Esquiva no limite enche o Prisma: transforme o perigo em Elo!',
+    rule: {
+      name: 'Chuva de Cinzas',
+      desc: 'Brasas caem com frequência. Prisma enche 20% mais rápido.',
+      prismaMult: 1.2,
+      hazard: { every: 7.5, radius: 54, warning: 1.55, damage: 300, color: '#f97316' },
+    },
+    recommendedLevel: 17,
+    statScale: 17.99,
+    atkScale: 20.56,
+    miniBoss: 'Eco do Vigia',
+    waves: [
+      [
+        { archetype: 'drake_ash', count: 2, variant: 'blindado' },
+        { archetype: 'wolf_ember', count: 2 },
+      ],
+      [
+        { archetype: 'drake_ash', count: 3 },
+        { archetype: 'wisp_storm', count: 2, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'drake_ash', count: 3 },
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2, variant: 'gigante' },
+        { archetype: 'drake_ash', count: 2, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'drake_ash', count: 1, isCaptain: true, name: 'Eco da Sentinela' },
+        { archetype: 'drake_ash', count: 3 },
+      ],
+    ],
+  },
+  {
+    id: 9,
+    name: 'A Noite Partida',
+    subtitle: 'Fenda 3-5 · 5 Ondas · Chefe Supremo',
+    theme: 'altar',
+    difficulty: 3,
+    rewardFirst: 1200,
+    rewardRepeat: 40,
+    essenceReward: 620,
     bossName: 'Eco de Drakon',
     tip: 'Tudo o que você aprendeu vale aqui: esquive, ligue aliados e chame o Guardião na quebra do escudo!',
     rule: {
@@ -932,8 +1188,9 @@ export const STAGES: StageDef[] = [
       prismaMult: 1.3,
       hazard: { every: 7, radius: 56, warning: 1.5, damage: 340, color: '#a855f7' },
     },
-    statScale: 4.6,
-    atkScale: 7.2,
+    recommendedLevel: 19,
+    statScale: 14.29,
+    atkScale: 16.33,
     miniBoss: 'Última Guarda',
     waves: [
       [
@@ -957,21 +1214,251 @@ export const STAGES: StageDef[] = [
       ],
     ],
   },
+  {
+    id: 16,
+    name: 'Baía dos Assobios',
+    subtitle: 'Fenda 4-1 · 5 Ondas · Maré',
+    theme: 'crystal',
+    difficulty: 2,
+    rewardFirst: 640,
+    rewardRepeat: 40,
+    essenceReward: 660,
+    bossName: 'Mestre dos Assobios',
+    tip: 'O Baiacu incha antes de soltar o jato. O jato é estreito: um passo para o lado basta!',
+    rule: {
+      name: 'Brisa Salgada',
+      desc: 'Técnicas recarregam 15% mais rápido.',
+      skillRechargeMult: 1.15,
+    },
+    recommendedLevel: 20,
+    statScale: 18.35,
+    atkScale: 20.2,
+    miniBoss: 'Baiacu Rouco',
+    waves: [
+      [
+        { archetype: 'puffer_pearl', count: 3 },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 2 },
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 3 },
+        { archetype: 'slime_moss', count: 2 },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 2, variant: 'gigante' },
+        { archetype: 'wisp_storm', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 1, isCaptain: true, name: 'Mestre dos Assobios' },
+        { archetype: 'puffer_pearl', count: 2, variant: 'veloz' },
+      ],
+    ],
+  },
+  {
+    id: 17,
+    name: 'Costa das Conchas',
+    subtitle: 'Fenda 4-2 · 5 Ondas · Maré',
+    theme: 'meadow',
+    difficulty: 2,
+    rewardFirst: 560,
+    rewardRepeat: 40,
+    essenceReward: 690,
+    bossName: 'Pinça de Coral',
+    tip: 'A Pinça ataca em cruz. Fique na diagonal dela!',
+    rule: {
+      name: 'Areia Movediça',
+      desc: 'Inimigos são 15% mais lentos, mas orbes aparecem 25% menos.',
+      enemySpeedMult: 0.85,
+      orbRateMult: 0.75,
+    },
+    recommendedLevel: 21,
+    statScale: 14.19,
+    atkScale: 16.25,
+    miniBoss: 'Concha Teimosa',
+    waves: [
+      [
+        { archetype: 'crab_frost', count: 2 },
+        { archetype: 'puffer_pearl', count: 2 },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 2, variant: 'explosivo' },
+        { archetype: 'wolf_ember', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'crab_frost', count: 3 },
+        { archetype: 'puffer_pearl', count: 2 },
+      ],
+      [
+        { archetype: 'crab_frost', count: 2, variant: 'gigante' },
+        { archetype: 'puffer_pearl', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'crab_frost', count: 1, isCaptain: true, name: 'Pinça de Coral' },
+        { archetype: 'puffer_pearl', count: 3 },
+      ],
+    ],
+  },
+  {
+    id: 18,
+    name: 'Recife das Portas',
+    subtitle: 'Fenda 4-3 · 5 Ondas · Duas Portas',
+    theme: 'crystal',
+    difficulty: 3,
+    rewardFirst: 720,
+    rewardRepeat: 40,
+    essenceReward: 720,
+    bossName: 'Guardiões das Portas',
+    tip: 'São dois minichefes. Ligue aliados para quebrar os dois escudos de uma vez!',
+    rule: {
+      name: 'A Pérola Responde',
+      desc: 'Prisma enche 25% mais rápido.',
+      prismaMult: 1.25,
+    },
+    recommendedLevel: 22,
+    statScale: 27.0,
+    atkScale: 27.79,
+    miniBoss: 'Vigia do Recife',
+    waves: [
+      [
+        { archetype: 'puffer_pearl', count: 3, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 2 },
+        { archetype: 'wisp_storm', count: 3 },
+      ],
+      [
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+        { archetype: 'puffer_pearl', count: 2 },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'puffer_pearl', count: 2, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 1, isCaptain: true, name: 'Porta da Vazante' },
+        { archetype: 'crab_frost', count: 1, isCaptain: true, name: 'Porta da Cheia' },
+      ],
+    ],
+  },
+  {
+    id: 19,
+    name: 'Mar Fechado',
+    subtitle: 'Fenda 4-4 · 5 Ondas · Correnteza',
+    theme: 'crystal',
+    difficulty: 3,
+    rewardFirst: 560,
+    rewardRepeat: 40,
+    essenceReward: 760,
+    bossName: 'Trovão das Ondas',
+    tip: 'Ondas batem de tempos em tempos. Guarde o Guardião para o fim!',
+    rule: {
+      name: 'Mar Bravo',
+      desc: 'Ondas batem no convés. Prisma enche 15% mais rápido.',
+      prismaMult: 1.15,
+      hazard: { every: 7.5, radius: 56, warning: 1.55, damage: 320, color: '#0ea5e9' },
+    },
+    recommendedLevel: 23,
+    statScale: 16.34,
+    atkScale: 17.86,
+    miniBoss: 'Espuma Bravia',
+    waves: [
+      [
+        { archetype: 'wisp_storm', count: 3, variant: 'veloz' },
+        { archetype: 'puffer_pearl', count: 1 },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 3, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 3 },
+        { archetype: 'drake_ash', count: 2 },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2, variant: 'gigante' },
+        { archetype: 'wisp_storm', count: 2, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 1, isCaptain: true, name: 'Trovão das Ondas' },
+        { archetype: 'puffer_pearl', count: 2, variant: 'blindado' },
+      ],
+    ],
+  },
+  {
+    id: 20,
+    name: 'A Passagem de Náuria',
+    subtitle: 'Fenda 4-5 · 5 Ondas · Chefe Supremo',
+    theme: 'crystal',
+    difficulty: 3,
+    rewardFirst: 1600,
+    rewardRepeat: 40,
+    essenceReward: 820,
+    bossName: 'Náuria',
+    tip: 'Ela ergue a nadadeira do lado que vai atacar. Ferida, ataca um lado e depois o outro: quebre o escudo para cortar a segunda onda!',
+    rule: {
+      name: 'Duas Marés',
+      desc: 'Prisma enche 20% mais rápido.',
+      prismaMult: 1.2,
+    },
+    recommendedLevel: 25,
+    statScale: 25.78,
+    atkScale: 26.57,
+    miniBoss: 'Última Escolta',
+    waves: [
+      [
+        { archetype: 'puffer_pearl', count: 3, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'crab_frost', count: 2, variant: 'gigante' },
+        { archetype: 'puffer_pearl', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'puffer_pearl', count: 3 },
+        { archetype: 'wisp_storm', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'puffer_pearl', count: 3, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'boss_nauria', count: 1, isBoss: true },
+        { archetype: 'puffer_pearl', count: 2 },
+      ],
+    ],
+  },
 ];
 
-/** O save aceita IDs de fase de 1 a 20 (sanitizeSaveData e firestore.rules). */
-/** Regras da Torre: giram a cada andar a partir do 3. Os andares múltiplos de 5 são especiais. */
-const TOWER_RULES: StageRule[] = STAGES.flatMap((s) => (s.rule ? [s.rule] : []));
+export const STAGES = EXPANSION ? [...BASE_STAGES, ...CHAPTER5_STAGES] : BASE_STAGES;
+
+/** Regras da Torre: giram a cada andar a partir do 3. Só as das 20 primeiras fases, para fase nova não mudar os andares. Os andares múltiplos de 5 são especiais. */
+const TOWER_RULES: StageRule[] = BASE_STAGES.flatMap((s) => (s.rule ? [s.rule] : []));
 
 export const CHAPTERS: { id: number; name: string; stageIds: number[] }[] = [
-  { id: 1, name: 'A Luz Partida', stageIds: [1, 2, 3] },
-  { id: 2, name: 'O Sétimo Tambor', stageIds: [4, 5, 6] },
-  { id: 3, name: 'A Voz na Torre', stageIds: [7, 8, 9] },
+  { id: 1, name: 'A Luz Partida', stageIds: [1, 10, 2, 11, 3] },
+  { id: 2, name: 'O Sétimo Tambor', stageIds: [4, 12, 5, 13, 6] },
+  { id: 3, name: 'A Voz na Torre', stageIds: [7, 14, 8, 15, 9] },
+  { id: 4, name: 'A Coroa das Marés', stageIds: [16, 17, 18, 19, 20] },
+  ...(EXPANSION ? [CHAPTER5] : []),
 ];
 
-/** Uma fase abre quando a anterior foi vencida. Fases já vencidas continuam abertas. */
+const STAGE_ORDER = CHAPTERS.flatMap((ch) => ch.stageIds);
+
+/** Capítulo da fase, ou 0 para os andares da Torre. */
+export function chapterOfStage(stageId: number): number {
+  return CHAPTERS.find((ch) => ch.stageIds.includes(stageId))?.id ?? 0;
+}
+
+/** Fase seguinte (ou anterior, com step -1) na ordem da história. */
+export function neighborStage(stageId: number, step: 1 | -1 = 1): StageDef | undefined {
+  const at = STAGE_ORDER.indexOf(stageId);
+  return at < 0 ? undefined : STAGES.find((s) => s.id === STAGE_ORDER[at + step]);
+}
+
+/** Uma fase abre quando a anterior foi vencida. Quem já passou dali, antes das fases novas, continua com ela aberta. */
 export function isStageUnlocked(clearedStages: number[], stageId: number): boolean {
-  return stageId === 1 || clearedStages.includes(stageId) || clearedStages.includes(stageId - 1);
+  const at = STAGE_ORDER.indexOf(stageId);
+  return at === 0 || (at > 0 && STAGE_ORDER.slice(at - 1).some((id) => clearedStages.includes(id)));
 }
 
 const TOWER_BOSS_ROTATION: { archetype: EnemyArchetype; name: string; theme: 'meadow' | 'crystal' | 'altar'; guards: EnemyArchetype }[] = [
@@ -991,7 +1478,7 @@ export function createTowerStage(floor: number): StageDef {
   // Os especiais têm rotação própria: com cinco chefes, a comum cairia sempre no mesmo.
   const rot = TOWER_BOSS_ROTATION[(special ? safeFloor / 5 - 1 : safeFloor - 1) % TOWER_BOSS_ROTATION.length];
   // O andar logo depois do especial é um pouco mais leve, de propósito.
-  const statScale = (1.8 + (safeFloor - 1) * 0.36) * (special ? 1.15 : 1);
+  const statScale = (3.2 + (safeFloor - 1) * 0.5) * (special ? 1.15 : 1);
   const rule = safeFloor < 3 ? undefined : TOWER_RULES[(special ? safeFloor / 5 - 1 : safeFloor) % TOWER_RULES.length];
   const variants: MobVariant[] = ['veloz', 'blindado', 'explosivo', 'gigante'];
   const variant = safeFloor < 2 ? undefined : variants[safeFloor % variants.length];
@@ -1002,9 +1489,9 @@ export function createTowerStage(floor: number): StageDef {
     subtitle: `${special ? 'Andar Especial' : 'Subida de Andares'} · Chefe: ${rot.name}`,
     theme: rot.theme,
     difficulty: safeFloor >= 5 ? 3 : safeFloor >= 3 ? 2 : 1,
-    rewardFirst: 240 + safeFloor * 55,
-    rewardRepeat: 240 + safeFloor * 55,
-    essenceReward: 200 + safeFloor * 75,
+    rewardFirst: (special ? 240 : 80) + safeFloor * 10,
+    rewardRepeat: (special ? 240 : 80) + safeFloor * 10,
+    essenceReward: 240 + safeFloor * 25,
     bossName: rot.name,
     tip: 'Cada andar da Torre concede Essência e 1 Relíquia garantida para fortalecer seu time!',
     isTower: true,
@@ -1037,8 +1524,12 @@ export function rollRandomRelic(): RelicDef {
   return RELIC_LIST[Math.floor(Math.random() * RELIC_LIST.length)];
 }
 
+/**
+ * A conta nova tem só a Kitsune. As regras da nuvem exigem quatro nomes na equipe e um guardião,
+ * então quem ainda não chegou fica no lugar como vaga: leia a equipe por `ownedSquad` e `ownedGuardian`.
+ */
 export const DEFAULT_SAVE: SaveState = {
-  crystals: 2400,
+  crystals: 0,
   essence: 320,
   towerBestFloor: 0,
   pityEpic: 0,
@@ -1046,10 +1537,6 @@ export const DEFAULT_SAVE: SaveState = {
   totalSummons: 0,
   owned: {
     kitsune_sol: { id: 'kitsune_sol', stars: 0, level: 1 },
-    zephyra: { id: 'zephyra', stars: 0, level: 1 },
-    glacius: { id: 'glacius', stars: 0, level: 1 },
-    voltlynx: { id: 'voltlynx', stars: 0, level: 1 },
-    aurelion: { id: 'aurelion', stars: 0, level: 1 },
   },
   relics: {
     ruby_solar: 1,
@@ -1067,10 +1554,68 @@ export function createDefaultSave(): SaveState {
   return structuredClone(DEFAULT_SAVE);
 }
 
+/** Quem está na equipe de verdade, sem as vagas. */
+export const ownedSquad = (save: Pick<SaveState, 'squad' | 'owned'>): CreatureVisualId[] =>
+  save.squad.filter((id) => save.owned[id]);
+
+export const ownedGuardian = (save: Pick<SaveState, 'guardian' | 'owned'>): CreatureVisualId | null =>
+  save.owned[save.guardian] ? save.guardian : null;
+
+/** Põe quem o jogador tem nas vagas da equipe, sem mexer em quem já está nela. */
+export function fillTeam(save: SaveState): void {
+  const has = (id: CreatureVisualId) => Boolean(save.owned[id]);
+  const fighters = CREATURE_LIST.filter((c) => c.role !== 'guardiao').map((c) => c.id);
+  save.squad = [...new Set([...save.squad.filter(has), ...fighters.filter(has), ...save.squad, ...fighters])].slice(0, 4);
+  if (!has(save.guardian)) save.guardian = CREATURE_LIST.find((c) => c.role === 'guardiao' && has(c.id))?.id ?? save.guardian;
+}
+
+/** Tamanho da equipe garantido por fase no começo da história: a Kitsune e mais dois, depois o quarto. */
+const STAGE_GIFTS: Record<number, number> = { 1: 3, 10: 4 };
+const GUARDIAN_GIFT_STAGE = 2;
+
+/**
+ * Aliados que chegam na primeira vitória de uma fase. Sorteia entre os de 3★ e 4★ que faltam, sem mexer
+ * nas garantias do Portal. Completa até o tamanho previsto: quem já tem a equipe não recebe nada.
+ */
+export function grantStageGifts(save: SaveState, stageId: number): CreatureVisualId[] {
+  const gifts: CreatureVisualId[] = [];
+  const give = (id: CreatureVisualId) => {
+    save.owned[id] = { id, stars: 0, level: 1 };
+    gifts.push(id);
+  };
+  const mine = () => CREATURE_LIST.filter((c) => c.role !== 'guardiao' && save.owned[c.id]);
+  while (mine().length < (STAGE_GIFTS[stageId] ?? 0)) {
+    // O quarto aliado é sempre 4★: ninguém começa a história sem um herói mais forte.
+    const missing = CREATURE_LIST.filter(
+      (c) => c.role !== 'guardiao' && (c.rarity === 4 || (c.rarity === 3 && stageId !== 10)) && !save.owned[c.id]
+    );
+    // Um escudo na equipe corta quase um terço do tempo da campanha, então ele nunca falta. Depois, um elemento
+    // de cada, para haver Elos diferentes.
+    const guards = mine().some((c) => c.role === 'bastiao') ? [] : missing.filter((c) => c.role === 'bastiao');
+    const fresh = missing.filter((c) => !mine().some((m) => m.element === c.element));
+    const pool = [guards, fresh, missing].find((list) => list.length > 0) ?? [];
+    if (pool.length === 0) break;
+    give(pool[Math.floor(Math.random() * pool.length)].id);
+  }
+  if (stageId === GUARDIAN_GIFT_STAGE && !CREATURE_LIST.some((c) => c.role === 'guardiao' && save.owned[c.id])) give('aurelion');
+  if (gifts.length > 0) fillTeam(save);
+  return gifts;
+}
+
+/** O Portal abre quando a primeira equipe de quatro se completa. */
+export const isPortalOpen = (save: Pick<SaveState, 'owned' | 'clearedStages'>): boolean =>
+  save.clearedStages.includes(10) || Object.keys(save.owned).length >= 4;
+
 function wholeNumber(raw: unknown, fallback: number, max: number): number {
   const n = Math.floor(Number(raw ?? fallback));
   return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : fallback;
 }
+
+/** O campo só aparece quando existe: a conta recusa valores indefinidos. */
+const withProgress = (raw: unknown): Pick<SaveState, 'progress'> => {
+  const progress = sanitizeProgress(raw);
+  return progress ? { progress } : {};
+};
 
 export function sanitizeSaveData(raw: unknown): SaveState {
   const base = createDefaultSave();
@@ -1109,14 +1654,10 @@ export function sanitizeSaveData(raw: unknown): SaveState {
     }
   }
 
-  let squad = base.squad;
-  if (Array.isArray(r.squad) && r.squad.length === 4) {
-    const wanted = [...r.squad, ...base.squad, ...Object.keys(owned)];
-    const candidate = [...new Set(wanted)].filter(
-      (id): id is CreatureVisualId => typeof id === 'string' && validIds.has(id) && Boolean(owned[id])
-    );
-    if (candidate.length >= 4) squad = candidate.slice(0, 4);
-  }
+  const squad = [
+    ...(Array.isArray(r.squad) ? r.squad.filter((id): id is CreatureVisualId => typeof id === 'string' && validIds.has(id)) : []),
+    ...base.squad,
+  ];
 
   const guardian =
     typeof r.guardian === 'string' && validIds.has(r.guardian)
@@ -1125,8 +1666,7 @@ export function sanitizeSaveData(raw: unknown): SaveState {
 
   const clearedStages = Array.isArray(r.clearedStages)
     ? [...new Set(r.clearedStages.map((n) => Math.floor(Number(n))))]
-        .filter((n) => Number.isFinite(n) && n >= 1 && n <= 20)
-        .slice(0, 20)
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= STAGES.length)
     : [];
 
   const discoveredCombos = Array.isArray(r.discoveredCombos)
@@ -1135,7 +1675,7 @@ export function sanitizeSaveData(raw: unknown): SaveState {
         .slice(0, 50)
     : [];
 
-  return {
+  const clean: SaveState = {
     crystals: wholeNumber(r.crystals, base.crystals, 9999999),
     essence: wholeNumber(r.essence, base.essence, 9999999),
     towerBestFloor: wholeNumber(r.towerBestFloor, 0, 999),
@@ -1150,11 +1690,55 @@ export function sanitizeSaveData(raw: unknown): SaveState {
     clearedStages,
     discoveredCombos,
     muted: Boolean(r.muted),
+    ...withProgress(r.progress),
+  };
+  fillTeam(clean);
+  return clean;
+}
+
+/**
+ * Repõe em `clean` o que `raw` tem e esta versão não conhece: heróis, fases e progresso de uma versão mais nova.
+ * Só para gravar no aparelho; o jogo continua lendo pela limpeza acima.
+ */
+export function keepUnknownSaveData(raw: unknown, clean: SaveState): SaveState {
+  if (!raw || typeof raw !== 'object') return clean;
+  const old = raw as Partial<SaveState>;
+  const owned = Object.entries(old.owned ?? {}).filter(([id]) => !(id in CREATURES));
+  const stages = Array.isArray(old.clearedStages) ? old.clearedStages.filter((n) => n > STAGES.length) : [];
+  return {
+    ...clean,
+    owned: { ...clean.owned, ...Object.fromEntries(owned) },
+    clearedStages: [...new Set([...clean.clearedStages, ...stages])],
+    ...(old.progress && !clean.progress ? { progress: old.progress } : {}),
   };
 }
 
-export function rollGacha(save: SaveState, count: 1 | 10): { creature: CreatureDef; isNew: boolean; newStars: number }[] {
-  const results: { creature: CreatureDef; isNew: boolean; newStars: number }[] = [];
+/** Chance de cada raridade em uma invocação, sem contar as garantias de 10 e 60. */
+export const SUMMON_RATES: Record<Rarity, number> = { 5: 0.055, 4: 0.185, 3: 0.76 };
+
+/** Essência por uma repetida que já está com todas as estrelas. */
+export const MAXED_DUPLICATE_ESSENCE: Record<Rarity, number> = { 3: 60, 4: 200, 5: 800 };
+
+/** Chance de cada criatura, da mais rara à mais comum. A tela mostra estes números, que são os do sorteio. */
+export function getSummonOdds(): { creature: CreatureDef; chance: number }[] {
+  return [...CREATURE_LIST]
+    .sort((a, b) => b.rarity - a.rarity)
+    .map((creature) => ({
+      creature,
+      chance: SUMMON_RATES[creature.rarity] / CREATURE_LIST.filter((c) => c.rarity === creature.rarity).length,
+    }));
+}
+
+export interface SummonResult {
+  creature: CreatureDef;
+  isNew: boolean;
+  newStars: number;
+  /** Recebida no lugar da estrela quando a criatura já tem todas. */
+  essence: number;
+}
+
+export function rollGacha(save: SaveState, count: 1 | 10): SummonResult[] {
+  const results: SummonResult[] = [];
   const pool3 = CREATURE_LIST.filter((c) => c.rarity === 3);
   const pool4 = CREATURE_LIST.filter((c) => c.rarity === 4);
   const pool5 = CREATURE_LIST.filter((c) => c.rarity === 5);
@@ -1166,11 +1750,11 @@ export function rollGacha(save: SaveState, count: 1 | 10): { creature: CreatureD
 
     let rarity: 3 | 4 | 5 = 3;
     const roll = Math.random();
-    if (save.pityLegend >= 60 || roll < 0.055) {
+    if (save.pityLegend >= 60 || roll < SUMMON_RATES[5]) {
       rarity = 5;
       save.pityLegend = 0;
       save.pityEpic = 0;
-    } else if (save.pityEpic >= 10 || roll < 0.24) {
+    } else if (save.pityEpic >= 10 || roll < SUMMON_RATES[5] + SUMMON_RATES[4]) {
       rarity = 4;
       save.pityEpic = 0;
     }
@@ -1180,19 +1764,26 @@ export function rollGacha(save: SaveState, count: 1 | 10): { creature: CreatureD
     const existing = save.owned[picked.id];
     let isNew = false;
     let newStars = 0;
+    let essence = 0;
     if (!existing) {
       isNew = true;
       save.owned[picked.id] = { id: picked.id, stars: 0, level: 1 };
     } else {
-      existing.stars = Math.min(5, existing.stars + 1);
+      if (existing.stars >= 5) {
+        essence = MAXED_DUPLICATE_ESSENCE[picked.rarity];
+        save.essence = Math.min(9999999, save.essence + essence);
+      } else {
+        existing.stars += 1;
+      }
       newStars = existing.stars;
     }
-    results.push({ creature: picked, isNew, newStars });
+    results.push({ creature: picked, isNew, newStars, essence });
   }
+  fillTeam(save);
   return results;
 }
 
 /** A Torre abre com o fim do capítulo 1. Quem já subiu algum andar continua com acesso. */
 export function isTowerUnlocked(save: Pick<SaveState, 'clearedStages' | 'towerBestFloor'>): boolean {
-  return save.towerBestFloor > 0 || CHAPTERS[0].stageIds.every((id) => save.clearedStages.includes(id));
+  return save.towerBestFloor > 0 || save.clearedStages.includes(3);
 }

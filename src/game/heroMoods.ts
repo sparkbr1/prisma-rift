@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { setFace, type AnimatedRig } from './models3d';
-import { Stage, Sketch, beat, rise, star } from './skillMoves';
+import { rockCradle, setFace, type AnimatedRig } from './models3d';
+import type { ComingHero } from './creatureMeshes';
+import { Stage, Sketch, beat, rear, rise, star } from './skillMoves';
 import type { CreatureVisualId } from './types';
 
 // How a hero feels, told with the body alone and on top of its resting motion: tired when hurt, sitting and dizzy
@@ -19,8 +20,14 @@ const CHEER_S = 0.78;
 const HIP = 0.32;
 const BEND = 0.14;
 /** Turned forward, a long skirt would show its dark inside: these sink into it, legs hidden */
-const ROBED = new Set<CreatureVisualId>(['tsukimi', 'lumina']);
+const ROBED = new Set<CreatureVisualId | ComingHero>(['tsukimi', 'lumina', 'noctis']);
 const ROBE_DROP = 0.2;
+/** How far a four-legged hero comes down to lie on its belly */
+const BELLY_DROP = 0.29;
+/** A mantle sewn to its hood turns less than a wing before the seam shows */
+const CLOTH = 0.3;
+/** Where the dizzy stars go round, for heads whose antlers reach much higher than the skull */
+const STARS_AT: Partial<Record<CreatureVisualId | ComingHero, number>> = { kirion: 1.24, nerissa: 1.34, noctis: 1.3, mochi: 1.12, rokuro: 1.32, kaze: 1.42, salamira: 1.6 };
 
 /** `k` runs from 0 to 1, `n` is how big: 1, or less beside a freed boss */
 type Cheer = (rig: AnimatedRig, k: number, n: number) => void;
@@ -28,15 +35,98 @@ type Cheer = (rig: AnimatedRig, k: number, n: number) => void;
 const hop = (k: number, from: number, to: number): number => (k > from && k < to ? Math.sin(((k - from) / (to - from)) * Math.PI) : 0);
 const open = (rig: AnimatedRig, by: number): void => {
   if (!rig.leftWing || !rig.rightWing) return;
+  if (rig.drape) by *= CLOTH;
   rig.leftWing.rotation.y += by;
   rig.rightWing.rotation.y -= by;
 };
+/** Both arms up by `up` radians, for the figures whose arms move; hands that share one thing tilt it much less */
+export const arms = (rig: AnimatedRig, up: number): void => rig.arms?.forEach((arm, i, all) => (arm.rotation.z += all.length === 1 ? up * 0.35 : (i === 0 ? -1 : 1) * up));
 const ears = (rig: AnimatedRig, back: number): void => rig.ears?.forEach((ear) => (ear.rotation.x -= back));
 const nod = (rig: AnimatedRig, down: number): void => {
   if (rig.head) rig.head.rotation.x += down;
 };
 
-const CHEERS: Record<CreatureVisualId, Cheer> = {
+const CHEERS: Record<CreatureVisualId | ComingHero, Cheer> = {
+  // Still asleep: the moon rocks wide twice, the dream swells with it and floats off as she smiles
+  mochi(rig, k, n) {
+    const glad = beat(k, 0, 0.14, 0.8, 1);
+    rockCradle(rig, Math.sin(k * Math.PI * 4) * 0.34 * glad * n);
+    rig.body.position.y += (hop(k, 0.12, 0.42) + hop(k, 0.5, 0.82)) * 0.13 * n;
+    rig.bubble?.scale.multiplyScalar(1 + 0.9 * beat(k, 0.05, 0.6, 0.86, 1));
+    rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * Math.PI * 4 - 0.9) * 0.5 * glad));
+    ears(rig, -0.3 * glad);
+    nod(rig, -0.12 * glad);
+  },
+  // A short bow to whoever fought him, turned aside so the horn never hides his face, then both fists up with a stamp
+  rokuro(rig, k, n) {
+    const bow = beat(k, 0.02, 0.16, 0.28, 0.42);
+    const proud = beat(k, 0.4, 0.56, 0.86, 1);
+    rig.body.rotation.y += bow * 0.75 * n;
+    rig.body.rotation.x += (bow * 0.3 - proud * 0.12) * n;
+    rig.body.position.y += hop(k, 0.38, 0.62) * 0.24 * n;
+    rig.body.scale.y *= 1 - (hop(k, 0.34, 0.42) + hop(k, 0.6, 0.74)) * 0.09 * n;
+    arms(rig, proud * 1.15 - bow * 0.06);
+    nod(rig, -0.16 * proud);
+  },
+  // Lifts the potion like a toast, swaying from side to side with her tail
+  salamira(rig, k, n) {
+    const toast = beat(k, 0.06, 0.24, 0.82, 1);
+    rig.body.rotation.z += Math.sin(k * Math.PI * 4) * 0.09 * toast * n;
+    rig.body.position.y += (hop(k, 0.08, 0.34) + hop(k, 0.5, 0.76)) * 0.2 * n;
+    rig.arms?.forEach((arm) => (arm.rotation.x -= 0.35 * toast));
+    rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * Math.PI * 4 - 0.8) * 0.2 * toast));
+    nod(rig, -0.1 * toast);
+  },
+  // Springs up in a full turn with the scarf flying, and lands with one arm raised
+  kaze(rig, k, n) {
+    const air = hop(k, 0.06, 0.6);
+    const salute = beat(k, 0.54, 0.68, 0.88, 1);
+    rig.body.rotation.y += rise(k, 0.1, 0.58) * Math.PI * 2;
+    rig.body.position.y += air * 0.44 * n;
+    rig.body.scale.y *= 1 - (hop(k, 0, 0.12) + hop(k, 0.58, 0.7)) * 0.09 * n;
+    rig.tails?.forEach((tail, i) => (tail.rotation.z += (i ? -0.25 : 0.35) * air));
+    open(rig, 1.4 * air);
+    arms(rig, 0.8 * air);
+    const right = rig.arms?.[1];
+    if (right) right.rotation.z += salute * 2.2;
+    nod(rig, -0.12 * salute);
+  },
+  // Rears up twice against the sky, the second time higher, and lands proud
+  kirion(rig, k, n) {
+    const up = hop(k, 0.04, 0.4) * 0.6 + hop(k, 0.42, 0.92);
+    rear(rig, up * 0.5 * n);
+    // The front hooves paddle in the air
+    rig.legs?.forEach((leg, i) => i < 2 && (leg.rotation.x += Math.sin(k * 26 + i * Math.PI) * 0.35 * up));
+    rig.body.scale.y *= 1 - (hop(k, 0.36, 0.48) + hop(k, 0.88, 1)) * 0.08 * n;
+    rig.tails?.forEach((tail) => (tail.rotation.x += up * 0.3));
+    nod(rig, -0.12 * up);
+  },
+  // A pirouette with the arms over her head, then a deep curtsy with the mantle open
+  nerissa(rig, k, n) {
+    const spin = beat(k, 0.02, 0.16, 0.46, 0.6);
+    const bow = beat(k, 0.56, 0.72, 0.84, 1);
+    rig.body.rotation.y += rise(k, 0.04, 0.58) * Math.PI * 2;
+    rig.body.position.y += spin * 0.2 * n;
+    rig.body.scale.y *= 1 + (0.04 * spin - 0.1 * bow) * n;
+    rig.body.rotation.x += bow * 0.16 * n;
+    arms(rig, spin * 1.7 + bow * 0.45);
+    open(rig, 0.5 * bow - 0.4 * spin);
+    rig.tails?.forEach((tail) => (tail.rotation.y += spin * 0.6));
+    nod(rig, bow * 0.12 - spin * 0.1);
+  },
+  // Lifts the spyglass to the sky, finds his star, and thanks it with a small bow
+  noctis(rig, k, n) {
+    const look = beat(k, 0.04, 0.24, 0.5, 0.64);
+    const bow = beat(k, 0.6, 0.74, 0.84, 1);
+    rig.body.rotation.y += look * 0.42 * n;
+    rig.body.rotation.x += (bow * 0.24 - look * 0.12) * n;
+    rig.body.position.y += (hop(k, 0.02, 0.3) * 0.16 + look * 0.05) * n;
+    rig.body.scale.y *= 1 - hop(k, 0.24, 0.36) * 0.06 * n;
+    arms(rig, look * 1.5 - bow * 0.5);
+    open(rig, 1.1 * look - 0.5 * bow);
+    if (rig.head) rig.head.rotation.z += look * 0.16;
+    nod(rig, bow * 0.14 - look * 0.16);
+  },
   // One quick turn on tiptoe, tails out
   kitsune_sol(rig, k, n) {
     const out = beat(k, 0.05, 0.3, 0.7, 1);
@@ -221,7 +311,7 @@ export interface HeroState {
 /** One per hero on the field. `rest` goes before everything else that moves the figure in a frame, `play` after it. */
 export class HeroMood {
   private readonly home: { node: THREE.Object3D; position: THREE.Vector3; rotation: THREE.Euler; scale: THREE.Vector3 }[];
-  private readonly id: CreatureVisualId;
+  private readonly id: CreatureVisualId | ComingHero;
   private readonly rig: AnimatedRig;
   private tired = 0;
   private sat = 0;
@@ -231,14 +321,14 @@ export class HeroMood {
   /** At rest, in the space of the figure */
   private readonly headTop: number;
 
-  constructor(id: CreatureVisualId, rig: AnimatedRig) {
+  constructor(id: CreatureVisualId | ComingHero, rig: AnimatedRig) {
     this.id = id;
     this.rig = rig;
     // The skull alone: ears and halos would lift the stars too far
     const skull = new THREE.Box3();
     for (const piece of rig.head?.children ?? []) if (piece instanceof THREE.Mesh) skull.expandByObject(piece);
-    this.headTop = skull.isEmpty() ? 1.4 : (skull.max.y - rig.root.position.y) / rig.root.scale.y;
-    const moving = [rig.body, rig.head, rig.leftWing, rig.rightWing, rig.halo, ...(rig.tails ?? []), ...(rig.ears ?? [])];
+    this.headTop = STARS_AT[id] ?? (skull.isEmpty() ? 1.4 : (skull.max.y - rig.root.position.y) / rig.root.scale.y);
+    const moving = [rig.body, rig.head, rig.leftWing, rig.rightWing, rig.halo, ...(rig.tails ?? []), ...(rig.ears ?? []), ...(rig.legs ?? []), ...(rig.arms ?? []), rig.bubble];
     this.home = moving.filter((node) => node !== undefined).map((node) => ({ node, position: node.position.clone(), rotation: node.rotation.clone(), scale: node.scale.clone() }));
   }
 
@@ -268,13 +358,40 @@ export class HeroMood {
       return;
     }
     const k = (state.won - (state.besideBoss ? BOSS_WAIT_S : 0)) / CHEER_S;
-    if (k > 0 && k < 1) CHEERS[this.id](this.rig, k, state.besideBoss ? BESIDE_BOSS : 1);
+    if (k > 0 && k < 1) CHEERS[this.id]?.(this.rig, k, state.besideBoss ? BESIDE_BOSS : 1);
   }
 
   /** Shoulders down, sagging to one side and short of breath, still standing. The face stays up, or its tired eyes would be lost. */
   private slump(much: number, still: boolean): void {
     const { rig } = this;
     const breath = still ? 0 : Math.sin(this.clock * 6.5);
+    if (rig.bubble) {
+      // In her cradle there is nothing to lean on: the moon tips, the head sinks and the dream comes out small and short
+      rockCradle(rig, 0.16 * much);
+      rig.bubble.scale.multiplyScalar(1 - (0.5 - 0.14 * breath) * much);
+      if (rig.head) rig.head.position.y -= (0.03 - 0.012 * breath) * much;
+      nod(rig, 0.08 * much);
+      ears(rig, 0.6 * much);
+      return;
+    }
+    if (rig.legs) {
+      // On four legs: they give way to the sides, the back sinks and the antlers grow heavy
+      rig.body.position.y -= 0.045 * much;
+      rig.body.rotation.z += 0.07 * much;
+      rig.body.scale.y *= 1 - (0.05 - 0.03 * breath) * much;
+      rig.legs.forEach((leg, i) => {
+        leg.rotation.z += (i % 2 ? 1 : -1) * 0.2 * much;
+        leg.rotation.x += (i < 2 ? -0.16 : 0.12) * much;
+      });
+      if (rig.head) {
+        rig.head.position.y -= (0.055 - 0.012 * breath) * much;
+        rig.head.rotation.x += 0.03 * much;
+        rig.head.rotation.z += 0.16 * much;
+      }
+      ears(rig, 0.6 * much);
+      rig.tails?.forEach((tail) => (tail.rotation.x -= 0.4 * much));
+      return;
+    }
     rig.body.rotation.x += 0.36 * much;
     rig.body.rotation.z += 0.13 * much;
     rig.body.scale.y *= 1 - (0.1 - 0.035 * breath) * much;
@@ -285,13 +402,14 @@ export class HeroMood {
     if (rig.head) rig.head.rotation.z += 0.14 * much;
     ears(rig, 0.7 * much);
     rig.tails?.forEach((tail) => (tail.rotation.x -= 0.5 * much));
+    arms(rig, -0.32 * much);
     open(rig, -0.35 * much);
   }
 
   /** Lands on the floor with a small bounce and stays there, head going round under the stars */
   private sit({ dt, still, light }: HeroState): void {
     const { rig } = this;
-    this.seat ??= ROBED.has(this.id) ? { pieces: [], drop: ROBE_DROP } : bendLegs(rig, this.home[0].node.scale.y);
+    this.seat ??= rig.bubble ? { pieces: [], drop: 0 } : rig.legs ? { pieces: [], drop: BELLY_DROP } : ROBED.has(this.id) ? { pieces: [], drop: ROBE_DROP } : bendLegs(rig, this.home[0].node.scale.y);
     this.sat = still ? SIT_S : Math.min(SIT_S, this.sat + dt);
     const k = this.sat / SIT_S;
     const down = rise(k, 0.1, 0.6);
@@ -300,13 +418,31 @@ export class HeroMood {
     // On the way down the legs go through the floor; on landing they are out in front, and nothing above the hip jumps
     if (k >= 0.6) for (const { mesh, bent } of this.seat.pieces) mesh.geometry = bent;
     rig.body.position.y += -this.seat.drop * down + 0.06 * bump;
-    rig.body.rotation.z += Math.sin(spin) * 0.05 * down;
+    if (rig.bubble) {
+      // The moon rolls onto its side and rocks there; the dream has burst
+      const tip = (-0.42 + Math.sin(spin) * 0.06) * down;
+      rockCradle(rig, tip);
+      // Over its own shadow, not a roll away from it
+      rig.body.position.x += tip * 0.66;
+      rig.bubble.scale.setScalar(Math.max(0.001, 1 - rise(k, 0, 0.3)));
+    } else rig.body.rotation.z += Math.sin(spin) * 0.05 * down;
     rig.body.scale.y *= 1 - 0.07 * bump;
+    // Lying on the belly, front legs stretched ahead and hind ones out to the sides
+    rig.legs?.forEach((leg, i) => {
+      const side = i % 2 ? 1 : -1;
+      leg.rotation.order = 'YXZ';
+      leg.rotation.y += side * (i < 2 ? 0.22 : 0.75) * down;
+      leg.rotation.x -= 1.42 * down;
+    });
+    if (rig.legs && rig.head) rig.head.position.y -= 0.06 * down;
     if (rig.head) {
       rig.head.rotation.x += (0.14 + Math.cos(spin) * 0.08) * down;
       rig.head.rotation.z += Math.sin(spin) * 0.16 * down;
     }
     ears(rig, 0.6 * down);
+    arms(rig, -0.2 * down);
+    // A long tail lies along the floor instead of going through it
+    if (rig.drape) rig.tails?.forEach((tail) => (tail.rotation.z += 1.05 * down));
     open(rig, -0.4 * down);
     if (k < 0.6) return;
     if (!this.stars) {
@@ -316,7 +452,7 @@ export class HeroMood {
     }
     dizzyStars(spin, this.stars.light).reshape(this.stars.mesh.geometry);
     const { root } = this.stars.stage;
-    root.position.set(0, this.headTop - this.seat.drop + 0.04, 0);
+    root.position.set(rig.bubble ? -0.24 : 0, this.headTop - this.seat.drop + 0.04, rig.bubble ? 0.25 : 0);
     root.rotation.y = -rig.root.rotation.y;
   }
 

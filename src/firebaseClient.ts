@@ -149,6 +149,7 @@ function claimForThisPage(key: string): Promise<boolean> {
 const toCloudDoc = (data: Record<string, unknown>): CloudDoc => ({
   save: sanitizeSaveData(data),
   token: String(data.updatedAt ?? ''),
+  recent: Array.isArray(data.recent) ? data.recent.map(String) : [],
 });
 
 function saveQueueFor(uid: string): CloudSaveQueue {
@@ -159,11 +160,13 @@ function saveQueueFor(uid: string): CloudSaveQueue {
     transact: (decide) =>
       runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
-        const { save, token } = decide(snap.exists() ? toCloudDoc(snap.data()) : null);
+        const { save, token, recent } = decide(snap.exists() ? toCloudDoc(snap.data()) : null);
         tx.set(ref, {
           ownerId: uid,
           displayName: (auth.currentUser?.displayName || 'Invocador').slice(0, 80),
           ...save,
+          // As regras antigas recusam o campo: ele entra junto com `progress`.
+          ...(save.progress ? { recent: recent ?? [] } : {}),
           updatedAt: token,
         });
       }),
@@ -209,6 +212,11 @@ export function subscribePlayerSave(
     stop();
     queue.listen(null);
   };
+}
+
+/** Ver CloudSaveQueue.claim. */
+export async function claimFromAccount(user: User, save: SaveState, take: (save: SaveState) => boolean): Promise<boolean> {
+  return saveQueueFor(user.uid).claim(save, take);
 }
 
 /** `replace`: o jogador escolheu este progresso no lugar do da conta. */

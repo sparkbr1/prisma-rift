@@ -51,23 +51,47 @@ const add = (group, layer, color, ink, position, normal, index, pair = false) =>
       const n = [0, 1, 2].map((c) => normal[v * 3 + c]);
       const l = Math.hypot(...n) || 1;
       const data = [0, 1, 2].map((c) => Math.round((position[v * 3 + c] - pivot[c]) * SCALE)).concat(n.map((c) => Math.round((c / l) * 127)));
-      const key = data.join();
-      if (!seen.has(key)) { seen.set(key, pos.length / 3); pos.push(...data.slice(0, 3)); nor.push(...data.slice(3)); }
-      return seen.get(key);
+      return { key: data.join(), data };
     });
-    if (tri[0] !== tri[1] && tri[1] !== tri[2] && tri[0] !== tri[2]) idx.push(...tri);
+    // Descartado antes de guardar os vértices: um vértice sem uso desalinha os códigos dos índices
+    if (new Set(tri.map((v) => v.key)).size < 3) continue;
+    for (const { key, data } of tri) {
+      if (!seen.has(key)) { seen.set(key, pos.length / 3); pos.push(...data.slice(0, 3)); nor.push(...data.slice(3)); }
+      idx.push(seen.get(key));
+    }
   }
   if (pos.length / 3 > 65535) throw new Error('bloco grande demais');
   if (idx.length) chunks.push({ group, layer, color, ink, pair, pos, nor, idx });
 };
 
+/** Junta os vértices de mesma posição, com a normal média. Os vincos entre mechas de pelo impediriam a simplificação. */
+const weld = ({ position, normal, index }) => {
+  const seen = new Map(), pos = [], nor = [];
+  const to = Array.from({ length: position.length / 3 }, (_, v) => {
+    const p = [0, 1, 2].map((c) => position[v * 3 + c]), key = p.map((c) => Math.round(c * 1e5)).join();
+    if (!seen.has(key)) { seen.set(key, pos.length / 3); pos.push(...p); nor.push(0, 0, 0); }
+    const at = seen.get(key);
+    for (let c = 0; c < 3; c++) nor[at * 3 + c] += normal[v * 3 + c];
+    return at;
+  });
+  for (let v = 0; v < nor.length; v += 3) { const l = Math.hypot(nor[v], nor[v + 1], nor[v + 2]) || 1; for (let c = 0; c < 3; c++) nor[v + c] /= l; }
+  return { position: Float32Array.from(pos), normal: Float32Array.from(nor), index: index.map((v) => to[v]) };
+};
+
 const sources = {}, simplified = {};
-for (const [name, { error }] of Object.entries(PIECES)) {
-  const mesh = (sources[name] = load(name));
+for (const [name, { error, soft }] of Object.entries(PIECES)) {
+  const mesh = (sources[name] = soft ? weld(load(name)) : load(name));
   const extent = MeshoptSimplifier.getScale(mesh.position, 3);
   [simplified[name]] = MeshoptSimplifier.simplifyWithAttributes(
     mesh.index, mesh.position, 3, mesh.normal, 3, [0.003, 0.003, 0.003].map((w) => w / extent), null, 0, error / 100 / extent, []
   );
+}
+
+// Recortes planos de cenário (`flat`): só a face da frente interessa, lados e costas saem
+for (const [name, { flat }] of Object.entries(PIECES)) {
+  if (!flat) continue;
+  const { normal } = sources[name], index = simplified[name];
+  simplified[name] = index.filter((_, i) => normal[index[i - (i % 3)] * 3 + 2] > 0.5);
 }
 
 /** Remove o que nenhuma direção de câmera alcança. Só peças da mesma parte móvel escondem umas às outras. */
@@ -141,9 +165,20 @@ const projector = (names, turn = 0) => {
   const p = Float32Array.from(position);
   const cos = Math.cos((turn * Math.PI) / 180), sin = Math.sin((turn * Math.PI) / 180);
   for (let i = 0; i < p.length; i += 3) [p[i], p[i + 2]] = [position[i] * cos - position[i + 2] * sin, position[i] * sin + position[i + 2] * cos];
+  // Grade de busca: cada casa guarda os triângulos que passam por ela, na ordem original
+  const CELL = 0.02, grid = new Map(), house = (v) => Math.floor(v / CELL);
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = [index[t] * 3, index[t + 1] * 3, index[t + 2] * 3], pad = 1e-4;
+    const range = (axis) => [house(Math.min(p[a + axis], p[b + axis], p[c + axis]) - pad), house(Math.max(p[a + axis], p[b + axis], p[c + axis]) + pad)];
+    const [x0, x1] = range(0), [y0, y1] = range(1);
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) {
+      const key = `${i},${j}`;
+      if (grid.has(key)) grid.get(key).push(t); else grid.set(key, [t]);
+    }
+  }
   const hit = (x, y) => {
     let best = null;
-    for (let t = 0; t < index.length; t += 3) {
+    for (const t of grid.get(`${house(x)},${house(y)}`) ?? []) {
       const [a, b, c] = [index[t] * 3, index[t + 1] * 3, index[t + 2] * 3];
       const d = (p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[c] - p[a]) * (p[b + 1] - p[a + 1]);
       if (d <= 1e-12) continue;
@@ -284,7 +319,7 @@ import type { CreatureMesh } from './models3d';
 
 export const ${name.replace(/[A-Z]/g, '_$&').toUpperCase()}: CreatureMesh = {
   size: ${creature.size},
-  ink: '${creature.ink}',${creature.haloSway ? `\n  haloSway: ${creature.haloSway},` : ''}${creature.boss ? `\n  boss: true,` : ''}${creature.rooted ? `\n  rooted: true,` : ''}
+  ink: '${creature.ink}',${creature.haloSway ? `\n  haloSway: ${creature.haloSway},` : ''}${creature.boss ? `\n  boss: true,` : ''}${creature.rooted ? `\n  rooted: true,` : ''}${creature.drape ? `\n  drape: true,` : ''}
   layers: {
 ${table(creature.layers)}
   },

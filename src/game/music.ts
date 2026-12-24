@@ -1,9 +1,10 @@
 import { sound } from './audio';
+import { chapterOfStage } from './data';
 import { settings } from './settings';
 import type { StageDef } from './types';
 
 /** Música gerada na hora, sem arquivos: acordes, baixo, arpejo e percussão leve em laço. */
-export type MusicTheme = 'lobby' | 'meadow' | 'crystal' | 'altar' | 'storm' | 'echo' | 'boss';
+export type MusicTheme = 'lobby' | 'meadow' | 'crystal' | 'altar' | 'storm' | 'echo' | 'sea' | 'stars' | 'boss';
 
 interface Score {
   bpm: number;
@@ -57,6 +58,20 @@ const SCORES: Record<MusicTheme, Score> = {
     arp: [0, 3, 1, 2, 3, 2, 1, 3],
     lead: [26, _, _, _, 31, _, _, 27, 24, _, _, _, 27, _, _, _, 29, _, _, 31, _, _, 24, _, 26, _, _, _, 22, _, _, _],
   },
+  // A cantiga de Náuria: a frase sobe e para no meio, sem ninguém para completar
+  sea: {
+    bpm: 108, root: 48, wave: 'sine', drums: 1,
+    chords: [[0, 4, 7, 12], [9, 12, 16, 21], [5, 9, 12, 17], [7, 12, 14, 19]],
+    arp: [0, 1, 2, 3, 2, 3, 2, 1],
+    lead: [24, _, 28, _, 31, _, _, 33, 31, _, 28, _, 24, _, _, _, 24, _, 29, _, 33, _, _, 31, 26, _, _, _, _, _, _, _],
+  },
+  // A mesma cantiga no capítulo 5: agora alguém responde e a frase chega em casa
+  stars: {
+    bpm: 108, root: 48, wave: 'triangle', drums: 1,
+    chords: [[0, 4, 7, 12], [9, 12, 16, 21], [5, 9, 12, 17], [7, 11, 14, 19]],
+    arp: [0, 2, 1, 3, 2, 3, 1, 2],
+    lead: [24, _, 28, _, 31, _, _, 33, 31, _, 28, _, 24, _, _, _, 24, _, 29, _, 33, _, _, 31, 26, _, 31, _, 35, _, 36, _],
+  },
   boss: {
     bpm: 144, root: 40, wave: 'sawtooth', drums: 2,
     chords: [[0, 3, 7, 12], [8, 12, 15, 20], [5, 8, 12, 17], [7, 11, 14, 19]],
@@ -71,7 +86,10 @@ const hz = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
 
 export function themeForStage(stage: StageDef): MusicTheme {
   if (!stage.isTower && stage.id === 6) return 'storm';
-  if (!stage.isTower && stage.id >= 7) return 'echo';
+  const chapter = chapterOfStage(stage.id);
+  if (chapter === 3) return 'echo';
+  if (chapter === 4) return 'sea';
+  if (chapter === 5) return 'stars';
   return stage.theme;
 }
 
@@ -82,6 +100,7 @@ class MusicPlayer {
   private nextAt = 0;
   private timer = 0;
   private battleBeatMs = -1e9;
+  private held = false;
 
   /** O som só destrava dentro de um toque. Continua ouvindo, porque uma ligação ou troca de app trava de novo. */
   public arm(): void {
@@ -97,6 +116,16 @@ class MusicPlayer {
   public battle(theme: MusicTheme): void {
     this.battleBeatMs = performance.now();
     if (this.theme !== theme) this.setTheme(theme);
+  }
+
+  /** A luta acabou: o menu volta já, sem esperar o silêncio da batalha. */
+  public endBattle(): void {
+    this.battleBeatMs = -1e9;
+  }
+
+  /** Cala a trilha enquanto outra coisa toca, como a abertura. */
+  public hold(held: boolean): void {
+    this.held = held;
   }
 
   private setTheme(theme: MusicTheme): void {
@@ -119,7 +148,7 @@ class MusicPlayer {
     // Com o jogo em segundo plano a batalha não avisa; ao voltar, o tema é o mesmo.
     if (hidden && this.theme !== 'lobby') this.battleBeatMs = performance.now();
     if (performance.now() - this.battleBeatMs > 2500 && this.theme !== 'lobby') this.setTheme('lobby');
-    if (sound.muted || !settings.music || hidden || !this.theme) {
+    if (sound.muted || !settings.music || hidden || this.held || !this.theme) {
       if (this.bus) this.setTheme(this.theme ?? 'lobby');
       return;
     }

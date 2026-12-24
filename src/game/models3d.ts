@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getCreaturePortrait as getFallback2DPortrait } from './creatureArt';
+import type { MeshId } from './creatureMeshes';
 import { CREATURES, ELEMENT_META } from './data';
 import type { CreatureVisualId, EnemyArchetype, ExpressionStyle } from './types';
 
@@ -37,8 +38,14 @@ export interface AnimatedRig {
   hands?: THREE.Object3D[];
   /** Turn at the shoulder, left first */
   arms?: THREE.Object3D[];
+  /** The four legs of a hero that walks on all fours: front pair first, left before right */
+  legs?: THREE.Object3D[];
+  /** The dream of a hero asleep in a crescent moon: it breathes, and the moon rocks */
+  bubble?: THREE.Object3D;
   /** Stands on the floor: the body never bobs or lunges, only the head strikes */
   rooted?: boolean;
+  /** The wings are one cloth with the hood: they only sway, or the cloth would tear at the seam */
+  drape?: boolean;
   riftMaterial?: THREE.MeshBasicMaterial;
   materials: THREE.Material[];
   baseColors: Map<THREE.Material, THREE.Color>;
@@ -391,13 +398,16 @@ function collectRigMaterials(rig: AnimatedRig): void {
 type CreatureLayer = { color: string } & ({ flat: true } | { shade: number; shadeSteps: number; glow: number });
 type CreaturePart = {
   pivot: readonly [number, number, number];
-  role?: 'head' | 'ear' | 'wing' | 'tail' | 'halo' | 'orbiters' | 'crack' | 'armor' | 'embers' | 'gaze' | 'calm' | 'deepCrack' | 'lights' | 'drifter' | 'hand' | 'arm';
+  role?: 'head' | 'ear' | 'wing' | 'tail' | 'halo' | 'orbiters' | 'crack' | 'armor' | 'embers' | 'gaze' | 'calm' | 'deepCrack' | 'lights' | 'drifter' | 'hand' | 'arm' | 'leg' | 'bubble';
   /** Drawn as part of the head, only while it shows this face: no extra draw calls. Shares the pivot of the head */
   face?: HeroFace;
   /** Follows the head instead of the body */
   onHead?: boolean;
   /** Also placed mirrored, as a second moving part on the left */
   twin?: boolean;
+  /** Modeled facing forward around its own origin, then set down here and turned (radians): a figure lying across its perch */
+  place?: readonly [number, number, number];
+  turn?: number;
 };
 export interface CreatureMesh {
   size: number;
@@ -405,6 +415,7 @@ export interface CreatureMesh {
   haloSway?: number;
   boss?: boolean;
   rooted?: boolean;
+  drape?: boolean;
   layers: Record<string, CreatureLayer>;
   /** Moving parts, head before ears. Pivots are in body space and positions are stored relative to them */
   parts: Record<string, CreaturePart>;
@@ -416,16 +427,16 @@ export interface CreatureMesh {
   data: string;
 }
 
-const sculptedMeshes = new Map<CreatureVisualId | EnemyArchetype, CreatureMesh>();
+const sculptedMeshes = new Map<MeshId, CreatureMesh>();
 /** Creatures without a registered mesh fall back to their older primitive-based model. */
-export function registerCreatureMesh(id: CreatureVisualId | EnemyArchetype, mesh: CreatureMesh): void {
+export function registerCreatureMesh(id: MeshId, mesh: CreatureMesh): void {
   sculptedMeshes.set(id, mesh);
   refreshPortrait(id);
 }
 
-const missingMeshes = new Set<CreatureVisualId | EnemyArchetype>();
+const missingMeshes = new Set<MeshId>();
 /** The file is not coming: from here on the older model stands in, portraits included. */
-export function giveUpOnMesh(id: CreatureVisualId | EnemyArchetype): void {
+export function giveUpOnMesh(id: MeshId): void {
   missingMeshes.add(id);
   refreshPortrait(id);
 }
@@ -641,10 +652,10 @@ function buildSculptedCreature(mesh: CreatureMesh): AnimatedRig {
   const body = new THREE.Group();
   body.scale.setScalar(mesh.size);
   root.add(body);
-  const rig: AnimatedRig = { root, body, haloSway: mesh.haloSway, boss: mesh.boss, rooted: mesh.rooted, materials: [], baseColors: new Map(), emissiveMaterials: [], baked: true };
+  const rig: AnimatedRig = { root, body, haloSway: mesh.haloSway, boss: mesh.boss, rooted: mesh.rooted, drape: mesh.drape, materials: [], baseColors: new Map(), emissiveMaterials: [], baked: true };
 
   const geometries = getSculptedGeometries(mesh);
-  for (const [name, { pivot, role, twin, onHead, face }] of Object.entries(mesh.parts)) {
+  for (const [name, { pivot, role, twin, onHead, face, place, turn = 0 }] of Object.entries(mesh.parts)) {
     if (face) continue;
     const parent = rig.head && (onHead || (role && ON_HEAD.has(role))) ? rig.head : body;
     for (const side of twin ? [-1, 1] : [1]) {
@@ -659,11 +670,19 @@ function buildSculptedCreature(mesh: CreatureMesh): AnimatedRig {
         if (geo.userData.faces) (rig.faces ??= []).push({ mesh: piece, by: geo.userData.faces });
         group.add(piece);
       }
-      parent.add(group);
+      let holder = parent;
+      if (place) {
+        holder = new THREE.Group();
+        holder.position.fromArray(place);
+        holder.rotation.y = turn;
+        parent.add(holder);
+      }
+      holder.add(group);
       if (role === 'ear') (rig.ears ??= []).push(group);
       else if (role === 'tail') (rig.tails ??= []).push(group);
       else if (role === 'hand') (rig.hands ??= []).push(group);
       else if (role === 'arm') (rig.arms ??= []).push(group);
+      else if (role === 'leg') (rig.legs ??= []).push(group);
       else if (role === 'wing') rig[side < 0 ? 'leftWing' : 'rightWing'] = group;
       else if (role) rig[role] = group;
       // Orbiters show once animateRig3D sets them in motion; armor and embers only on their mob variant
@@ -1614,6 +1633,16 @@ function fitHeight(rig: AnimatedRig, scale: number, tallest: number): void {
   rig.root.scale.setScalar(Math.min(scale, tallest / max.y));
 }
 
+/** Outer radius of the moon Mochi sleeps in; its lowest point is the origin of the body */
+const CRADLE_R = 0.724;
+/** Rolls the moon by `angle` along the floor, instead of turning it through it */
+export function rockCradle({ body }: AnimatedRig, angle: number): void {
+  const r = CRADLE_R * body.scale.y;
+  body.rotation.z += angle;
+  body.position.x += r * Math.sin(angle) - r * angle;
+  body.position.y += r * (1 - Math.cos(angle));
+}
+
 /**
  * Updates breathing, wing flapping, tail wagging, halo rotation, weapon float, attack lunge, hit-flash, and freeze tint.
  */
@@ -1635,9 +1664,17 @@ export function animateRig3D(
     rig.head.rotation.z = Math.sin(phase * 0.7) * 0.06;
   }
   if (rig.leftWing && rig.rightWing) {
-    const flap = rig.boss ? Math.sin(phase * 0.8) * 0.06 + lunge * 0.9 : 0.25 + Math.sin(phase * 1.9) * 0.38 + lunge * 0.55;
+    const flap = rig.drape ? Math.sin(phase * 1.2) * 0.05 + lunge * 0.14 : rig.boss ? Math.sin(phase * 0.8) * 0.06 + lunge * 0.9 : 0.25 + Math.sin(phase * 1.9) * 0.38 + lunge * 0.55;
     rig.leftWing.rotation.y = flap;
     rig.rightWing.rotation.y = -flap;
+  }
+  if (rig.drape) {
+    // A dancer: the arms breathe with the cloth, go up with each attack and jump when hit
+    rig.arms?.forEach((arm, i) => {
+      // One arm alone is a pair of hands on the same thing: it only tilts
+      if (rig.arms?.length === 1) arm.rotation.z = Math.sin(phase * 1.2 - 0.7) * 0.03 + lunge * 0.9 + (hitFlash ? 0.16 : 0);
+      else arm.rotation.z = (i === 0 ? -1 : 1) * (Math.sin(phase * 1.2 - 0.7) * 0.09 + lunge * 2.1 + (hitFlash ? 0.4 : 0));
+    });
   }
   if (rig.tails) {
     rig.tails.forEach((t, i) => {
@@ -1655,6 +1692,13 @@ export function animateRig3D(
   if (rig.orbiters) {
     rig.orbiters.visible = true;
     rig.orbiters.rotation.y = phase * 0.95;
+  }
+  if (rig.bubble) {
+    // One slow breath: the dream grows out of the trunk as the head sinks
+    rig.body.position.x = 0;
+    rig.body.rotation.z = 0;
+    rockCradle(rig, Math.sin(phase * 0.55) * 0.055 + lunge * 0.5 + (hitFlash ? 0.1 : 0));
+    rig.bubble.scale.setScalar(0.9 + Math.sin(phase * 0.55 + 0.6) * 0.16 + lunge * 0.8);
   }
   if (rig.embers) rig.embers.rotation.y = phase * 0.8;
   if (rig.weapon) {
@@ -1761,8 +1805,10 @@ export function animateBoss3D(rig: AnimatedRig, phase: number, mood: BossMood, s
 /** `t` in seconds since the boss was beaten: the crack comes off, then the eyes soften */
 export function animateRescue3D(rig: AnimatedRig, t: number, still: boolean): void {
   if (!rig.riftMaterial) return;
+  // One worn on the face is gone before the calm eyes open, or it would drift across them
+  const onFace = !!rig.crack && rig.crack.parent === rig.head;
   // The victory beat is much shorter with reduced motion
-  const loose = still ? THREE.MathUtils.smoothstep(t, 0, 0.2) : THREE.MathUtils.smoothstep(t, 0.12, 0.75);
+  const loose = still ? THREE.MathUtils.smoothstep(t, 0, 0.2) : THREE.MathUtils.smoothstep(t, onFace ? 0.02 : 0.12, onFace ? 0.34 : 0.75);
   for (const piece of [rig.crack, rig.deepCrack]) {
     if (!piece) continue;
     const home: THREE.Vector3 = (piece.userData.home ??= piece.position.clone());
@@ -1797,7 +1843,7 @@ function waitingPortrait(id: CreatureVisualId): string {
 }
 
 /** Portraits already on screen change as soon as the mesh arrives; the others are drawn when asked for. */
-function refreshPortrait(id: CreatureVisualId | EnemyArchetype): void {
+function refreshPortrait(id: MeshId): void {
   if (!(id in CREATURES)) return;
   const creature = id as CreatureVisualId;
   const outdated = portrait3DCache.get(creature) ?? waitingPortrait(creature);

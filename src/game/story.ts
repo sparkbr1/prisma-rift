@@ -1,3 +1,6 @@
+import { EXPANSION, releaseRoster } from './release';
+import { NEW_HERO_STORY } from './newHeroes';
+import { CHAPTER5_STORY } from './chapter5';
 import type { CreatureVisualId, OwnedCreature } from './types';
 
 export interface StoryLine {
@@ -11,8 +14,8 @@ export interface StoryLine {
   portrait?: SavedPortrait;
 }
 
-export type StoryFrame = 'noite_partida' | 'gemeas' | 'torre';
-export type SavedPortrait = 'golem_moss' | 'boss_crystal_archon' | 'boss_solar_dragon';
+export type StoryFrame = 'noite_partida' | 'gemeas' | 'torre' | 'chegada_a_baia' | 'coroa_no_farol' | 'praia_dos_guizos' | 'jardim_dos_casulos' | 'galeria_dos_mapas' | 'a_casa_responde';
+export type SavedPortrait = 'golem_moss' | 'boss_crystal_archon' | 'boss_solar_dragon' | 'boss_nauria' | 'boss_elia';
 
 export interface StoryScene {
   id: string;
@@ -22,6 +25,7 @@ export interface StoryScene {
 
 /** Cenas da campanha, por ID de fase. Falam as criaturas do time inicial, e Raijin Kiba aparece como convidado. */
 export const STAGE_STORY: Record<number, { intro: StoryScene; outro: StoryScene }> = {
+  ...(EXPANSION ? CHAPTER5_STORY : {}),
   1: {
     intro: {
       id: 'c1-1-intro',
@@ -209,6 +213,219 @@ export const STAGE_STORY: Record<number, { intro: StoryScene; outro: StoryScene 
       ],
     },
   },
+  10: {
+    intro: {
+      id: 's10-intro',
+      title: 'Bosque dos Uivos',
+      lines: [
+        { who: 'zephyra', text: 'Lobos. Muitos. Mas esse uivo não é de caça.' },
+        { who: 'kitsune_sol', text: 'É de chamado. Alguém não voltou para casa.' },
+      ],
+    },
+    outro: {
+      id: 's10-outro',
+      title: 'Bosque dos Uivos',
+      lines: [
+        { text: 'A Mãe da Matilha abaixa a cabeça. Atrás dela, no escuro, seis olhinhos piscam.' },
+        { who: 'zephyra', text: 'Eram filhotes! Ela só estava entre eles e a fenda.' },
+        { who: 'kitsune_sol', text: 'Todo mundo aqui está protegendo alguém. Já reparou?' },
+      ],
+    },
+  },
+  11: {
+    intro: {
+      id: 's11-intro',
+      title: 'Escadaria de Cinzas',
+      lines: [
+        { who: 'glacius', text: 'Os degraus estão quentes. Algo muito grande passou por aqui.' },
+        { who: 'aurelion', text: 'Esta escada só se abre para quem fez o juramento. ...Ela se abriu para mim.' },
+      ],
+    },
+    outro: {
+      id: 's11-outro',
+      title: 'Escadaria de Cinzas',
+      lines: [
+        { name: 'Sentinela de Cinzas', text: 'Guarda Aurelion. O outro ainda está lá em cima. Ele não deixou ninguém ajudar.' },
+        { who: 'kitsune_sol', text: 'O outro? Que outro?' },
+        { who: 'aurelion', text: 'No topo eu conto. Prometo.' },
+      ],
+    },
+  },
+  12: {
+    intro: {
+      id: 's12-intro',
+      title: 'Ponte de Geada',
+      lines: [
+        { who: 'zephyra', text: 'A ponte está inteira, mas tem marca de duas caudas no gelo. Uma indo. Uma voltando.' },
+        { who: 'glacius', text: 'Quem voltou, voltou sozinha.' },
+      ],
+    },
+    outro: {
+      id: 's12-outro',
+      title: 'Ponte de Geada',
+      lines: [
+        { name: 'Guardião da Ponte', text: 'Ela me pediu para não deixar ninguém atravessar. Disse que ia buscar a outra metade.' },
+        { who: 'glacius', text: 'Metade de quê?' },
+        { name: 'Guardião da Ponte', text: 'Do nome.' },
+      ],
+    },
+  },
+  13: {
+    intro: {
+      id: 's13-intro',
+      title: 'Campo dos Trovões',
+      lines: [
+        { text: 'Os raios caem sempre no mesmo ritmo. Seis, e uma pausa.' },
+        { who: 'zephyra', text: 'Parece música. Uma música que esqueceu o final.' },
+      ],
+    },
+    outro: {
+      id: 's13-outro',
+      title: 'Campo dos Trovões',
+      lines: [
+        { who: 'kitsune_sol', text: 'A centelha apagou, mas a pausa continua. Escuta: um, dois, três, quatro, cinco, seis...' },
+        { who: 'glacius', text: '...e ninguém responde.' },
+        { who: 'zephyra', text: 'Então vamos lá responder.' },
+      ],
+    },
+  },
+  14: {
+    intro: {
+      id: 's14-intro',
+      title: 'Eco da Matilha',
+      lines: [
+        { who: 'zephyra', text: 'O mesmo bosque. Mas aqui a matilha ainda está correndo de alguma coisa.' },
+        { who: 'kitsune_sol', text: 'Não era de alguma coisa. Era para alguém. Eles vieram me esquentar naquela noite.' },
+      ],
+    },
+    outro: {
+      id: 's14-outro',
+      title: 'Eco da Matilha',
+      lines: [
+        { name: 'Eco', text: '"Fiquem com ela até eu voltar. Não deixem ela dormir."' },
+        { who: 'zephyra', text: 'Você pediu isso para os lobos, Invocador? Para cuidar da Kitsune?' },
+        { who: 'kitsune_sol', text: 'E eles cuidaram. Eu só não lembrava de quem tinha pedido.' },
+      ],
+    },
+  },
+  15: {
+    intro: {
+      id: 's15-intro',
+      title: 'Eco da Escadaria',
+      lines: [
+        { who: 'aurelion', text: 'Eu estava de guarda neste degrau. Vi você passar correndo e não perguntei nada.' },
+        { who: 'glacius', text: 'Você confiou.' },
+        { who: 'aurelion', text: 'Confiei. É isso que dói.' },
+      ],
+    },
+    outro: {
+      id: 's15-outro',
+      title: 'Eco da Escadaria',
+      lines: [
+        { name: 'Eco da Sentinela', text: 'O Invocador subiu. Pediu que o irmão mais novo não soubesse o preço.' },
+        { who: 'aurelion', text: 'Drakon sabia de tudo. Ele segurou o céu e ainda me poupou.' },
+        { who: 'kitsune_sol', text: 'Só falta um andar. Vamos juntos até o fim.' },
+      ],
+    },
+  },
+  16: {
+    intro: {
+      id: 's16-intro',
+      title: 'Capítulo 4 · A Coroa das Marés',
+      lines: [
+        { frame: 'chegada_a_baia', text: 'Depois da Torre, os estilhaços apontam para o mar. Na praia, alguém assobia sempre a mesma melodia.' },
+        { who: 'coralli', text: 'Eu conheço essa cantiga. Era assim que Náuria me chamava para casa.' },
+        { who: 'kitsune_sol', text: 'Quem é Náuria?' },
+        { who: 'coralli', text: 'A guardiã da passagem. E a minha melhor amiga.' },
+      ],
+    },
+    outro: {
+      id: 's16-outro',
+      title: 'Baía dos Assobios',
+      lines: [
+        { name: 'Baiacu', text: 'Fiu... fiu-fiu.' },
+        { who: 'coralli', text: 'Eles não estão atacando. Estão repetindo o chamado, para ela não esquecer.' },
+        { who: 'zephyra', text: 'Então ela também está perdendo a memória.' },
+      ],
+    },
+  },
+  17: {
+    intro: {
+      id: 's17-intro',
+      title: 'Costa das Conchas',
+      lines: [
+        { who: 'glacius', text: 'As conchas estão todas viradas para dentro. Como portas trancadas.' },
+        { who: 'coralli', text: 'O mar inteiro se fechou no dia em que o Prisma quebrou.' },
+      ],
+    },
+    outro: {
+      id: 's17-outro',
+      title: 'Costa das Conchas',
+      lines: [
+        { name: 'Pinça de Coral', text: 'Ordem da guardiã: a herdeira não sai. Nunca mais.' },
+        { who: 'coralli', text: 'Ela trancou o mar... por minha causa.' },
+      ],
+    },
+  },
+  18: {
+    intro: {
+      id: 's18-intro',
+      title: 'Recife das Portas',
+      lines: [
+        { who: 'coralli', text: 'A pérola da minha coroa só acende quando a gente luta junto. Por que será?' },
+        { who: 'aurelion', text: 'Talvez ela nunca tenha sido feita para uma pessoa só.' },
+      ],
+    },
+    outro: {
+      id: 's18-outro',
+      title: 'Recife das Portas',
+      lines: [
+        { text: 'As duas portas se abrem ao mesmo tempo. A pérola brilha para todos os viajantes, não só para a herdeira.' },
+        { who: 'coralli', text: 'A coroa não é um trono. É um farol!' },
+      ],
+    },
+  },
+  19: {
+    intro: {
+      id: 's19-intro',
+      title: 'Mar Fechado',
+      lines: [
+        { text: 'A água sobe sem vento. Lá no fundo, uma voz enorme repete uma única ordem.' },
+        { name: 'Voz no mar', text: 'Proteger a herdeira. Proteger a herdeira.' },
+        { who: 'coralli', text: 'Náuria, eu estou aqui! ...Ela não me escuta.' },
+      ],
+    },
+    outro: {
+      id: 's19-outro',
+      title: 'Mar Fechado',
+      lines: [
+        { who: 'kitsune_sol', text: 'Ela esqueceu tudo e ficou só com o medo de perder você.' },
+        { who: 'glacius', text: 'Eu sei como é isso.' },
+        { who: 'coralli', text: 'Então eu vou chegar perto o bastante para ela me ver.' },
+      ],
+    },
+  },
+  20: {
+    intro: {
+      id: 's20-intro',
+      title: 'A Passagem de Náuria',
+      lines: [
+        { name: 'Náuria', text: 'Ninguém passa. Lá fora, a luz quebrou. Lá fora, ela se machuca.' },
+        { who: 'coralli', text: 'Eu já saí, Náuria. Eu me machuquei. E fiz amigos.' },
+        { who: 'coralli', text: 'Vem ver.' },
+      ],
+    },
+    outro: {
+      id: 's20-outro',
+      title: 'A Passagem de Náuria',
+      lines: [
+        { name: 'Náuria', portrait: 'boss_nauria', text: '...Coralli? Você cresceu.' },
+        { who: 'coralli', text: 'Agora você pode me proteger vindo junto.' },
+        { frame: 'coroa_no_farol', text: 'Coralli encaixa a coroa no farol. A luz corre pela água e, pela primeira vez em cem anos, o mar se abre para todos.' },
+        { name: 'Náuria', frame: 'coroa_no_farol', text: 'Invocador. Do outro lado, há outra luz acesa. E não foi você quem acendeu.' },
+      ],
+    },
+  },
 };
 
 /** Lembranças da Torre do Eco, liberadas ao bater o recorde nestes andares. */
@@ -266,6 +483,7 @@ export const TOWER_STORY: Record<number, StoryScene> = {
 export const SECRET_LEVEL = 10;
 
 export const CREATURE_STORY: Record<CreatureVisualId, { wish: string; secret: string }> = {
+  ...releaseRoster(NEW_HERO_STORY),
   kitsune_sol: {
     wish: 'Quer acender uma chama em cada fenda.',
     secret: 'Tem três caudas e uma dança de nove brasas. Não conta onde foram parar as outras seis.',

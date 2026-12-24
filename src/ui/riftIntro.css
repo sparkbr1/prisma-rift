@@ -1,0 +1,55 @@
+.rift-prologue {
+  position:absolute; inset:0; z-index:20; width:100%; height:100%;
+  border:0; padding:0; cursor:pointer; color:white;
+  background:radial-gradient(ellipse at 50% 45%,#4835a2 0%,#17194e 35%,#080b23 75%);
+  animation:pr-reveal 3.6s ease-in forwards;
+}
+.rift-prologue::before {
+  content:""; position:absolute; inset:0;
+  background:radial-gradient(circle,#fff 0.6px,transparent 1px) 0 0/53px 89px,
+    radial-gradient(circle,#91ddff 0.8px,transparent 1.4px) 13px 21px/93px 67px;
+  opacity:.48;
+}
+.rift-prologue svg { position:absolute; inset:0; width:100%; height:100%; }
+.rift-prologue span {
+  position:absolute; right:16px; top:max(16px,var(--sat)); padding:10px 16px;
+  border:1px solid #ffffff54; border-radius:24px; font-size:14px; background:#080b2370;
+}
+.pr-orbit,.pr-core { transform-origin:180px 330px; }
+.pr-orbit { animation:pr-spin 3.4s ease-out both; }
+.pr-core { filter:drop-shadow(0 0 14px #62dcff); animation:pr-rise 3.4s ease both; }
+.pr-crack { stroke-dasharray:1200; filter:drop-shadow(0 0 6px cyan); animation:pr-split .7s 1.85s both; }
+@keyframes pr-spin { from {transform:rotate(-95deg) scale(.55);opacity:0} to {transform:rotate(45deg)} }
+@keyframes pr-rise { from {transform:translateY(36px) scale(.35);opacity:0} 40%,70% {transform:scale(1)} to {transform:scale(1.65)} }
+@keyframes pr-split { from {stroke-dashoffset:1200} to {stroke-dashoffset:0} }
+@keyframes pr-reveal { 0%,72% {opacity:1;clip-path:polygon(0 0,52% 0,50% 50%,48% 100%,48% 100%,50% 50%,52% 0,100% 0,100% 100%,0 100%)} 100% {clip-path:polygon(0 0,0 0,0 50%,0 100%,100% 100%,100% 50%,100% 0,100% 0,100% 100%,0 100%);opacity:0} }
+
+
+.rift-prologue.pr-replay { animation:pr-return 5s both; }
+.pr-logo {
+  position:absolute; inset:66% 13% 12%;
+  background:center / contain no-repeat url('../assets/ui/logo/prisma_rift.webp');
+  animation:pr-signature .65s 2.6s both;
+}
+.pr-replay .pr-core { animation-name:pr-settle; }
+.pr-replay .pr-crack { animation:pr-split .7s 1.85s both,pr-dim .45s 2.5s forwards; }
+@keyframes pr-settle { from {transform:translateY(36px) scale(.35);opacity:0} 40%,70% {transform:scale(1)} 80% {transform:scale(1.14)} to {transform:scale(1)} }
+@keyframes pr-dim { to {opacity:0} }
+@keyframes pr-signature { from {transform:translateY(12px);opacity:0} to {transform:none;opacity:1} }
+@keyframes pr-return { 0%,92% {opacity:1} to {opacity:0} }
+.rift-prologue.pr-static, .rift-prologue.pr-static * { animation:none !important; }
+.rift-prologue.pr-static { background:center / cover url('../assets/ui/fundos/lobby.webp'); }
+.pr-static .pr-logo { inset:7% 9% 62%; }
+.rift-prologue.pr-movie, .rift-prologue.pr-movie * { animation:none; }
+.rift-prologue.pr-movie video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none; }
+.rift-prologue.pr-movie > :is(svg,i), .rift-prologue.pr-static svg,
+.rift-prologue:is(.pr-static,.pr-movie)::before { display:none; }
+#btn-replay-intro { min-height:44px; }
+.pr-trio {
+  position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+  background:linear-gradient(#101e5433,#101e5411 42%,#080b23 90%),url('../assets/ui/fundos/lobby.webp') center/cover;
+  animation:pr-open .8s 2.55s both;
+}
+.pr-trio img { width:32%; aspect-ratio:1; object-fit:contain; border:2px solid #ffe3a1; border-radius:50%; background:#17194e; box-shadow:0 5px 14px #080b2399; }
+.pr-trio img:nth-child(2) { width:41%; z-index:1; margin:12% -6% 0; }
+@keyframes pr-open { from {clip-path:polygon(52% 0,52% 0,50% 50%,48% 100%,48% 100%,50% 50%)} to {clip-path:polygon(0 0,100% 0,100% 50%,100% 100%,0 100%,0 50%)} }

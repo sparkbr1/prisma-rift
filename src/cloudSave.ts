@@ -1,4 +1,5 @@
 import { STAGES, createDefaultSave, sanitizeSaveData } from './game/data';
+import { mergeProgress, replaceProgress } from './game/progress';
 import type { OwnedCreature, SaveState } from './game/types';
 
 /** A conta devolve os mapas em outra ordem, então a comparação ignora a ordem das chaves. */
@@ -68,10 +69,13 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
     ({ id }) => !base.clearedStages.includes(id) && mine.clearedStages.includes(id) && remote.clearedStages.includes(id)
   ).reduce((sum, stage) => sum + stage.rewardFirst - stage.rewardRepeat, 0);
 
+  const { progress, refund } = mergeProgress(base.progress, mine.progress, remote.progress);
+  for (const [id, n] of Object.entries(refund.relics)) relics[id] = Math.max(0, (relics[id] ?? 0) - n);
+
   // O sanitizador aplica os limites de cada campo.
   return sanitizeSaveData({
-    crystals: remote.crystals + mine.crystals - base.crystals - doubleFirstWins,
-    essence: remote.essence + mine.essence - base.essence,
+    crystals: remote.crystals + mine.crystals - base.crystals - doubleFirstWins - refund.crystals,
+    essence: remote.essence + mine.essence - base.essence - refund.essence,
     totalSummons: remote.totalSummons + mine.totalSummons - base.totalSummons,
     towerBestFloor: Math.max(remote.towerBestFloor, mine.towerBestFloor),
     pityEpic: mergePity(base.pityEpic, mine.pityEpic, remote.pityEpic),
@@ -84,6 +88,7 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
     clearedStages: mergeList(base.clearedStages, mine.clearedStages, remote.clearedStages),
     discoveredCombos: mergeList(base.discoveredCombos, mine.discoveredCombos, remote.discoveredCombos),
     muted: pick(base.muted, mine.muted, remote.muted),
+    progress,
   });
 }
 
@@ -91,7 +96,17 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
 export interface CloudDoc {
   save: SaveState;
   token: string;
+  /** Gravações anteriores, da mais velha à mais nova. Mostra que uma tentativa sem resposta chegou, mesmo que outro aparelho já tenha gravado por cima. */
+  recent?: string[];
 }
+
+const RECENT_WRITES = 40;
+/** Quem gravou vai junto na marca: basta lembrar a última gravação de cada página aberta. */
+const newToken = (key: string): string => `${new Date().toISOString()}#${key.slice(key.lastIndexOf(':') + 1)}.${Math.random().toString(36).slice(2, 6)}`;
+const writer = (token: string): string => /#([^.]+)\./.exec(token)?.[1] ?? token;
+const recentAfter = (remote: CloudDoc | null): string[] =>
+  remote ? [...(remote.recent ?? []).filter((t) => writer(t) !== writer(remote.token)), remote.token].slice(-RECENT_WRITES) : [];
+const landedIn = (remote: CloudDoc, token: string): boolean => remote.token === token || (remote.recent?.includes(token) ?? false);
 
 interface Attempt {
   token: string;
@@ -108,6 +123,9 @@ interface Pending {
   /** O jogador escolheu este progresso no lugar do que está na conta: não junta, substitui. */
   replace?: boolean;
 }
+
+/** Interrompe a transação sem gravar nada. */
+const REFUSED = new Error('claim refused');
 
 export interface CloudSavePorts {
   /** Lê a conta e grava o resultado de `decide` de uma vez só, sem outra gravação no meio. */
@@ -180,6 +198,66 @@ export class CloudSaveQueue {
     return this.running ?? this.start();
   }
 
+  /**
+   * Resgata um prêmio direto na conta. O aparelho só recebe depois da confirmação, então dois
+   * aparelhos nunca gastam o mesmo prêmio. Falso se a conta recusou; sem internet, a promessa falha.
+   */
+  async claim(live: SaveState, take: (save: SaveState) => boolean): Promise<boolean> {
+    await this.save(live);
+    while (this.running) await this.running;
+    let taken = false;
+    try {
+      await this.start(async () => {
+        taken = await this.takeFromAccount(take);
+        await this.flush();
+      });
+    } catch (err) {
+      if (!taken) throw err;
+    }
+    return taken;
+  }
+
+  private async takeFromAccount(take: (save: SaveState) => boolean): Promise<boolean> {
+    const before = this.base;
+    if (!before) return false;
+    const token = newToken(this.key);
+    let result = before;
+    let read: string | null = null;
+    try {
+      await this.ports.transact((remote) => {
+        // A própria transação pode repetir depois de já ter gravado.
+        if (remote && landedIn(remote, token)) {
+          read = remote.token;
+          result = remote.save;
+          return remote;
+        }
+        const next = remote && structuredClone(remote.save);
+        if (!next || !take(next)) throw REFUSED;
+        read = remote.token;
+        result = next;
+        return { save: next, token, recent: recentAfter(remote) };
+      });
+    } catch (err) {
+      if (err === REFUSED) {
+        // Outro aparelho pode ter resgatado após o último envio. O flush
+        // atualiza a conta mesmo se o aviso remoto ainda não chegou.
+        this.stale = true;
+        return false;
+      }
+      throw err;
+    }
+    this.included.add(token);
+    if (read !== null) this.included.add(read);
+    // Com pendência nova, é a gravação dela que junta o prêmio neste aparelho.
+    if (!this.pending) {
+      if (this.live) Object.assign(this.live, mergeSaves(before, sanitizeSaveData(this.live), result));
+      this.base = result;
+    }
+    // Um aviso que chegou no meio pode ser mais novo ou mais velho: o servidor decide.
+    if (this.notice && !(this.notice.doc && this.included.has(this.notice.doc.token))) this.stale = true;
+    return true;
+  }
+
   retry(): void {
     if (!this.running && this.listener && this.hasWork()) this.start().catch(() => undefined);
   }
@@ -203,9 +281,9 @@ export class CloudSaveQueue {
     return keys;
   }
 
-  private start(): Promise<void> {
+  private start(work: () => Promise<void> = () => this.flush()): Promise<void> {
     this.stopRetry();
-    this.running = this.flush().then(
+    this.running = work().then(
       () => {
         this.running = null;
         this.failures = 0;
@@ -295,17 +373,21 @@ export class CloudSaveQueue {
 
   private async commit(key: string, attempt: Pending): Promise<SaveState> {
     const earlier: Pending = { ...attempt, sent: [...attempt.sent] };
-    const token = `${new Date().toISOString()}#${Math.random().toString(36).slice(2, 10)}`;
+    const token = newToken(key);
 
     let result = attempt.mine;
     let read: string | null = null;
     await this.ports.transact((remote) => {
       read = remote?.token ?? null;
       // A própria transação pode repetir depois de já ter gravado.
-      result = remote?.token === token ? remote.save : this.resolve(earlier, remote);
+      if (remote && landedIn(remote, token)) {
+        result = remote.save;
+        return remote;
+      }
+      result = this.resolve(earlier, remote);
       // Só depois da leitura a tentativa pode chegar à conta. Quedas antes disso não ocupam a lista.
       this.remember(key, attempt, { token, mine: attempt.mine, over: read });
-      return { save: result, token };
+      return { save: result, token, recent: recentAfter(remote) };
     });
     this.included.add(token);
     if (read !== null) this.included.add(read);
@@ -325,7 +407,7 @@ export class CloudSaveQueue {
 
   private resolve(pending: Pending, remote: CloudDoc | null): SaveState {
     if (!remote) return structuredClone(pending.mine);
-    const landed = pending.sent.find((s) => s.token === remote.token);
+    const landed = pending.sent.filter((s) => landedIn(remote, s.token)).at(-1);
     if (landed) return mergeSaves(landed.mine, pending.mine, remote.save);
     if (pending.replace) {
       // Já tentou e a conta está em outra versão: a troca deve ter valido e outro aparelho seguiu dela.
@@ -333,7 +415,8 @@ export class CloudSaveQueue {
       if (last && !pending.sent.some((s) => s.over === remote.token)) {
         return mergeSaves(last.mine, pending.mine, remote.save);
       }
-      return structuredClone(pending.mine);
+      const progress = replaceProgress(pending.mine.progress, remote.save.progress);
+      return structuredClone(progress ? { ...pending.mine, progress } : pending.mine);
     }
     return mergeSaves(pending.base ?? createDefaultSave(), pending.mine, remote.save);
   }

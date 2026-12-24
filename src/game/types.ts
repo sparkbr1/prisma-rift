@@ -5,6 +5,7 @@ export type RoleType = 'bastiao' | 'cacador' | 'tecelao' | 'guardiao';
 export type Rarity = 3 | 4 | 5;
 
 export type CreatureVisualId =
+  | import('./release').ExpansionHero
   | 'kitsune_sol'
   | 'zephyra'
   | 'glacius'
@@ -98,7 +99,11 @@ export type EnemyArchetype =
   | 'boss_solar_dragon'
   | 'boss_crystal_archon'
   | 'boss_storm_sovereign'
-  | 'crystal_totem';
+  | 'crystal_totem'
+  | 'puffer_pearl'
+  | 'boss_nauria'
+  | 'bell_larva'
+  | 'boss_elia';
 
 /** Variação de um mob padrão: mesmo modelo, outra cor e outro jeito de lutar. */
 export type MobVariant = 'veloz' | 'blindado' | 'explosivo' | 'gigante';
@@ -107,6 +112,8 @@ export interface WaveEntry {
   archetype: EnemyArchetype;
   count: number;
   isBoss?: boolean;
+  /** Minichefe que fecha as fases do meio do capítulo: mais forte que o da onda 3. */
+  isCaptain?: boolean;
   variant?: MobVariant;
   /** Substitui o nome padrão, por exemplo nos ecos do capítulo 3. */
   name?: string;
@@ -143,6 +150,8 @@ export interface StageDef {
   atkScale?: number;
   /** Nome do minichefe: o primeiro mob da onda 3. */
   miniBoss?: string;
+  /** Nível de time indicado, medido nas jornadas simuladas. */
+  recommendedLevel?: number;
   rule?: StageRule;
 }
 
@@ -167,6 +176,21 @@ export interface SaveState {
   clearedStages: number[];
   discoveredCombos: string[];
   muted: boolean;
+  /** Estrelas, Jornada e Passe. Só existe com progressConfig.enabled. */
+  progress?: ProgressState;
+}
+
+export interface ProgressState {
+  /** Fase -> 2 (ninguém caiu) e 4 (desafio). A estrela da vitória vem de clearedStages. */
+  stars: Record<string, number>;
+  /** Marcos da Jornada já resgatados. */
+  journey: number[];
+  season: number;
+  /** Missões do passe concluídas; os pontos saem daqui. */
+  done: string[];
+  counts: Record<string, number>;
+  /** Níveis grátis do passe já resgatados. */
+  claimed: number[];
 }
 
 export interface BattleUnit {
@@ -275,7 +299,8 @@ export interface SpellVfx {
 
 export interface TelegraphZone {
   id: string;
-  kind: 'circle' | 'line' | 'cross';
+  /** No anel, `radius` é o meio da faixa e `width` a largura dela; o centro é seguro. */
+  kind: 'circle' | 'line' | 'cross' | 'ring';
   x: number;
   y: number;
   x2?: number;
@@ -288,6 +313,8 @@ export interface TelegraphZone {
   sourceUid: string;
   color: string;
   attackName?: string;
+  /** Ao cair, quem atacou marca outro anel em outro lugar. */
+  echo?: boolean;
 }
 
 export interface Projectile {
@@ -304,6 +331,10 @@ export interface Projectile {
   element: ElementType;
   pierce?: boolean;
   hitIds?: Set<string>;
+  /** Quem atirou: o uid do inimigo ou do aliado. */
+  sourceUid?: string;
+  /** Topázio de quem atirou. */
+  breakMult?: number;
   life: number;
 }
 

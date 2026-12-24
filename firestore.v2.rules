@@ -1,0 +1,212 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection playerSaves (ID: {userId} == request.auth.uid) -> fields:
+//   ownerId: string (required, immutable, == userId, size 1..128)
+//   displayName: string (required, size 1..80)
+//   crystals: int (required, 0..9999999)
+//   essence: int (required, 0..9999999)
+//   towerBestFloor: int (required, 0..999)
+//   pityEpic: int (required, 0..10)
+//   pityLegend: int (required, 0..60)
+//   totalSummons: int (required, 0..1000000)
+//   owned: map (required, size 1..24, keys subset of valid creature IDs)
+//   relics: map (required, size 0..6, keys subset of valid relic IDs)
+//   equippedRelics: map (required, size 0..24, keys subset of valid creature IDs)
+//   squad: list (required, exact size 4, unique entries, all valid creature IDs)
+//   guardian: string (required, valid creature ID)
+//   clearedStages: list (required, size <= 100, unique entries)
+//   discoveredCombos: list (required, size <= 50, unique entries)
+//   muted: bool (required)
+//   updatedAt: string (required, ISO-8601 timestamp, size 10..40)
+//   progress: map (optional; stars map 0..100, journey list 0..60, season int, done list 0..200,
+//             counts map 0..80, claimed list 0..52; ids and values checked). Once saved, it cannot be
+//             removed by an old client, and its season never goes back.
+//   recent: list (optional, 0..40 tokens of previous writes, used to recognize a write whose reply was lost)
+//
+// Access Matrix:
+// Collection playerSaves/{userId} ->
+//   get: owner only (request.auth.uid == userId);
+//   list: denied (private per-user save documents, no collection enumeration);
+//   create: owner only (ownerId == userId == request.auth.uid, full schema validation);
+//   update: owner only (ownerId immutable, full schema validation on all mutable gameplay fields);
+//   delete: owner only (request.auth.uid == userId).
+// All other paths: denied by default.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isUnique(list) {
+      return list.toSet().size() == list.size();
+    }
+
+    // Lists and maps cannot be looped over, so their contents are checked as joined text.
+    function isValidProgress(p) {
+      let fields = ['stars', 'journey', 'season', 'done', 'counts', 'claimed'];
+      return p is map
+        && p.keys().hasAll(fields)
+        && p.keys().hasOnly(fields)
+        && p.stars is map && p.stars.size() <= 100
+        && (p.stars.size() == 0 || p.stars.keys().join(',').matches('(([1-9][0-9]?|100)(,|$))+'))
+        && p.stars.values().hasOnly([2, 4, 6])
+        && p.journey is list && p.journey.size() <= 60 && isUnique(p.journey)
+        && (p.journey.size() == 0 || p.journey.join(',').matches('(([1-9]?[05]|[12][0-9][05]|300)(,|$))+'))
+        && p.season is int && p.season >= 1 && p.season <= 999
+        && p.done is list && p.done.size() <= 200 && isUnique(p.done)
+        && (p.done.size() == 0 || p.done.join(',').matches('((d([0-9]|[1-3][0-9]|4[01])[.][0-2]|w[0-5][.][0-7]|s[0-5])(,|$))+'))
+        && p.counts is map && p.counts.size() <= 80
+        && (p.counts.size() == 0 || (p.counts.keys().join(',').matches('((d([0-9]|[1-3][0-9]|4[01])[.][0-2]|w[0-5][.][0-7]|s[0-5])(,|$))+')
+          && p.counts.values().join(',').matches('([1-9][0-9]{0,2}(,|$))+')))
+        && p.claimed is list && p.claimed.size() <= 52 && isUnique(p.claimed)
+        && (p.claimed.size() == 0 || p.claimed.join(',').matches('(([1-9]|[1-4][0-9]|5[0-2])(,|$))+'));
+    }
+
+    function isValidPlayerSave(data) {
+      let allowedFields = [
+        'ownerId',
+        'displayName',
+        'crystals',
+        'essence',
+        'towerBestFloor',
+        'pityEpic',
+        'pityLegend',
+        'totalSummons',
+        'owned',
+        'relics',
+        'equippedRelics',
+        'squad',
+        'guardian',
+        'clearedStages',
+        'discoveredCombos',
+        'muted',
+        'updatedAt'
+      ];
+      let validCreatures = [
+        'kitsune_sol',
+        'zephyra',
+        'glacius',
+        'voltlynx',
+        'aurelion',
+        'ignis_rex',
+        'tsukimi',
+        'raijin_kiba',
+        'sylphina',
+        'pyropup',
+        'coralli',
+        'lumina',
+        'kirion',
+        'nerissa',
+        'noctis',
+        'mochi',
+        'rokuro',
+        'kaze',
+        'salamira',
+        'kuro',
+        'pinguito',
+        'folhito',
+        'nimbus',
+        'zizi'
+      ];
+      let validRelics = [
+        'ruby_solar',
+        'sapphire_prisma',
+        'emerald_vital',
+        'topaz_breaker',
+        'amethyst_tactic',
+        'diamond_titan'
+      ];
+      return hasRequiredFields(data, allowedFields)
+        && hasOnlyAllowedFields(data, allowedFields.concat(['progress', 'recent']))
+        && (!('progress' in data) || isValidProgress(data.progress))
+        && (!('recent' in data) || (data.recent is list && data.recent.size() <= 40
+          && (data.recent.size() == 0 || data.recent.join(',').matches('([0-9TZ:.#a-z-]{0,40}(,|$))+'))))
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.displayName is string
+        && data.displayName.size() > 0
+        && data.displayName.size() <= 80
+        && data.crystals is int
+        && data.crystals >= 0
+        && data.crystals <= 9999999
+        && data.essence is int
+        && data.essence >= 0
+        && data.essence <= 9999999
+        && data.towerBestFloor is int
+        && data.towerBestFloor >= 0
+        && data.towerBestFloor <= 999
+        && data.pityEpic is int
+        && data.pityEpic >= 0
+        && data.pityEpic <= 10
+        && data.pityLegend is int
+        && data.pityLegend >= 0
+        && data.pityLegend <= 60
+        && data.totalSummons is int
+        && data.totalSummons >= 0
+        && data.totalSummons <= 1000000
+        && data.owned is map
+        && data.owned.size() >= 1
+        && data.owned.size() <= 24
+        && data.owned.keys().hasOnly(validCreatures)
+        && data.relics is map
+        && data.relics.size() <= 6
+        && data.relics.keys().hasOnly(validRelics)
+        && data.equippedRelics is map
+        && data.equippedRelics.size() <= 24
+        && data.equippedRelics.keys().hasOnly(validCreatures)
+        && data.squad is list
+        && data.squad.size() == 4
+        && data.squad.toSet().size() == 4
+        && data.squad.hasOnly(validCreatures)
+        && data.guardian is string
+        && data.guardian in validCreatures
+        && data.clearedStages is list
+        && data.clearedStages.size() <= 100
+        && data.clearedStages.toSet().size() == data.clearedStages.size()
+        && data.discoveredCombos is list
+        && data.discoveredCombos.size() <= 50
+        && data.discoveredCombos.toSet().size() == data.discoveredCombos.size()
+        && data.muted is bool
+        && data.updatedAt is string
+        && data.updatedAt.size() >= 10
+        && data.updatedAt.size() <= 40;
+    }
+
+    match /playerSaves/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidPlayerSave(request.resource.data);
+      allow update: if isOwner(userId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidPlayerSave(request.resource.data)
+        && (!('progress' in resource.data) || ('progress' in request.resource.data
+          && request.resource.data.progress.season >= resource.data.progress.season));
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

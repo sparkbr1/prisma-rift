@@ -89,4 +89,13 @@ export async function persistPlayerSaveToCloud(user: User, save: SaveState, repl
   await (client ?? (await loadClient())).persistPlayerSaveToCloud(user, save, replace);
 }
 
+/**
+ * Resgate da Jornada e do passe. `take` recebe o save que vale e devolve se entregou, por exemplo
+ * `(s) => claimPassLevel(s, 5)`. Visitante recebe na hora; quem tem conta só depois da confirmação
+ * do servidor, e sem internet a promessa falha sem entregar nada. `save` já volta atualizado.
+ */
+export async function claimReward(user: User | null, save: SaveState, take: (save: SaveState) => boolean): Promise<boolean> {
+  return user ? (client ?? (await loadClient())).claimFromAccount(user, save, take) : take(save);
+}
+
 export { createDefaultSave };
