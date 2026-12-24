@@ -3,6 +3,7 @@ import { getCreaturePortrait as getFallback2DPortrait } from './creatureArt';
 import type { MeshId } from './creatureMeshes';
 import { CREATURES, ELEMENT_META } from './data';
 import type { CreatureVisualId, EnemyArchetype, ExpressionStyle } from './types';
+import { readyPortraits } from './heroPortraits';
 
 export interface AnimatedRig {
   root: THREE.Group;
@@ -1894,6 +1895,23 @@ export function animateRescue3D(rig: AnimatedRig, t: number, still: boolean): vo
 // --- 3D STUDIO PORTRAIT SNAPSHOT GENERATOR FOR UI CARDS ---
 const portrait3DCache = new Map<string, string>();
 
+// A photograph that does not arrive gives way to the drawing. Errors of images do not bubble, so they are caught on the way down.
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'error',
+    ({ target }) => {
+      if (!(target instanceof HTMLImageElement)) return;
+      const lost = [...readyPortraits].find(([, url]) => target.src === new URL(url, document.baseURI).href);
+      if (!lost) return;
+      const [id] = lost;
+      readyPortraits.delete(id);
+      for (const img of document.querySelectorAll('img')) if (img.src === target.src && img !== target) img.src = getCreaturePortraitSoon(id);
+      target.src = getCreaturePortraitSoon(id);
+    },
+    true
+  );
+}
+
 /** Stands in for a portrait while the creature's mesh is on its way: a crystal in the colour of its element */
 function waitingPortrait(id: CreatureVisualId): string {
   const { color } = ELEMENT_META[CREATURES[id].element];
@@ -1916,7 +1934,7 @@ const portraitQueue = new Set<CreatureVisualId>();
 
 /** For lists of many heroes: the crystal goes on screen now and the portraits are drawn one at a time, so opening the page never freezes. */
 export function getCreaturePortraitSoon(id: CreatureVisualId): string {
-  const cached = portrait3DCache.get(id);
+  const cached = readyPortraits.get(id) ?? portrait3DCache.get(id);
   if (cached) return cached;
   if (portraitQueue.size === 0) window.setTimeout(drawNextPortrait, 60);
   portraitQueue.add(id);
@@ -1975,7 +1993,7 @@ function getStudioRenderer(): THREE.WebGLRenderer | null {
  * Renders a crisp high-resolution 3D studio portrait of any creature for Gacha, Banner, and Team cards.
  */
 export function getCreaturePortrait3D(id: CreatureVisualId): string {
-  const cached = portrait3DCache.get(id);
+  const cached = readyPortraits.get(id) ?? portrait3DCache.get(id);
   if (cached) return cached;
   if (!sculptedMeshes.has(id) && !missingMeshes.has(id)) return waitingPortrait(id);
 

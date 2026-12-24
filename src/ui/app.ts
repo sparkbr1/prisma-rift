@@ -63,6 +63,7 @@ import {
   getCreaturePortrait3D,
   getCreaturePortraitSoon,
   type AnimatedRig,
+  warmCreature,
 } from '../game/models3d';
 import { renderArena } from '../game/renderer';
 import { SUMMON_SCENES } from '../game/summonScenes';
@@ -160,6 +161,12 @@ import amigoBellLarva from '../assets/ui/amigos/bell_larva.webp';
 import amigoDrakeAsh from '../assets/ui/amigos/drake_ash.webp';
 import amigoGolemMoss from '../assets/ui/amigos/golem_moss.webp';
 import amigoSerpentFrost from '../assets/ui/amigos/serpent_frost.webp';
+import itemLascaChama from '../assets/ui/itens/lasca_chama.webp';
+import itemLascaMare from '../assets/ui/itens/lasca_mare.webp';
+import itemLascaBrisa from '../assets/ui/itens/lasca_brisa.webp';
+import itemLascaFaisca from '../assets/ui/itens/lasca_faisca.webp';
+import itemLascaEter from '../assets/ui/itens/lasca_eter.webp';
+import itemNucleo from '../assets/ui/itens/nucleo.webp';
 import frame3Stars from '../assets/ui/molduras/3_estrelas.webp';
 import frame4Stars from '../assets/ui/molduras/4_estrelas.webp';
 import frame5Stars from '../assets/ui/molduras/5_estrelas.webp';
@@ -602,12 +609,16 @@ const FRIEND_IMAGES: Partial<Record<string, string>> = {
   serpent_frost: amigoSerpentFrost,
 };
 
-/** Lascas e núcleo: um cristal na cor do elemento, com o símbolo dele no meio. */
-function itemIcon(item: ItemDef): string {
-  const color = item.element ? ELEMENT_META[item.element].color : '#ffd15a';
-  const symbol = item.element ? uiIcon(ELEMENT_ICONS[item.element], 'bag-item-el') : '<span class="bag-item-el core" aria-hidden="true">✦</span>';
-  return `<span class="bag-item-ico" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M24 2 42 15 36 40 24 46 12 40 6 15Z" fill="${color}" stroke="#0b1031" stroke-width="2.5" stroke-linejoin="round"/><path d="M24 2 42 15 24 19 6 15Z" fill="#fff" opacity=".5"/><path d="M24 19 42 15 36 40 24 46Z" fill="#0b1031" opacity=".22"/></svg>${symbol}</span>`;
-}
+const ITEM_IMAGES: Record<ItemDef['id'], string> = {
+  lasca_chama: itemLascaChama,
+  lasca_mare: itemLascaMare,
+  lasca_brisa: itemLascaBrisa,
+  lasca_faisca: itemLascaFaisca,
+  lasca_eter: itemLascaEter,
+  nucleo: itemNucleo,
+};
+
+const itemIcon = (item: ItemDef): string => `<img class="bag-item-ico" src="${ITEM_IMAGES[item.id]}" alt="" decoding="async" />`;
 
 const bagName = (id: string): string => FRIENDS.find((f) => f.id === id)?.name ?? ITEMS().find((i) => i.id === id)?.name ?? '';
 
@@ -4644,8 +4655,8 @@ export class PrismaRiftApp {
 
   // ---------------- BATTLE LOBBY ----------------
   private renderBattleLobby(): string {
-    // Pinta os retratos da equipe com calma aqui, para o toque em JOGAR não travar
-    for (const id of [...ownedSquad(this.save), ownedGuardian(this.save)]) if (id) getCreaturePortraitSoon(id);
+    // Adianta os modelos da equipe com calma aqui, para o toque em JOGAR não travar
+    for (const id of [...ownedSquad(this.save), ownedGuardian(this.save)]) if (id) void warmCreature(id);
     const ownedCount = Object.keys(this.save.owned).length;
     const towerUnlocked = isTowerUnlocked(this.save);
     const cap1Stages = CHAPTERS[0].stageIds;
@@ -5642,10 +5653,10 @@ export class PrismaRiftApp {
 
 
 
-        <div class="team-journal-row">
+        <div class="team-journal-row ${progressConfig.enabled ? 'has-bag' : ''}">
           <button type="button" id="btn-open-elo-album" class="journal-shortcut-btn album-btn">
             <span class="journal-shortcut-top">
-              <span class="journal-shortcut-title">✦ Elos da equipe</span>
+              <span class="journal-shortcut-title">✦ Elos${progressConfig.enabled ? '' : ' da equipe'}</span>
               <span class="journal-shortcut-count num-tabular">${albumDiscovered} de ${albumTotal}</span>
             </span>
             <span class="journal-mini-track" aria-hidden="true">
@@ -5664,7 +5675,7 @@ export class PrismaRiftApp {
           ${progressConfig.enabled ? `<button type="button" id="btn-open-bag" class="journal-shortcut-btn bag-btn">
             <span class="journal-shortcut-top">
               <span class="journal-shortcut-title">Mochila</span>
-              <span class="journal-shortcut-count num-tabular">${plural(FRIENDS.reduce((n, f) => n + bagCount(this.save, f.id), 0), 'amigo', 'amigos')} · ${plural(ITEMS().reduce((n, i) => n + bagCount(this.save, i.id), 0), 'item', 'itens')}</span>
+              <span class="journal-shortcut-count num-tabular">${plural(FRIENDS.reduce((n, f) => n + bagCount(this.save, f.id), 0), 'amigo', 'amigos')}</span>
             </span>
           </button>` : ''}
         </div>
@@ -8197,26 +8208,25 @@ export class PrismaRiftApp {
             leaderFigure?.classList.add('has-3d');
           }
         };
+        const token = ++this.lobbyMeshWaitToken;
+        const mountIfStillHere = () => {
+          if (
+            token === this.lobbyMeshWaitToken &&
+            !this.engine &&
+            this.activeTab === 'battle' &&
+            this.battleMode === 'campaign' &&
+            !this.hasBlockingModal() &&
+            leaderCanvas.isConnected &&
+            (ownedSquad(this.save)[0] ?? 'kitsune_sol') === leaderId
+          ) mountLeader();
+        };
         if (areMeshesReady([leaderId])) {
-          mountLeader();
+          // O menu aparece primeiro, com o retrato; a líder em 3D entra logo depois
+          requestAnimationFrame(() => window.setTimeout(() => void warmCreature(leaderId).then(mountIfStillHere)));
         } else {
-          const token = ++this.lobbyMeshWaitToken;
           leaderFigure?.classList.add('is-mesh-loading');
           leaderFigure?.insertAdjacentHTML('beforeend', renderInlineMeshWaitHtml('', true));
-          void whenMeshesReady([leaderId]).then(() => {
-            if (
-              token !== this.lobbyMeshWaitToken ||
-              this.engine ||
-              this.activeTab !== 'battle' ||
-              this.battleMode !== 'campaign' ||
-              this.hasBlockingModal() ||
-              !leaderCanvas.isConnected ||
-              (ownedSquad(this.save)[0] ?? 'kitsune_sol') !== leaderId
-            ) {
-              return;
-            }
-            mountLeader();
-          });
+          void whenMeshesReady([leaderId]).then(mountIfStillHere);
         }
       }
     }

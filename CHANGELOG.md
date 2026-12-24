@@ -72,4 +72,4 @@
 - Movimento reduzido: na luta, asas, caudas, halos e esferas dos heróis, inimigos e chefes agora ficam parados quando não há golpe.
 - Entrada na luta: a arena é preparada aos poucos, com aviso na tela, e a trava do começo caiu de mais de 1 s para cerca de 0,2 s em celular lento (simulado).
 - Sete mobs (Slime, Lobo, Caranguejo, Fagulha, Draco, Baiacu e Lagarta) ganham um rosto calmo e feliz ao serem libertados, na luta e nos retratos dos Amigos da Fenda.
-
+- Retratos dos heróis agora vêm prontos em webp (24 fotos, 372 KB): o menu abre mais cedo e some a trava logo depois dele. `npm run retratos` regera e `npm run retratos:conferir` avisa quais ficaram velhos. Falta medir em celular de verdade.
