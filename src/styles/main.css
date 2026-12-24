@@ -926,6 +926,187 @@ body {
   flex-shrink: 0;
 }
 
+/* Interactive 3D Team Spotlight for Kitsune Sol */
+.kitsune-spotlight-card {
+  background: linear-gradient(155deg, #fffbeb 0%, #fff4e6 56%, #fee2e2 100%);
+}
+
+.kitsune-spotlight-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.kitsune-spotlight-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: linear-gradient(90deg, #fbbf24 0%, #ff6b4a 100%);
+  color: #ffffff;
+  text-shadow: 0 1px 0 rgba(22, 35, 59, 0.7);
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.kitsune-mini-btn {
+  appearance: none;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #ffffff;
+  color: var(--ink);
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--ink);
+  transition: transform 0.08s ease;
+  flex-shrink: 0;
+}
+
+.kitsune-mini-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.kitsune-mini-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.kitsune-stage-frame {
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #f0f9ff;
+  box-shadow: 0 3px 0 var(--ink);
+  margin-bottom: 10px;
+}
+
+.kitsune-stage-viewport {
+  position: relative;
+  width: 100%;
+  background: #f0f9ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.kitsune-stage-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: radial-gradient(circle at 50% 42%, #fffbeb 0%, #fff4e6 50%, #f0f9ff 100%);
+  transition: opacity 0.16s ease;
+}
+
+.kitsune-stage-fallback img {
+  width: 120px;
+  height: 120px;
+  border-radius: 16px;
+  border: 2.2px solid var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
+  display: block;
+}
+
+.kitsune-resume-btn {
+  padding: 5px 11px;
+  font-size: 11px;
+  border-radius: 11px;
+}
+
+.kitsune-stage-frame.is-live .kitsune-stage-fallback {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.kitsune-stage-host {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 278px);
+  aspect-ratio: 320 / 235;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kitsune-spotlight-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: pan-y;
+  cursor: grab;
+}
+
+.kitsune-spotlight-canvas:active {
+  cursor: grabbing;
+}
+
+.kitsune-stage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #ffffff;
+  border-top: 2px solid var(--ink);
+}
+
+.kitsune-stage-hint {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kitsune-stage-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.kitsune-stage-pill {
+  appearance: none;
+  border: 1.8px solid var(--ink);
+  border-radius: 9px;
+  background: var(--gold-soft);
+  color: var(--ink);
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--ink);
+  transition: transform 0.08s ease;
+}
+
+.kitsune-stage-pill:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.kitsune-stage-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.inspector-box.spotlight-info {
+  align-items: flex-start;
+}
+
 /* Bottom Mobile Navigation Bar */
 .bottom-nav {
   display: grid;

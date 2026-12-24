@@ -62,6 +62,15 @@ export class PrismaRiftApp {
   private inspectedId: CreatureVisualId = 'kitsune_sol';
   private viewerCreatureId: CreatureVisualId | null = null;
   private viewer3D: { dispose: () => void; triggerPose: () => void } | null = null;
+  private viewerCanvas: HTMLCanvasElement | null = null;
+  private teamSpotlight3D: { dispose: () => void; triggerPose: () => void } | null = null;
+  private teamSpotlightCanvas: HTMLCanvasElement | null = null;
+  private teamSpotlightContextLostHandler: ((e: Event) => void) | null = null;
+  private teamSpotlightObserver: IntersectionObserver | null = null;
+  private teamSpotlightVisibilityHandler: (() => void) | null = null;
+  private teamSpotlightInView = false;
+  private kitsuneLive3DEnabled = true;
+  private kitsuneWebGLUnavailable = false;
   private lobbyQuoteStep = 0;
   private flashInspector = false;
 
@@ -76,6 +85,12 @@ export class PrismaRiftApp {
     this.root = root;
     this.save = createDefaultSave();
     sound.muted = this.save.muted;
+    window.addEventListener('pagehide', () => {
+      this.stopTeamSpotlight();
+      this.stopViewer();
+      this.stopRitualLoop();
+      this.stopBattleLoop();
+    });
     this.render();
 
     observeAuth((user) => {
@@ -182,10 +197,59 @@ export class PrismaRiftApp {
     }
   }
 
+  private releaseCanvasWebGL(canvas: HTMLCanvasElement | null): void {
+    if (!canvas) return;
+    try {
+      const gl =
+        (canvas.getContext('webgl2') as WebGL2RenderingContext | null) ||
+        (canvas.getContext('webgl') as WebGLRenderingContext | null);
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    } catch {
+      // Context already unavailable or released
+    }
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+
+  private disposeTeamSpotlightViewer(): void {
+    if (this.teamSpotlightCanvas && this.teamSpotlightContextLostHandler) {
+      this.teamSpotlightCanvas.removeEventListener('webglcontextlost', this.teamSpotlightContextLostHandler);
+      this.teamSpotlightContextLostHandler = null;
+    }
+    if (this.teamSpotlight3D) {
+      this.teamSpotlight3D.dispose();
+      this.teamSpotlight3D = null;
+    }
+    if (this.teamSpotlightCanvas) {
+      const oldCanvas = this.teamSpotlightCanvas;
+      this.teamSpotlightCanvas = null;
+      this.releaseCanvasWebGL(oldCanvas);
+      oldCanvas.remove();
+    }
+  }
+
+  private stopTeamSpotlight(): void {
+    this.disposeTeamSpotlightViewer();
+    if (this.teamSpotlightObserver) {
+      this.teamSpotlightObserver.disconnect();
+      this.teamSpotlightObserver = null;
+    }
+    if (this.teamSpotlightVisibilityHandler) {
+      document.removeEventListener('visibilitychange', this.teamSpotlightVisibilityHandler);
+      this.teamSpotlightVisibilityHandler = null;
+    }
+    this.teamSpotlightInView = false;
+  }
+
   private stopViewer(): void {
     if (this.viewer3D) {
       this.viewer3D.dispose();
       this.viewer3D = null;
+    }
+    if (this.viewerCanvas) {
+      const oldCanvas = this.viewerCanvas;
+      this.viewerCanvas = null;
+      this.releaseCanvasWebGL(oldCanvas);
     }
   }
 
@@ -193,6 +257,7 @@ export class PrismaRiftApp {
     const prevScroll = preserveScroll ? this.root.querySelector<HTMLElement>('#screen-body')?.scrollTop ?? 0 : 0;
     this.stopRitualLoop();
     this.stopViewer();
+    this.stopTeamSpotlight();
     const inArena = Boolean(this.engine);
 
     const authBannerHtml =
@@ -652,6 +717,46 @@ export class PrismaRiftApp {
       `;
     }).join('');
 
+    const isKitsuneSpotlight = insp.id === 'kitsune_sol';
+    const kitsuneSpotlightHtml = isKitsuneSpotlight
+      ? `
+        <div class="kitsune-spotlight-head">
+          <span class="kitsune-spotlight-badge">✦ DESTAQUE 3D · KITSUNE SOL</span>
+          <button id="btn-toggle-kitsune-3d" class="kitsune-mini-btn" ${this.kitsuneWebGLUnavailable ? 'disabled' : ''}>
+            ${this.kitsuneWebGLUnavailable ? '3D indisponível' : this.kitsuneLive3DEnabled ? '⏸ Pausar 3D' : '▶ Ativar 3D'}
+          </button>
+        </div>
+        <div id="kitsune-stage-frame" class="kitsune-stage-frame">
+          <div class="kitsune-stage-viewport">
+            <div class="kitsune-stage-fallback">
+              <img src="${getCreaturePortrait3D('kitsune_sol')}" alt="${insp.name}" />
+              ${
+                !this.kitsuneLive3DEnabled && !this.kitsuneWebGLUnavailable
+                  ? `<button id="btn-kitsune-activate" class="cel-btn primary kitsune-resume-btn">▶ Interagir em 3D</button>`
+                  : ''
+              }
+            </div>
+            <div id="kitsune-stage-host" class="kitsune-stage-host"></div>
+          </div>
+          <div class="kitsune-stage-bar">
+            <span id="kitsune-stage-hint" class="kitsune-stage-hint">
+              ${
+                this.kitsuneWebGLUnavailable
+                  ? 'Prévia 3D indisponível neste dispositivo'
+                  : this.kitsuneLive3DEnabled
+                    ? '👆 Gire 360° · Toque p/ pose'
+                    : '3D pausado · toque em Ativar 3D'
+              }
+            </span>
+            <div class="kitsune-stage-controls">
+              <button id="btn-kitsune-pose" class="kitsune-stage-pill" ${this.kitsuneLive3DEnabled && !this.kitsuneWebGLUnavailable ? '' : 'disabled'} title="Executar pose de ataque">⚡ Pose</button>
+              <button class="kitsune-stage-pill" data-open-viewer="kitsune_sol" title="Abrir visualizador 3D ampliado">🔍 360°</button>
+            </div>
+          </div>
+        </div>
+      `
+      : '';
+
     return `
       <div class="cel-card">
         <div class="section-title"><span>Equipe Ativa (4 + Guardião)</span><span>Toque p/ evoluir</span></div>
@@ -662,9 +767,14 @@ export class PrismaRiftApp {
         <div class="synergy-list">${combosHtml}</div>
       </div>
 
-      <div class="cel-card ${this.flashInspector ? 'upgrade-pop' : ''}" style="background:#fffbeb;">
-        <div class="inspector-box" style="border:none; padding:0; background:transparent;">
-          <img src="${getCreaturePortrait3D(insp.id)}" alt="${insp.name}" data-open-viewer="${insp.id}" style="cursor:pointer;" title="Ver em 3D 360°!" />
+      <div class="cel-card ${isKitsuneSpotlight ? 'kitsune-spotlight-card' : ''} ${this.flashInspector ? 'upgrade-pop' : ''}" ${isKitsuneSpotlight ? '' : 'style="background:#fffbeb;"'}>
+        ${kitsuneSpotlightHtml}
+        <div class="inspector-box ${isKitsuneSpotlight ? 'spotlight-info' : ''}" style="border:none; padding:0; background:transparent;">
+          ${
+            isKitsuneSpotlight
+              ? ''
+              : `<img src="${getCreaturePortrait3D(insp.id)}" alt="${insp.name}" data-open-viewer="${insp.id}" style="cursor:pointer;" title="Ver em 3D 360°!" />`
+          }
           <div style="flex:1; min-width:0;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
               <strong style="font-size:14px;">${ELEMENT_META[insp.element].icon} ${insp.name}</strong>
@@ -680,7 +790,7 @@ export class PrismaRiftApp {
             <div class="inspector-actions">
               ${levelButtonHtml}
               ${equipButtonHtml}
-              <button class="cel-btn" data-open-viewer="${insp.id}" style="padding:5px 8px; font-size:11px;">🔍 3D</button>
+              ${isKitsuneSpotlight ? '' : `<button class="cel-btn" data-open-viewer="${insp.id}" style="padding:5px 8px; font-size:11px;">🔍 3D</button>`}
             </div>
           </div>
         </div>
@@ -928,6 +1038,7 @@ export class PrismaRiftApp {
     if (!this.viewerCreatureId) return;
     const canvas = this.root.querySelector<HTMLCanvasElement>('#viewer-canvas');
     if (canvas) {
+      this.viewerCanvas = canvas;
       this.viewer3D = create3DTurntableViewer(canvas, this.viewerCreatureId);
     }
     this.root.querySelector('#btn-viewer-close')?.addEventListener('click', () => {
@@ -1451,7 +1562,156 @@ export class PrismaRiftApp {
     });
   }
 
+  private canMountTeamSpotlight(): boolean {
+    return (
+      !this.engine &&
+      this.activeTab === 'team' &&
+      this.inspectedId === 'kitsune_sol' &&
+      !this.viewerCreatureId &&
+      this.ritualPhase === 'idle' &&
+      !this.battleSummary &&
+      this.kitsuneLive3DEnabled &&
+      !this.kitsuneWebGLUnavailable &&
+      this.teamSpotlightInView &&
+      !document.hidden
+    );
+  }
+
+  private syncTeamSpotlight(): void {
+    const frame = this.root.querySelector<HTMLElement>('#kitsune-stage-frame');
+    const host = this.root.querySelector<HTMLElement>('#kitsune-stage-host');
+    const poseBtn = this.root.querySelector<HTMLButtonElement>('#btn-kitsune-pose');
+    const toggleBtn = this.root.querySelector<HTMLButtonElement>('#btn-toggle-kitsune-3d');
+    const hintEl = this.root.querySelector<HTMLElement>('#kitsune-stage-hint');
+
+    if (!frame || !host) {
+      this.disposeTeamSpotlightViewer();
+      return;
+    }
+
+    if (!this.canMountTeamSpotlight()) {
+      this.disposeTeamSpotlightViewer();
+      frame.classList.remove('is-live');
+      if (poseBtn) poseBtn.disabled = true;
+      if (toggleBtn && this.kitsuneWebGLUnavailable) {
+        toggleBtn.disabled = true;
+        toggleBtn.textContent = '3D indisponível';
+      }
+      if (hintEl) {
+        hintEl.textContent = this.kitsuneWebGLUnavailable
+          ? 'Prévia 3D indisponível neste dispositivo'
+          : !this.kitsuneLive3DEnabled
+            ? '3D pausado · toque em Ativar 3D'
+            : 'Prévia em espera fora da tela';
+      }
+      return;
+    }
+
+    if (this.teamSpotlight3D) {
+      frame.classList.add('is-live');
+      if (poseBtn) poseBtn.disabled = false;
+      if (hintEl) hintEl.textContent = '👆 Gire 360° · Toque p/ pose';
+      return;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'kitsune-spotlight-canvas';
+    canvas.setAttribute('aria-label', 'Visualizador 3D interativo da Kitsune Sol');
+    host.replaceChildren(canvas);
+
+    const viewer = create3DTurntableViewer(canvas, 'kitsune_sol');
+    if (!viewer) {
+      canvas.remove();
+      this.kitsuneWebGLUnavailable = true;
+      frame.classList.remove('is-live');
+      if (poseBtn) poseBtn.disabled = true;
+      if (toggleBtn) {
+        toggleBtn.disabled = true;
+        toggleBtn.textContent = '3D indisponível';
+      }
+      if (hintEl) hintEl.textContent = 'Prévia 3D indisponível neste dispositivo';
+      return;
+    }
+
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      this.kitsuneWebGLUnavailable = true;
+      this.disposeTeamSpotlightViewer();
+      frame.classList.remove('is-live');
+      if (poseBtn) poseBtn.disabled = true;
+      if (toggleBtn) {
+        toggleBtn.disabled = true;
+        toggleBtn.textContent = '3D indisponível';
+      }
+      if (hintEl) hintEl.textContent = 'Contexto 3D interrompido · usando retrato';
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+
+    this.teamSpotlightCanvas = canvas;
+    this.teamSpotlightContextLostHandler = onContextLost;
+    this.teamSpotlight3D = viewer;
+    frame.classList.add('is-live');
+    if (poseBtn) poseBtn.disabled = false;
+    if (hintEl) hintEl.textContent = '👆 Gire 360° · Toque p/ pose';
+  }
+
+  private bindKitsuneSpotlightEvents(): void {
+    const frame = this.root.querySelector<HTMLElement>('#kitsune-stage-frame');
+    if (!frame || this.inspectedId !== 'kitsune_sol') return;
+
+    this.root.querySelector('#btn-toggle-kitsune-3d')?.addEventListener('click', () => {
+      if (this.kitsuneWebGLUnavailable) return;
+      this.kitsuneLive3DEnabled = !this.kitsuneLive3DEnabled;
+      sound.playSelect();
+      this.render(true);
+    });
+
+    this.root.querySelector('#btn-kitsune-activate')?.addEventListener('click', () => {
+      if (this.kitsuneWebGLUnavailable) return;
+      this.kitsuneLive3DEnabled = true;
+      sound.playSelect();
+      this.render(true);
+    });
+
+    this.root.querySelector('#btn-kitsune-pose')?.addEventListener('click', () => {
+      if (!this.teamSpotlight3D) return;
+      this.teamSpotlight3D.triggerPose();
+      sound.playSelect();
+    });
+
+    if (this.viewerCreatureId || this.ritualPhase !== 'idle' || this.battleSummary || this.engine) {
+      return;
+    }
+
+    const screenBody = this.root.querySelector<HTMLElement>('#screen-body');
+    this.teamSpotlightVisibilityHandler = () => {
+      this.syncTeamSpotlight();
+    };
+    document.addEventListener('visibilitychange', this.teamSpotlightVisibilityHandler);
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      this.teamSpotlightObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          this.teamSpotlightInView = entry.isIntersecting;
+          this.syncTeamSpotlight();
+        },
+        {
+          root: screenBody ?? null,
+          threshold: 0.08,
+        }
+      );
+      this.teamSpotlightObserver.observe(frame);
+    } else {
+      this.teamSpotlightInView = true;
+      this.syncTeamSpotlight();
+    }
+  }
+
   private bindTeamEvents(): void {
+    this.bindKitsuneSpotlightEvents();
+
     this.root.querySelectorAll<HTMLElement>('[data-inspect]').forEach((el) => {
       el.addEventListener('click', () => {
         const id = el.dataset.inspect as CreatureVisualId;

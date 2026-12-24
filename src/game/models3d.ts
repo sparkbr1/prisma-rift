@@ -288,6 +288,46 @@ function createWingGroup(
   return g;
 }
 
+type LoftStation = readonly [x: number, y: number, z: number, radius: number];
+
+/**
+ * Joins tapered, flat-shaded tubes into one geometry, so a multi-pointed shape costs a single draw call.
+ * `grow` inflates the radii to build a matching inverted-hull ink outline.
+ */
+function facetedLoft(paths: LoftStation[][], sides = 6, grow = 0): THREE.BufferGeometry {
+  const positions: number[] = [];
+  for (const path of paths) {
+    const points = path.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    const rings = path.map(([, , , radius], i) => {
+      const tangent = points[Math.min(i + 1, points.length - 1)].clone().sub(points[Math.max(i - 1, 0)]).normalize();
+      const u = new THREE.Vector3(1, 0, 0).addScaledVector(tangent, -tangent.x).normalize();
+      const v = tangent.clone().cross(u);
+      const center = points[i].clone();
+      if (i === path.length - 1) center.addScaledVector(tangent, grow * 2);
+      const r = radius > 0 ? radius + grow : 0;
+      return Array.from({ length: sides }, (_, k) => {
+        const a = (k / sides) * Math.PI * 2;
+        return center.clone().addScaledVector(u, Math.cos(a) * r).addScaledVector(v, Math.sin(a) * r);
+      });
+    });
+    for (let i = 0; i < rings.length - 1; i++) {
+      for (let k = 0; k < sides; k++) {
+        const n = (k + 1) % sides;
+        const a = rings[i][k];
+        const b = rings[i][n];
+        const c = rings[i + 1][n];
+        const d = rings[i + 1][k];
+        positions.push(...a, ...b, ...c);
+        if (path[i + 1][3] > 0) positions.push(...a, ...c, ...d);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function collectRigMaterials(rig: AnimatedRig): void {
   rig.root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
@@ -409,30 +449,63 @@ export function buildCreatureModel3D(id: CreatureVisualId): AnimatedRig {
 
   // --- SPECIES-SPECIFIC SCULPTED DETAILS ---
   if (id === 'kitsune_sol') {
-    // Tall crimson fox ears with warm gold inner ears
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.46, 5), primary);
-      ear.position.set(side * 0.28, 0.44, -0.02);
-      ear.rotation.z = side * -0.28;
-      head.add(ear);
+    const mirrored = (path: LoftStation[]): LoftStation[][] =>
+      [-1, 1].map((side) => path.map(([x, y, z, r]): LoftStation => [x * side, y, z, r]));
 
-      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.3, 4), accent);
-      inner.position.set(side * 0.28, 0.42, 0.05);
-      inner.rotation.z = side * -0.28;
-      head.add(inner);
-    }
-    // Triple articulated radiant fox tails!
+    // Tall coral fox ears, gold inner ears set proud of the front, cream cheek tufts
+    const earPaths = mirrored([[0.25, 0.24, -0.02, 0.18], [0.34, 0.46, -0.04, 0.13], [0.41, 0.72, -0.08, 0]]);
+    const innerEarPaths = mirrored([[0.26, 0.32, 0.08, 0.11], [0.34, 0.46, 0.045, 0.085], [0.39, 0.64, -0.005, 0]]);
+    const cheekPaths = mirrored([[0.38, -0.12, 0.06, 0.12], [0.5, -0.18, 0.03, 0.07], [0.6, -0.22, -0.01, 0]]);
+    head.add(
+      new THREE.Mesh(facetedLoft(earPaths, 5), primary),
+      new THREE.Mesh(facetedLoft(innerEarPaths, 5), accent),
+      new THREE.Mesh(facetedLoft(cheekPaths, 5), secondary),
+      new THREE.Mesh(facetedLoft([...earPaths, ...cheekPaths], 5, 0.022), outline)
+    );
+
+    // Matte toon gold: the metallic gold reads as mustard without an environment map
+    const flameMat = toonMat(def.accentColor, '#f59e0b', 0.28);
+
+    // Eight-ray sun medallion framing the chest gem
+    const sunShape = new THREE.Shape(
+      Array.from({ length: 16 }, (_, i) => {
+        const a = (i / 16) * Math.PI * 2;
+        const r = i % 2 === 0 ? 0.18 : 0.105;
+        return new THREE.Vector2(Math.sin(a) * r, Math.cos(a) * r);
+      })
+    );
+    const sun = new THREE.Mesh(new THREE.ExtrudeGeometry(sunShape, { depth: 0.03, bevelEnabled: false }), flameMat);
+    sun.position.set(0, 0.56, 0.4);
+    body.add(sun);
+    chestGem.position.set(0, 0.56, 0.43);
+    chestGem.scale.set(0.8, 0.8, 0.5);
+
+    // Three fanned tails: coral brush, cream band, faceted three-tongued golden flame
+    const brush: LoftStation[] = [
+      [0, 0, 0.06, 0.06], [0, 0.02, -0.2, 0.12], [0, 0.17, -0.38, 0.165], [0, 0.4, -0.45, 0.165],
+    ];
+    const band: LoftStation[] = [[0, 0.4, -0.45, 0.165], [0, 0.47, -0.45, 0.185], [0, 0.55, -0.44, 0.165]];
+    const flame: LoftStation[] = [
+      [0, 0.55, -0.44, 0.165], [0, 0.66, -0.42, 0.15], [0, 0.85, -0.35, 0.085], [0, 1.08, -0.31, 0],
+    ];
+    const tongues = mirrored([[0.08, 0.54, -0.44, 0.09], [0.17, 0.68, -0.44, 0.065], [0.21, 0.87, -0.4, 0]]);
+    const brushGeo = facetedLoft([brush], 7);
+    const bandGeo = facetedLoft([band], 7);
+    const flameGeo = facetedLoft([flame, ...tongues], 5);
+    const tailOutlineGeo = facetedLoft([[...brush, band[1], ...flame], ...tongues], 7, 0.022);
     for (let tIdx = -1; tIdx <= 1; tIdx++) {
       const tailGroup = new THREE.Group();
-      tailGroup.position.set(tIdx * 0.14, 0.28, -0.28);
-      tailGroup.rotation.y = tIdx * 0.48;
-      const seg1 = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 10), primary);
-      seg1.scale.set(0.9, 1.35, 1.1);
-      seg1.position.set(0, 0.14, -0.18);
-      const seg2 = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.52, 8), gemMat('#fbbf24', 0.5));
-      seg2.position.set(0, 0.48, -0.34);
-      seg2.rotation.x = -0.45;
-      tailGroup.add(seg1, seg2);
+      tailGroup.position.set(tIdx * 0.12, 0.28, -0.24);
+      // animateRig3D owns tailGroup.rotation.z, so the resting fan angle lives on an inner pivot
+      const fan = new THREE.Group();
+      fan.rotation.z = tIdx * -0.7;
+      fan.add(
+        new THREE.Mesh(brushGeo, primary),
+        new THREE.Mesh(bandGeo, secondary),
+        new THREE.Mesh(flameGeo, flameMat),
+        new THREE.Mesh(tailOutlineGeo, outline)
+      );
+      tailGroup.add(fan);
       body.add(tailGroup);
       tails.push(tailGroup);
     }
