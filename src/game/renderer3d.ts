@@ -1,17 +1,57 @@
 import * as THREE from 'three';
-import { ELEMENT_META } from './data';
+import { ArenaScenery } from './arenaScenery';
+import { CREATURES, ELEMENT_META, MOB_VARIANTS } from './data';
 import { ARENA_H, ARENA_W, BattleEngine, PORTAL_ORB_R, PORTAL_ORB_X, PORTAL_ORB_Y } from './engine';
 import {
+  animateBoss3D,
+  animateRescue3D,
   animateRig3D,
   buildCreatureModel3D,
   buildEnemyModel3D,
+  disposeLooks,
+  disposeRig,
   getCreaturePortrait3D,
+  setLightInk,
+  shareLook,
   type AnimatedRig,
+  type SharedLook,
 } from './models3d';
+import { wholeTeam, StageCamera, type Shot } from './stageCamera';
+import { ImpactFx, elementLike } from './impact';
+import { PaceWatch } from './pace';
+import { watchContext } from './glContext';
+import { reducedMotion, settings } from './settings';
+import { HeroMood } from './heroMoods';
+import { ENTRY_S, FoeMove, dissolveCrystal, enter, goHome } from './foeMoves';
+import { ARRIVAL, SkillMove, beat, moveInk } from './skillMoves';
+import type { ElementType, FloatingText, StageDef, TelegraphZone } from './types';
 
 const WORLD_W = 11.4;
 const WORLD_D = 17.6;
 const INK = '#16233b';
+/** The interface palette of src/styles/main.css, for what the canvas draws over the arena */
+const HUD = {
+  ink: '#0b1031',
+  fill: 'rgba(24, 29, 70, 0.95)',
+  fillLit: 'rgba(40, 51, 116, 0.97)',
+  empty: '#283374',
+  rim: '#ffd15a',
+  gold: '#ffe680',
+  text: '#fff3d8',
+  soft: '#d9e3ff',
+};
+const HUD_FONT = "'Exo 2', system-ui, sans-serif";
+/** From this scale up, a text born at the center of the arena is an announcement, not a combat number */
+const ANNOUNCE_SCALE = 1.15;
+// Every enemy warning is red outside; the element only colors the inside
+const DANGER = 0xef4444;
+const DANGER_EDGE = 0xdc2626;
+const HELD = 0x38a3f5;
+const HELD_EDGE = 0x1d4ed8;
+/** A warning the player prevented comes apart in this time, its border turning gold */
+const BREAK_S = 0.22;
+const PREVENTED = 0xffe08a;
+const WARNING_EDGE = 0.14;
 
 export function arenaToWorld(ax: number, ay: number): { x: number; z: number } {
   return {
@@ -29,21 +69,207 @@ export function worldToArena(wx: number, wz: number): { x: number; y: number } {
 
 interface UnitNode {
   rig: AnimatedRig;
+  /** Height of the figure in the world, so labels sit above ears and horns */
+  top: number;
   ring: THREE.Mesh;
   pulseRing: THREE.Mesh;
   shadow: THREE.Mesh;
+  /** Guardians only: how far back they are drawn, so the mobs gathered on them stay in view */
+  backstep: number;
+  /** Guardians only: how far to the side they are drawn, so the boss's face stays in view */
+  sidestep: number;
+  /** Guardians only: drawn over the veil of their entrance */
+  inSpot?: boolean;
+  /** Only while the unique technique plays */
+  move?: SkillMove | null;
+  mood: HeroMood;
 }
 
 interface EnemyNode {
+  archetype: ActiveEnemy['archetype'];
   rig: AnimatedRig;
+  top: number;
   shadow: THREE.Mesh;
+  /** Only on the Veloz variant */
+  trail?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  phase: number;
+  /** `bobPhase` when it joined the fight */
+  born: number;
+  scale: number;
+  /** `hitAnim` and `staggerTimer` of the frame before, to notice a new blow */
+  lastHit: number;
+  lastStagger: number;
+  /** Bosses: how the body prepares and lands what the floor warns about */
+  move?: FoeMove;
 }
+
+/** The engine drops a boss the moment it falls, so its figure stays here for the rescue */
+interface RescuedBoss {
+  node: EnemyNode;
+  since: number;
+  scale: number;
+}
+/** A mob whose crack closed, on its way home */
+interface FreedMob {
+  node: EnemyNode;
+  since: number;
+  /** Leaves towards the nearest side */
+  side: number;
+}
+/** More than this at once and the first ones leave at once, so a big wave does not weigh twice */
+const FREED_MAX = 5;
+/** How fast the engine advances an enemy's `bobPhase`, per second */
+const FOE_PACE = 3.5;
+/** How fast the engine advances an ally's `bobPhase`, per second */
+const IDLE_PACE = 4.2;
+const RESCUE_LEAVES_AFTER_S = 1.8;
+/** The healing crystal goes sooner, so it does not look like a target */
+const CRYSTAL_LEAVES_AFTER_S = 0.75;
+const RESCUE_LEAVING_S = 0.4;
+
+/** How much of a full blow shows on each size of enemy: way back, squash and shake */
+const RECOIL = { mob: [0.62, 0.34, 0], elite: [0.4, 0.24, 0.05], boss: [0.16, 0.07, 0.14] } as const;
+const SHOT_HEIGHT = 0.78;
+const BOSS_SHOT_S = 1.3;
+/** The names techniques are shouted with, as the engine writes them */
+const SHOUTS = new Set(Object.values(CREATURES).map((c) => `${ELEMENT_META[c.element].icon} ${c.skillName.toUpperCase()}!`));
+
+const TRAIL_COLOR = '#22d3ee';
+/** World units per frame; below this a mob counts as standing still */
+const TRAIL_MIN_STEP = 0.002;
+
+/** Three flat streaks that fade out towards -Z. */
+function buildTrailGeometry(): THREE.BufferGeometry {
+  const position: number[] = [];
+  const color: number[] = [];
+  for (const [x, y, halfWidth, length] of [[-0.5, 0.3, 0.17, 1.9], [0, 0.75, 0.24, 2.4], [0.5, 0.3, 0.17, 1.9]]) {
+    const tip = halfWidth * 0.4;
+    const corners = [[x - halfWidth, 0], [x + halfWidth, 0], [x + tip, -length], [x - tip, -length]];
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      position.push(corners[i][0], y, corners[i][1]);
+      color.push(1, 1, 1, i < 2 ? 1 : 0);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
+  return geometry;
+}
+
+type ActiveEnemy = BattleEngine['enemies'][number];
+type ActiveUnit = BattleEngine['units'][number];
+
+const HEAL_EVERY_S = 3.6;
+const HEAL_GLOW_S = 0.6;
+/** The engine does not expose the heal itself, only the cooldown it resets */
+const healingPulse = (e: ActiveEnemy): number =>
+  e.archetype === 'crystal_totem' ? THREE.MathUtils.clamp(1 - (HEAL_EVERY_S - e.skillCooldown) / HEAL_GLOW_S, 0, 1) : 0;
+
+/** Texts the engine places over a boss or miniboss */
+const BOSS_NEWS = /CHEFE/;
+/** Said at the top of the screen once the fight is won */
+const VICTORY_NEWS = /★ CHEFE LIBERTADO|FENDA PURIFICADA/;
+/** Already said by the label above the enemy */
+const REPEATED = /ESCUDO QUEBRADO/;
+/** How long the engine keeps a shield broken */
+const STAGGER_S = 5.5;
+
+const BOSS_SCALE = 2.5;
+const OLD_BOSS_SCALE = 1.58;
+/** Keeps a boss that stands by the edge whole on narrow screens */
+const BOSS_REACH = 3.75;
+
+/** A guardian's entrance: raised clear of the mobs by up to a tenth of the arena's height, over a stage a quarter darker */
+const SPOT_RAISE = 1.5;
+/** The sun behind Aurelion would reach the panels at the top */
+const SPOT_RAISE_SUN = 1.05;
+const SPOT_DARK = 0.25;
+const FALLEN_SHADE = 0.78;
+/** What is left of the victory pause when the camera leaves the freed boss for the whole scene */
+const TEAM_IN_VIEW_S = 1.1;
+/** How long a spell still in the air takes to leave once the fight is won */
+const SPELLS_LEAVE_S = 0.3;
+/** Drawn after the dark veil: the arriving guardian and the floor warnings */
+const SPOT_LAYER = 1;
+
+/** Between leaving the portal and the end of its entrance */
+const arriving = (u: ActiveUnit): boolean => u.isGuardian === true && u.alive && u.bobPhase < ARRIVAL * IDLE_PACE;
+
+function enemySpot(e: ActiveEnemy): { x: number; z: number } {
+  const spot = arenaToWorld(e.x, e.y);
+  if (e.isBoss) spot.x = THREE.MathUtils.clamp(spot.x, -BOSS_REACH, BOSS_REACH);
+  return spot;
+}
+
+/** Arena distance within which a mob ends up hidden behind the guardian */
+const GUARDIAN_COVERS = { side: 62, behind: 105 };
+const GUARDIAN_BACKSTEP_MAX = 3;
+
+function guardianBackstep(guardian: ActiveUnit, enemies: readonly ActiveEnemy[]): number {
+  let farthest = 0;
+  for (const e of enemies) {
+    const behind = guardian.y - e.y;
+    if (e.isBoss || Math.abs(e.x - guardian.x) > GUARDIAN_COVERS.side || behind < -20 || behind > GUARDIAN_COVERS.behind) continue;
+    farthest = Math.max(farthest, (behind / ARENA_H) * WORLD_D + 0.9);
+  }
+  return Math.min(GUARDIAN_BACKSTEP_MAX, farthest);
+}
+
+/** Between the guardian and the boss behind it, in the world, and the farthest from the middle it still fits whole */
+const BESIDE_BOSS = 3.3;
+const GUARDIAN_REACH = 3.6;
+
+type Spot = { x: number; z: number };
+
+/** The least it can move to uncover the bosses behind it, without hiding the hero standing there */
+function guardianSidestep(at: Spot, side: number, bosses: readonly Spot[], heroes: readonly Spot[]): number {
+  const behind = bosses.filter((b) => b.z < at.z + 1);
+  const cost = (to: number) =>
+    behind.reduce((sum, b) => sum + Math.max(0, BESIDE_BOSS - Math.abs(to - b.x)), 0) * 5 +
+    heroes.filter((h) => h.z < at.z + 0.6 && at.z - h.z < 3 && Math.abs(h.x - to) < 1.7).length * 2 +
+    Math.abs(to - at.x) * 0.6 +
+    // Stays on the side it already took
+    Math.abs(to - at.x - side) * 0.5;
+  const options = behind.flatMap((b) => [b.x - BESIDE_BOSS, b.x + BESIDE_BOSS]).map((x) => THREE.MathUtils.clamp(x, -GUARDIAN_REACH, GUARDIAN_REACH));
+  return options.reduce((best, to) => (cost(to) < cost(best) ? to : best), at.x) - at.x;
+}
+
+/** With two bosses side by side, the place that hides neither: in the gap, a step behind them */
+const BEHIND_PAIR = 1.4;
+const PAIR_GAP = 2.6;
+function betweenPair(bosses: readonly Spot[]): Spot | null {
+  const [a, b] = bosses;
+  if (bosses.length !== 2 || Math.abs(a.x - b.x) < PAIR_GAP) return null;
+  return { x: (a.x + b.x) / 2, z: Math.min(a.z, b.z) - BEHIND_PAIR };
+}
+
+const figureTop = (rig: AnimatedRig): number => new THREE.Box3().setFromObject(rig.root).max.y;
+
+interface FxPaint {
+  color: THREE.ColorRepresentation;
+  opacity?: number;
+  transparent?: boolean;
+  depthWrite?: boolean;
+  side?: THREE.Side;
+}
+
+const LIGHT_DPR = 1.25;
+
+/** Never goes back: trying the full scene again in every battle would make it stutter every time */
+let slowDevice = false;
 
 export class Arena3DRenderer {
   private glCanvas: HTMLCanvasElement;
   private hudCanvas: HTMLCanvasElement;
   private hudCtx: CanvasRenderingContext2D;
   private renderer: THREE.WebGLRenderer;
+  /** Where the arena is drawn: `glCanvas`, or its stand-in once that one lost its context for good */
+  private stageCanvas: HTMLCanvasElement;
+  private unwatch: () => void;
+  private lost = false;
+  private lastDrawn: { engine: BattleEngine; nowMs: number } | null = null;
+  /** The phone took the arena's 3D away. Pause the fight here; the arena comes back by itself, on the same frame. */
+  public onContextLost: (() => void) | null = null;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private raycaster = new THREE.Raycaster();
@@ -51,10 +277,20 @@ export class Arena3DRenderer {
 
   private unitNodes = new Map<string, UnitNode>();
   private enemyNodes = new Map<string, EnemyNode>();
-  private clouds: THREE.Object3D[] = [];
-  private crystals: THREE.Object3D[] = [];
+  private freed: FreedMob[] = [];
+  /** The warnings of the frame before, and those a broken guard has just taken away */
+  private warned: readonly TelegraphZone[] = [];
+  private prevented: { tel: TelegraphZone; since: number }[] = [];
+  private rescued: RescuedBoss[] = [];
+  private scenery: ArenaScenery | null = null;
+  private sceneryStage: StageDef | null = null;
+  private hemi!: THREE.HemisphereLight;
+  private sun!: THREE.DirectionalLight;
   private dynamicGroup = new THREE.Group();
   private portraitImages = new Map<string, HTMLImageElement>();
+  private portraitShown = new Map<string, HTMLImageElement>();
+  /** Where each text was put: the screen height of an announcement, or how far a number was moved aside */
+  private textSpots = new WeakMap<FloatingText, { x: number; y: number }>();
 
   private width = ARENA_W;
   private height = ARENA_H;
@@ -65,39 +301,177 @@ export class Arena3DRenderer {
   private sphereGeo = new THREE.SphereGeometry(1, 12, 10);
   private ringGeo = new THREE.RingGeometry(0.82, 1.0, 28);
   private circleGeo = new THREE.CircleGeometry(1, 28);
+  private halfDiscGeo = new THREE.CircleGeometry(1, 14, 0, Math.PI);
+  private halfRingGeo = new THREE.RingGeometry(0.82, 1, 14, 1, 0, Math.PI);
   private cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
   private coneGeo = new THREE.ConeGeometry(0.45, 2.8, 5);
   private planeGeo = new THREE.PlaneGeometry(1, 1);
   private octaGeo = new THREE.OctahedronGeometry(0.38, 0);
+  private trailGeo = buildTrailGeometry();
+  private readonly shades = {
+    unit: new THREE.MeshBasicMaterial({ color: 0x16233b, transparent: true, opacity: 0.26 }),
+    enemy: new THREE.MeshBasicMaterial({ color: 0x16233b, transparent: true, opacity: 0.28 }),
+  };
+  /** Materials of equal mobs */
+  private readonly looks = new Map<string, SharedLook>();
+  /** Effect materials, reused every frame: `used` counts how many this frame took */
+  private readonly paints = new Map<string, { used: number; list: THREE.MeshBasicMaterial[] }>();
+  private readonly orbPaints = new Map<number, THREE.MeshStandardMaterial>();
+  private light = false;
+  private readonly moveInk = moveInk();
+  private readonly impact = new ImpactFx();
+  /** Allied shots of the frame before: the engine drops them on contact, and the spark needs to know which one it was */
+  private flying: { x: number; y: number; vx: number; vy: number; element: ElementType }[] = [];
+  private lastFrameMs = 0;
+  /** Elements behind the banner on screen, and during the frame in which it leaves and the blow lands */
+  private announced: ElementType[] = [];
+  private strike: ElementType[] = [];
+  private strikes = 0;
+  private readonly view = new StageCamera();
+  private bossSince = -Infinity;
+  /** Length of the victory pause, seen on its first frame */
+  private pauseS = 0;
+  /** 1 while the ELO and orb labels show, 0 during the big moments */
+  private labelsShown = 1;
+  /** 0 to 1 while a guardian makes its entrance */
+  private spotlight = 0;
+  private readonly veil = new THREE.Mesh(this.planeGeo, new THREE.MeshBasicMaterial({ color: 0x0b1031, transparent: true, depthTest: false, depthWrite: false }));
+  private readonly spot = new THREE.Vector3();
+  private readonly pace = new PaceWatch();
+  private paceWave = 0;
+  private lastWorkMs = 0;
 
   constructor(glCanvas: HTMLCanvasElement, hudCanvas: HTMLCanvasElement, theme: 'meadow' | 'crystal' | 'altar') {
     this.glCanvas = glCanvas;
     this.hudCanvas = hudCanvas;
     this.hudCtx = hudCanvas.getContext('2d')!;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(this.dpr);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = false; // crisp mobile shadow blobs = 60fps everywhere!
+    this.stageCanvas = glCanvas;
+    this.renderer = this.openRenderer();
+    this.unwatch = this.watchStage();
 
     this.scene = new THREE.Scene();
-    const skyColors =
-      theme === 'crystal'
-        ? { bg: 0xcffafe, fog: 0xe0f2fe }
-        : theme === 'altar'
-          ? { bg: 0xfde68a, fog: 0xfef3c7 }
-          : { bg: 0xbae6fd, fog: 0xe0f2fe };
-    this.scene.background = new THREE.Color(skyColors.bg);
-    this.scene.fog = new THREE.Fog(skyColors.fog, 22, 48);
-
     this.camera = new THREE.PerspectiveCamera(38, ARENA_W / ARENA_H, 0.5, 110);
     this.camera.position.set(0, 11.2, 18.8);
     this.camera.lookAt(0, 0.55, 0.6);
 
     this.setupLighting(theme);
-    this.buildSkySanctuary(theme);
-    this.scene.add(this.dynamicGroup);
+    this.veil.scale.setScalar(20);
+    this.veil.renderOrder = 999;
+    this.veil.frustumCulled = false;
+    this.scene.add(this.dynamicGroup, this.impact.group, this.veil);
+    // One invisible draw of each, so the first technique, Elo and orb do not stop the fight to compile
+    for (const [geometry, material] of [[this.trailGeo, this.moveInk], [this.octaGeo, this.fxPaint({ color: 0xffffff })], [this.octaGeo, this.orbPaint(0xfbbf24)]] as const) {
+      const warm = new THREE.Mesh(geometry, material);
+      warm.scale.setScalar(0);
+      warm.frustumCulled = false;
+      warm.onAfterRender = () => (warm.visible = false);
+      this.scene.add(warm);
+    }
     this.resize();
+  }
+
+  /** From 1 to 0 as the fight ends: the victory belongs to the freed boss and the team, with no pillar or dark veil over them */
+  private settling(engine: BattleEngine): number {
+    return this.pauseS > 0 ? Math.max(0, 1 - (this.pauseS - engine['victorySlowTimer']) / SPELLS_LEAVE_S) : 1;
+  }
+
+  /** One at a time, the rarest first */
+  private chooseShot(engine: BattleEngine, t: number, winning: boolean): Shot | null {
+    if (winning) {
+      const freed = this.rescued.find(({ node }) => node.rig.boss)?.node;
+      // Close on the freed boss first; then back, so the team celebrating is also in view
+      const team = engine.units.filter((u) => !u.isGuardian).map((u) => arenaToWorld(u.x, u.y));
+      const whole = wholeTeam(this.camera, team, freed ? 0.04 : 0.07);
+      // Closer to the freed boss at first, but less so with a hero by the edge of the screen
+      if (freed && engine['victorySlowTimer'] > TEAM_IN_VIEW_S) {
+        return { at: freed.rig.root.position.clone().setY(freed.top * 0.5), closer: whole.closer < 0 ? 0.04 : 0.155, turn: 0.38 };
+      }
+      return whole;
+    }
+    const guardian = engine.units.find(arriving);
+    if (guardian) {
+      const { x, z } = arenaToWorld(guardian.x, guardian.y);
+      return { at: new THREE.Vector3(x + (this.unitNodes.get(guardian.uid)?.sidestep ?? 0), 1.7, z), closer: 0.1, turn: 0.22 };
+    }
+    if (engine.cutIn) return { at: new THREE.Vector3(0, 1, -1.5), closer: 0.07, turn: 0.15 };
+    const boss = engine.enemies.find((e) => e.isBoss);
+    if (boss && t - this.bossSince < BOSS_SHOT_S) {
+      const { x, z } = enemySpot(boss);
+      return { at: new THREE.Vector3(x, (this.enemyNodes.get(boss.uid)?.top ?? 3) * 0.55, z), closer: 0.1, turn: 0.22 };
+    }
+    const caster = engine.units.find((u) => u.alive && u.skillAnim > 0.2);
+    if (!caster) return null;
+    const { x, z } = arenaToWorld(caster.x, caster.y);
+    return { at: new THREE.Vector3(x, 1, z), closer: 0.04, turn: 0.07 };
+  }
+
+  /** Recoil away from the player, sparks on contact and the reeling of a broken shield. All of it is only drawn. */
+  private showBlow(engine: BattleEngine, e: ActiveEnemy, node: EnemyNode): void {
+    const { root } = node.rig;
+    const isNew = e.hitAnim > node.lastHit;
+    const broke = e.staggerTimer > 0 && node.lastStagger <= 0;
+    node.lastHit = e.hitAnim;
+    node.lastStagger = e.staggerTimer;
+    const still = reducedMotion();
+
+    root.scale.setScalar(node.scale);
+    root.rotation.x = root.rotation.z = 0;
+    const [back, squash, shake] = RECOIL[e.isBoss ? 'boss' : e.isElite || node.rig.riftMaterial ? 'elite' : 'mob'];
+    const force = still ? 0 : e.hitAnim * e.hitPower;
+    if (force > 0) {
+      // Pressed at the blow, then a little too tall before settling
+      const press = force * Math.cos((1 - e.hitAnim) * 4.2) * squash;
+      root.position.z -= force * e.hitAnim * back * node.scale;
+      root.position.x += Math.sin(e.hitAnim * 38) * force * shake * node.scale;
+      root.rotation.x = -force * e.hitAnim * back * 0.4;
+      root.scale.set(node.scale * (1 + press * 0.7), node.scale * (1 - press), node.scale * (1 + press * 0.7));
+    }
+    if (e.staggerTimer > 0 && !still) {
+      const reel = Math.min(1, e.staggerTimer / 0.5) * (e.isBoss ? 1 : 1.4);
+      root.rotation.z = Math.sin(e.staggerTimer * 4.2) * 0.085 * reel;
+      root.rotation.x += Math.sin(e.staggerTimer * 8.4) * 0.03 * reel;
+      root.position.x += Math.sin(e.staggerTimer * 4.2) * -0.12 * reel;
+    }
+
+    if (!isNew && !broke) return;
+    const spot = enemySpot(e);
+    // On the side the blow came from, low enough to leave the eyes in view, and in front of the body's own volume
+    const at = new THREE.Vector3(spot.x, node.top * 0.3, spot.z + node.top * 0.42);
+    const build = e.isBoss ? 1.5 : e.isElite ? 1.2 : 1;
+    if (broke) this.impact.shatter(at.clone().setY(node.top * 0.45), node.top * 0.42, e.isBoss ? 24 : 12);
+
+    // An Elo or an arrival strikes everyone at once: one spark each, taking turns among the elements in it
+    if (this.strike.length > 0) {
+      this.impact.spark(this.strike[this.strikes++ % this.strike.length], at, 1.15 * build);
+      return;
+    }
+
+    const size = (0.2 + e.hitPower * 0.95) * build;
+    if (broke) {
+      this.impact.spark('eter', at, size);
+      return;
+    }
+    const shot = this.flying
+      .map((f) => ({ f, gap: Math.hypot(f.x - e.x, f.y - e.y) - e.radius }))
+      .filter(({ gap }) => gap < 34)
+      .sort((a, b) => a.gap - b.gap)[0]?.f;
+    if (shot) at.x -= (shot.vx / (Math.hypot(shot.vx, shot.vy) || 1)) * node.top * 0.3;
+    const caster = engine.units.filter((u) => u.alive && u.skillAnim > 0).sort((a, b) => b.skillAnim - a.skillAnim)[0];
+    const spell = engine.spellVfx.at(-1);
+    this.impact.spark(shot?.element ?? (spell ? elementLike(spell.colorA) : caster?.def.element ?? 'eter'), at, size);
+  }
+
+  /** Follows the mob, points against its movement and fades while it stands still. */
+  private updateTrail(trail: NonNullable<EnemyNode['trail']>, x: number, z: number): void {
+    const dx = x - trail.position.x;
+    const dz = z - trail.position.z;
+    const moving = Math.hypot(dx, dz) > TRAIL_MIN_STEP;
+    if (moving) trail.rotation.y = Math.atan2(dx, dz);
+    trail.position.set(x, 0, z);
+    trail.material.opacity += ((moving ? 0.9 : 0) - trail.material.opacity) * 0.15;
+    trail.scale.z = 0.2 + trail.material.opacity;
+    trail.visible = !reducedMotion() && trail.material.opacity > 0.02;
   }
 
   private setupLighting(theme: 'meadow' | 'crystal' | 'altar'): void {
@@ -106,116 +480,103 @@ export class Arena3DRenderer {
       theme === 'altar' ? 0xf59e0b : theme === 'crystal' ? 0x38bdf8 : 0x6ee7b7,
       1.2
     );
+    this.hemi = hemi;
+    hemi.layers.enable(SPOT_LAYER);
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(theme === 'altar' ? 0xfffbeb : 0xffffff, 1.6);
     sun.position.set(8, 18, 14);
+    this.sun = sun;
+    sun.layers.enable(SPOT_LAYER);
     this.scene.add(sun);
 
     const rim = new THREE.DirectionalLight(theme === 'crystal' ? 0x67e8f9 : 0xfde68a, 0.72);
     rim.position.set(-10, 8, -12);
+    rim.layers.enable(SPOT_LAYER);
     this.scene.add(rim);
   }
 
-  private buildSkySanctuary(theme: 'meadow' | 'crystal' | 'altar'): void {
-    const topColor = theme === 'crystal' ? 0xf0f9ff : theme === 'altar' ? 0xfffbeb : 0xf8fafc;
-    const rimColor = theme === 'crystal' ? 0x0ea5e9 : theme === 'altar' ? 0xf59e0b : 0x10b981;
-    const stoneColor = theme === 'crystal' ? 0x7dd3fc : theme === 'altar' ? 0xd97706 : 0x64748b;
+  /** The stage decides the scenery's light, so it is built on the first frame of each stage */
+  private ensureScenery(stage: StageDef): ArenaScenery {
+    if (this.scenery && this.sceneryStage === stage) return this.scenery;
+    if (this.scenery) {
+      this.scene.remove(this.scenery.group);
+      this.scenery.dispose();
+    }
+    const scenery = new ArenaScenery(stage.theme, stage.id);
+    this.scenery = scenery;
+    scenery.setLight(this.light);
+    this.sceneryStage = stage;
+    this.scene.add(scenery.group);
+    this.scene.background = scenery.sky;
+    if (scenery.light) {
+      const { sky, ground, sun, power } = scenery.light;
+      this.hemi.color.set(sky);
+      this.hemi.groundColor.set(ground);
+      this.hemi.intensity = 1.2 * power;
+      this.sun.color.set(sun);
+      this.sun.intensity = 1.6 * power;
+    }
+    return scenery;
+  }
 
-    // Floating Sanctuary Island Deck (top surface strictly at y = 0.0, zero coplanar overlap!)
-    const deck = new THREE.Mesh(
-      new THREE.BoxGeometry(WORLD_W + 0.8, 0.88, WORLD_D + 0.8),
-      new THREE.MeshToonMaterial({ color: topColor })
-    );
-    deck.position.set(0, -0.44, 0);
-    this.scene.add(deck);
+  private openRenderer(): THREE.WebGLRenderer {
+    const renderer = new THREE.WebGLRenderer({ canvas: this.stageCanvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(this.light ? Math.min(LIGHT_DPR, this.dpr) : this.dpr);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = false; // crisp mobile shadow blobs = 60fps everywhere!
+    return renderer;
+  }
 
-    // Tapered floating island underside rock
-    const under = new THREE.Mesh(
-      new THREE.ConeGeometry(8.6, 5.2, 6),
-      new THREE.MeshToonMaterial({ color: stoneColor })
-    );
-    under.rotation.x = Math.PI;
-    under.position.set(0, -3.55, 0);
-    this.scene.add(under);
-
-    // Sunlit Golden/Elemental Trim Border tucked strictly below deck top (top at y = -0.14, ZERO z-fighting!)
-    const trim = new THREE.Mesh(
-      new THREE.BoxGeometry(WORLD_W + 1.35, 0.52, WORLD_D + 1.35),
-      new THREE.MeshStandardMaterial({ color: rimColor, roughness: 0.35, metalness: 0.35 })
-    );
-    trim.position.set(0, -0.4, 0);
-    this.scene.add(trim);
-
-    // Decorative Sanctuary Magic Circle Runes cleanly elevated at y = 0.03
-    const runeMat = new THREE.MeshBasicMaterial({
-      color: rimColor,
-      transparent: true,
-      opacity: 0.24,
-      side: THREE.DoubleSide,
-      depthWrite: false,
+  private watchStage(): () => void {
+    return watchContext(this.stageCanvas, {
+      lost: () => {
+        this.lost = true;
+        this.drawWaiting();
+        this.onContextLost?.();
+      },
+      back: () => this.drawAgain(),
+      gone: () => this.replaceStage(),
     });
-    for (const r of [3.9, 2.5]) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.12, r, 48), runeMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(0, 0.03, 0.4);
-      this.scene.add(ring);
-    }
+  }
 
-    // Friendly lower zone subtle glow carpet (elevated at y = 0.02, depthWrite: false)
-    const allyZone = new THREE.Mesh(
-      new THREE.PlaneGeometry(WORLD_W - 0.6, WORLD_D * 0.42),
-      new THREE.MeshBasicMaterial({ color: rimColor, transparent: true, opacity: 0.11, depthWrite: false })
-    );
-    allyZone.rotation.x = -Math.PI / 2;
-    allyZone.position.set(0, 0.02, WORLD_D * 0.25);
-    this.scene.add(allyZone);
+  /** The same frame as before, so a paused fight shows where it stopped */
+  private drawAgain(): void {
+    this.lost = false;
+    // Compiling everything again is slow on any phone, and says nothing about this one
+    this.pace.restart();
+    if (this.lastDrawn) this.render(this.lastDrawn.engine, this.lastDrawn.nowMs);
+  }
 
-    // 4 Corner Floating Sanctuary Prism Obelisks
-    const crystalMat = new THREE.MeshStandardMaterial({
-      color: rimColor,
-      emissive: rimColor,
-      emissiveIntensity: 0.45,
-      roughness: 0.2,
-      metalness: 0.3,
-    });
-    const corners = [
-      [-WORLD_W * 0.52, -WORLD_D * 0.46],
-      [WORLD_W * 0.52, -WORLD_D * 0.46],
-      [-WORLD_W * 0.52, WORLD_D * 0.44],
-      [WORLD_W * 0.52, WORLD_D * 0.44],
-    ];
-    for (const [cx, cz] of corners) {
-      const spire = new THREE.Group();
-      spire.position.set(cx, 1.35, cz);
-      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), crystalMat);
-      gem.scale.set(0.75, 1.65, 0.75);
-      spire.add(gem);
-      const pedestal = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.62, 0.6, 6),
-        new THREE.MeshToonMaterial({ color: topColor })
-      );
-      pedestal.position.y = -1.05;
-      spire.add(pedestal);
-      this.scene.add(spire);
-      this.crystals.push(spire);
+  /** A canvas cannot get a second context. The app listens to touches on the old one, so it stays on top, unseen. */
+  private replaceStage(): void {
+    const fresh = document.createElement('canvas');
+    fresh.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    this.unwatch();
+    this.renderer.dispose();
+    if (this.stageCanvas !== this.glCanvas) this.stageCanvas.remove();
+    this.glCanvas.before(fresh);
+    this.stageCanvas = fresh;
+    try {
+      this.renderer = this.openRenderer();
+    } catch {
+      // The phone has nothing to give yet: the message stays, and leaving the fight still works
+      this.unwatch = () => undefined;
+      return;
     }
+    this.unwatch = this.watchStage();
+    this.resize();
+    this.drawAgain();
+  }
 
-    // Drifting 3D Fluffy Anime Sky Clouds around the floating island
-    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.84 });
-    for (let i = 0; i < 8; i++) {
-      const cGroup = new THREE.Group();
-      const puffs = 3 + (i % 2);
-      for (let p = 0; p < puffs; p++) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.95 + (p === 1 ? 0.35 : 0), 10, 8), cloudMat);
-        puff.position.set((p - 1) * 0.95, p === 1 ? 0.25 : 0, 0);
-        puff.scale.set(1.25, 0.72, 0.95);
-        cGroup.add(puff);
-      }
-      cGroup.position.set(-14 + i * 4.2, -1.8 + (i % 3) * 1.4, -14 - (i % 3) * 2.5);
-      this.scene.add(cGroup);
-      this.clouds.push(cGroup);
-    }
+  private drawWaiting(): void {
+    const ctx = this.hudCtx;
+    ctx.save();
+    ctx.setTransform(this.hudCanvas.width / ARENA_W, 0, 0, this.hudCanvas.height / ARENA_H, 0, 0);
+    ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+    ctx.font = `800 16px ${HUD_FONT}`;
+    outlinedText(ctx, 'Recuperando a arena…', ARENA_W / 2, ARENA_H / 2, HUD.text, 4);
+    ctx.restore();
   }
 
   public resize(): void {
@@ -267,46 +628,76 @@ export class Arena3DRenderer {
   }
 
   private getPortraitImg(id: string): HTMLImageElement {
-    let img = this.portraitImages.get(id);
+    // Kept by picture, because a portrait changes when the creature's mesh arrives late
+    const src = getCreaturePortrait3D(id as Parameters<typeof getCreaturePortrait3D>[0]);
+    let img = this.portraitImages.get(src);
     if (!img) {
       img = new Image();
-      img.src = getCreaturePortrait3D(id as Parameters<typeof getCreaturePortrait3D>[0]);
-      this.portraitImages.set(id, img);
+      img.src = src;
+      this.portraitImages.set(src, img);
     }
-    return img;
+    // The one before stays until the new one is decoded, so the circle is never empty in between
+    if (img.complete && img.naturalWidth > 0) this.portraitShown.set(id, img);
+    return this.portraitShown.get(id) ?? img;
   }
 
   public render(engine: BattleEngine, nowMs: number): void {
     if (this.disposed) return;
+    if (this.lost) {
+      // The player went on too early: nobody fights unseen
+      this.onContextLost?.();
+      return;
+    }
+    this.lastDrawn = { engine, nowMs };
     const t = nowMs * 0.001;
+    this.chooseDetail(engine, nowMs);
 
-    // 1. Heroic ~31-degree anime RPG camera with gentle sway, impact shake, and combo zoom
-    const zoom = engine.cutIn ? 1.45 : engine.dragMode !== 'none' ? 0.55 : 0;
-    const shakeX = engine.screenShake > 0.2 ? (Math.random() - 0.5) * engine.screenShake * 0.06 : 0;
-    const shakeY = engine.screenShake > 0.2 ? (Math.random() - 0.5) * engine.screenShake * 0.06 : 0;
-    this.camera.position.set(
-      Math.sin(t * 0.45) * 0.22 + shakeX,
-      11.2 - zoom * 0.65 + shakeY,
-      18.8 - zoom * 1.15
-    );
-    this.camera.lookAt(0, 0.55, 0.6);
+    const dt = Math.min(0.05, Math.max(0, (nowMs - this.lastFrameMs) / 1000));
+    this.strike = engine.cutIn ? [] : this.announced;
+    this.announced = engine.cutIn ? [...new Set(engine.cutIn.creatureIds.map((id) => CREATURES[id].element))] : [];
 
-    // Animate ambient floating clouds & corner prism obelisks
-    this.clouds.forEach((c, i) => {
-      c.position.x += 0.008 + (i % 3) * 0.003;
-      if (c.position.x > 18) c.position.x = -18;
+    // 1. Heroic ~31-degree anime RPG camera with gentle sway, impact shake and short close-ups
+    // Still won while the last frames are drawn under the result
+    const winning = engine['victorySlowTimer'] > 0 || (engine.finished && engine.victory);
+    this.view.frame(this.camera, {
+      dt,
+      t,
+      shake: engine.screenShake,
+      shot: this.chooseShot(engine, t, winning),
+      held: engine.dragMode !== 'none',
+      danger: engine.telegraphs.length > 0 && !winning,
+      still: reducedMotion(),
     });
-    this.crystals.forEach((c, i) => {
-      c.position.y = 1.35 + Math.sin(t * 1.8 + i) * 0.22;
-      c.children[0].rotation.y = t * 0.9 + i;
-    });
+    const busy = winning || engine.cutIn !== null || engine.spellVfx.length > 0 || engine.units.some((u) => u.alive && (u.skillAnim > 0 || arriving(u)));
+    this.labelsShown = THREE.MathUtils.clamp(this.labelsShown + (busy ? -dt * 9 : dt * 4), 0, 1);
+
+    this.ensureScenery(engine.stage).update(t);
 
     // 2. Sync Friendly 3D Units
     const aliveUnitIds = new Set<string>();
+    const suggested = engine.getReadyComboPreview()?.units.slice(0, 2) ?? [];
+    this.spotlight = 0;
+    this.pauseS = winning ? Math.max(this.pauseS, engine['victorySlowTimer']) : 0;
+    const feeling = {
+      dt,
+      won: winning ? this.pauseS - engine['victorySlowTimer'] : null,
+      besideBoss: this.rescued.some(({ node }) => node.rig.boss),
+      still: reducedMotion(),
+      light: this.light,
+    };
+    const bosses = [...engine.enemies.filter((e) => e.isBoss).map(enemySpot), ...this.rescued.filter(({ node }) => node.rig.boss).map(({ node }) => node.rig.root.position)];
+    const heroes = engine.units.filter((u) => u.alive && !u.isGuardian).map((u) => arenaToWorld(u.x, u.y));
     for (const u of engine.units) {
-      if (!u.alive) continue;
-      aliveUnitIds.add(u.uid);
       let node = this.unitNodes.get(u.uid);
+      const isNew = !node;
+      if (!u.alive) {
+        if (!node || u.isGuardian) continue;
+        aliveUnitIds.add(u.uid);
+        this.seatFallen(node, u);
+        node.mood.play({ ...feeling, health: 0, busy: false });
+        continue;
+      }
+      aliveUnitIds.add(u.uid);
       if (!node) {
         const rig = buildCreatureModel3D(u.def.id);
         const scale = u.isGuardian ? 1.65 : 1.24;
@@ -337,17 +728,27 @@ export class Arena3DRenderer {
 
         const shadow = new THREE.Mesh(
           this.circleGeo,
-          new THREE.MeshBasicMaterial({ color: 0x16233b, transparent: true, opacity: 0.26 })
+          this.shades.unit
         );
         shadow.rotation.x = -Math.PI / 2;
         shadow.scale.setScalar(u.isGuardian ? 0.95 : 0.64);
 
         this.scene.add(rig.root, ring, pulseRing, shadow);
-        node = { rig, ring, pulseRing, shadow };
+        node = { rig, top: figureTop(rig), ring, pulseRing, shadow, backstep: 0, sidestep: 0, mood: new HeroMood(u.def.id, rig) };
+        if (this.light) setLightInk(rig, true);
         this.unitNodes.set(u.uid, node);
       }
 
       const wp = arenaToWorld(u.x, u.y);
+      if (u.isGuardian) {
+        const gap = betweenPair(bosses);
+        const back = gap ? wp.z - gap.z : guardianBackstep(u, engine.enemies);
+        node.backstep = isNew && gap ? back : node.backstep + (back - node.backstep) * 0.08;
+        wp.z -= node.backstep;
+        const beside = gap ? gap.x - wp.x : guardianSidestep(wp, node.sidestep, bosses, heroes);
+        node.sidestep = isNew ? beside : node.sidestep + (beside - node.sidestep) * 0.08;
+        wp.x += node.sidestep;
+      }
       node.rig.root.position.set(wp.x, 0.02, wp.z);
       // Heroic 3/4 diagonal stance so player admires their cute anime faces & wings!
       const sideTilt = wp.x < 0 ? 0.34 : -0.34;
@@ -361,108 +762,367 @@ export class Arena3DRenderer {
       const isLinked = engine.linkedUnits.includes(u);
       const ringMat = node.ring.material as THREE.MeshBasicMaterial;
       ringMat.color.set(isLinked ? '#ffffff' : isReady ? '#f59e0b' : ELEMENT_META[u.def.element].color);
-      ringMat.opacity = isReady || u.isGuardian ? 0.95 : 0.35 + (u.prisma / 100) * 0.45;
+      ringMat.opacity = isReady || u.isGuardian ? 0.95 : 0.55 + (u.prisma / 100) * 0.35;
 
       const pMat = node.pulseRing.material as THREE.MeshBasicMaterial;
-      if (isReady || u.isGuardian) {
+      // Only around the pair the game suggests linking
+      if (suggested.includes(u)) {
         const pulse = (Math.sin(t * 7 + u.bobPhase) + 1) * 0.5;
-        node.pulseRing.scale.setScalar((u.isGuardian ? 1.35 : 0.92) + pulse * 0.28);
-        pMat.opacity = 0.72 - pulse * 0.5;
+        node.pulseRing.scale.setScalar(0.92 + pulse * 0.28);
+        pMat.opacity = (0.72 - pulse * 0.5) * this.labelsShown;
       } else {
         pMat.opacity = 0;
       }
+      node.pulseRing.visible = pMat.opacity > 0;
+      // The colored ring already marks where an ally stands
+      node.shadow.visible = !this.light || u.isGuardian === true;
 
-      animateRig3D(node.rig, u.bobPhase, u.attackAnim, u.hitFlash > 0, false, false);
+      // Guardians never cast; the first moments of their idle clock are the walk out of the portal
+      // Called at the very end, a guardian is already standing there to celebrate
+      const played = u.isGuardian ? (winning ? 1 : u.bobPhase / IDLE_PACE / ARRIVAL) : 1 - u.skillAnim;
+      const casting = played < 1;
+      // First, so a technique starts from the figure at rest
+      node.mood.rest();
+      if (casting && node.move === undefined) node.move = u.isGuardian ? SkillMove.arriving(u.def.id, node.rig, this.light) : SkillMove.for(u.def.id, node.rig, this.light);
+      node.move?.rest();
+      if (!casting && node.move !== undefined) {
+        node.move?.dispose();
+        node.move = undefined;
+      }
+      animateRig3D(node.rig, u.bobPhase, node.move ? 0 : u.attackAnim, u.hitFlash > 0, false, false);
+      node.move?.play(played, reducedMotion());
+      node.mood.play({ ...feeling, health: u.isGuardian ? 1 : u.hp / u.maxHp, busy: !!node.move });
+      if (u.isGuardian) {
+        const shown = casting ? beat(played, 0.02, 0.24, 0.78, 1) : 0;
+        this.spotlight = Math.max(this.spotlight, shown);
+        if (!reducedMotion()) node.rig.root.position.y += (u.def.id === 'aurelion' ? SPOT_RAISE_SUN : SPOT_RAISE) * shown;
+        if (casting || node.inSpot) node.rig.root.traverse((o) => o.layers.set(casting ? SPOT_LAYER : 0));
+        node.inSpot = casting;
+      }
     }
 
     for (const [uid, node] of this.unitNodes) {
       if (!aliveUnitIds.has(uid)) {
         this.scene.remove(node.rig.root, node.ring, node.pulseRing, node.shadow);
+        this.freeUnit(node);
         this.unitNodes.delete(uid);
       }
     }
 
-    // 3. Sync 3D Enemies & Bosses
+    // 3. Shots and loose sparkles, then 3D Enemies & Bosses, whose blows add sparks
+    this.impact.begin(this.camera);
+    for (const pr of engine.projectiles) {
+      const wp = arenaToWorld(pr.x, pr.y);
+      this.impact.shot(pr.element, !pr.fromAlly, this.spot.set(wp.x, SHOT_HEIGHT, wp.z), pr.vx, pr.vy, (pr.radius / ARENA_W) * WORLD_W * 1.2);
+    }
+    for (const pt of engine.particles) {
+      if (pt.kind !== 'spark' || this.light) continue;
+      const wp = arenaToWorld(pt.x, pt.y);
+      this.impact.dot(this.spot.set(wp.x, 0.65 + (1 - pt.alpha) * 0.9, wp.z), (0.08 + pt.size * 0.014) * Math.min(1, pt.alpha * 1.4), pt.color);
+    }
     const aliveEnemyIds = new Set<string>();
     for (const e of engine.enemies) {
       aliveEnemyIds.add(e.uid);
       let node = this.enemyNodes.get(e.uid);
       if (!node) {
         const rig = buildEnemyModel3D(e.archetype);
-        const scale = e.isBoss ? 1.58 : 1.12;
+        const variant = e.variant ? MOB_VARIANTS[e.variant] : undefined;
+        const scale = e.isBoss ? (rig.boss ? BOSS_SCALE : OLD_BOSS_SCALE) : e.isElite ? 1.42 : 1.12 * (variant?.size ?? 1);
+        if (variant) {
+          const tint = new THREE.Color(variant.color);
+          for (const color of rig.baseColors.values()) color.lerp(tint, 0.26);
+          if (e.variant === 'blindado' && rig.armor) rig.armor.visible = true;
+          if (e.variant === 'explosivo' && rig.embers) rig.embers.visible = true;
+        }
+        // Bosses recolor their own crack; the older models build theirs from scratch
+        if (rig.baked && !rig.riftMaterial) shareLook(rig, `${e.archetype}/${e.variant ?? ''}`, this.looks);
+        if (this.light) setLightInk(rig, true);
         rig.root.scale.setScalar(scale);
 
         const shadow = new THREE.Mesh(
           this.circleGeo,
-          new THREE.MeshBasicMaterial({ color: 0x16233b, transparent: true, opacity: 0.28 })
+          this.shades.enemy
         );
         shadow.rotation.x = -Math.PI / 2;
-        shadow.scale.setScalar(e.isBoss ? 1.45 : 0.65);
+        shadow.scale.setScalar(e.isBoss ? (rig.boss ? 1.75 : 1.45) : e.isElite ? 0.9 : 0.65 * (variant?.size ?? 1));
 
         this.scene.add(rig.root, shadow);
-        node = { rig, shadow };
+        node = { archetype: e.archetype, rig, top: figureTop(rig), shadow, phase: e.bobPhase, scale, lastHit: e.hitAnim, lastStagger: e.staggerTimer, born: e.bobPhase, move: FoeMove.for(e, rig, this.light) };
+        if (e.variant === 'veloz') {
+          node.trail = new THREE.Mesh(
+            this.trailGeo,
+            new THREE.MeshBasicMaterial({ color: TRAIL_COLOR, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+          );
+          const start = arenaToWorld(e.x, e.y);
+          node.trail.position.set(start.x, 0, start.z);
+          this.scene.add(node.trail);
+        }
         this.enemyNodes.set(e.uid, node);
+        if (e.isBoss) this.bossSince = t;
       }
-      const wp = arenaToWorld(e.x, e.y);
+      const wp = enemySpot(e);
+      if (node.trail) this.updateTrail(node.trail, wp.x, wp.z);
       node.rig.root.position.set(wp.x, 0.02, wp.z);
       node.rig.root.rotation.y = Math.sin(e.bobPhase * 0.4) * 0.14;
       node.shadow.position.set(wp.x, 0.02, wp.z);
 
-      animateRig3D(node.rig, e.bobPhase, e.attackAnim, e.hitFlash > 0, e.freezeTimer > 0, true);
+      node.move?.rest();
+      node.move?.follow(e, engine.telegraphs);
+      animateRig3D(node.rig, e.bobPhase, node.move ? node.move.lunge(e, reducedMotion()) : e.attackAnim, e.hitFlash > 0, e.freezeTimer > 0, true);
+      node.phase = e.bobPhase;
+      animateBoss3D(node.rig, e.bobPhase, { health: Math.max(0, e.hp / e.maxHp), enraged: e.enraged, staggered: e.staggerTimer > 0, healing: healingPulse(e) }, reducedMotion());
+      node.move?.play(reducedMotion());
+      const entry = (e.bobPhase - node.born) / FOE_PACE / ENTRY_S;
+      if (!e.isBoss && entry < 1 && !reducedMotion()) enter(node.rig, entry);
+      this.showBlow(engine, e, node);
     }
 
     for (const [uid, node] of this.enemyNodes) {
       if (!aliveEnemyIds.has(uid)) {
-        this.scene.remove(node.rig.root, node.shadow);
+        node.move?.dispose();
+        if (node.rig.riftMaterial) {
+          this.rescued.push({ node, since: t, scale: node.scale });
+          this.enemyNodes.delete(uid);
+          continue;
+        }
+        if (node.trail) {
+          this.scene.remove(node.trail);
+          node.trail.material.dispose();
+        }
+        if (node.rig.baked) {
+          node.shadow.visible = false;
+          if (node.rig.embers) node.rig.embers.visible = false;
+          this.freed.push({ node, since: t, side: node.rig.root.position.x < 0 ? -1 : 1 });
+        } else {
+          this.scene.remove(node.rig.root, node.shadow);
+          disposeRig(node.rig);
+        }
         this.enemyNodes.delete(uid);
       }
     }
+
+    this.flying = engine.projectiles.filter((p) => p.fromAlly).map(({ x, y, vx, vy, element }) => ({ x, y, vx, vy, element }));
+    this.updateRescued(t, engine.enemies.length > 0);
+    this.updateFreed(t);
+
+    this.impact.finish(dt, reducedMotion());
+    this.lastFrameMs = nowMs;
 
     // 4. Dynamic 3D FX (Telegraphs, Constellation 3D Beam, Projectiles, Shockwave Rings, Particles)
     this.rebuildDynamicFX(engine, t);
 
     // 5. Render WebGL 3D Scene
-    this.renderer.render(this.scene, this.camera);
+    this.drawStage();
 
     // 6. Render Crisp 2D HUD Overlay projected onto 3D positions
     this.renderHudOverlay(engine, t);
+    // Counted from the frame's own start, so the fight's rules are included
+    this.lastWorkMs = performance.now() - nowMs;
+  }
+
+  /** During an entrance the stage is drawn first, then darkened, and the guardian and the warnings come over it in full color */
+  private drawStage(): void {
+    const { renderer, scene, camera, veil } = this;
+    const dark = this.spotlight > 0;
+    veil.visible = dark;
+    camera.layers.set(0);
+    if (!dark) {
+      camera.layers.enable(SPOT_LAYER);
+      renderer.render(scene, camera);
+      return;
+    }
+    veil.material.opacity = SPOT_DARK * this.spotlight;
+    veil.quaternion.copy(camera.quaternion);
+    veil.position.set(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position);
+    this.dynamicGroup.traverse((o) => o.layers.set(SPOT_LAYER));
+    renderer.render(scene, camera);
+
+    const { background } = scene;
+    scene.background = null; // it would wipe the first drawing
+    renderer.autoClear = false;
+    camera.layers.set(SPOT_LAYER);
+    renderer.render(scene, camera);
+    renderer.autoClear = true;
+    scene.background = background;
+  }
+
+  /** Mobs are not beaten, they are set free: calm first, then off home. They carry no bar, so nobody aims at them. */
+  private updateFreed(t: number): void {
+    const still = reducedMotion();
+    this.freed = this.freed.filter(({ node, since, side }, i) => {
+      const { rig, scale } = node;
+      const elapsed = t - since;
+      node.move?.rest();
+      animateRig3D(rig, node.phase + elapsed * FOE_PACE, 0, elapsed < 0.08, false, true);
+      const left = i < this.freed.length - FREED_MAX ? 0 : goHome(node.archetype, rig, elapsed, side, still);
+      if (left <= 0) {
+        this.scene.remove(rig.root, node.shadow);
+        disposeRig(rig);
+        return false;
+      }
+      rig.root.rotation.x = rig.root.rotation.z = 0;
+      rig.root.scale.setScalar(scale * left);
+      return true;
+    });
+  }
+
+  /** The freed boss stands through the victory beat; while a fight goes on it leaves after a moment. */
+  private updateRescued(t: number, fighting: boolean): void {
+    this.rescued = this.rescued.filter(({ node, since, scale }) => {
+      const elapsed = t - since;
+      animateRig3D(node.rig, node.phase, 0, elapsed < 0.1, false, true);
+      animateRescue3D(node.rig, elapsed, reducedMotion());
+      if (!node.rig.boss && !reducedMotion()) dissolveCrystal(node.rig, elapsed);
+      const left = fighting ? 1 - (elapsed - (node.rig.boss ? RESCUE_LEAVES_AFTER_S : CRYSTAL_LEAVES_AFTER_S)) / RESCUE_LEAVING_S : 1;
+      if (left <= 0) {
+        this.scene.remove(node.rig.root, node.shadow);
+        disposeRig(node.rig);
+        return false;
+      }
+      node.rig.root.scale.setScalar(scale * Math.min(1, left));
+      node.shadow.visible = left >= 1;
+      return true;
+    });
+  }
+
+  /** Light by choice, or for the rest of the visit once the phone showed it cannot keep up */
+  private chooseDetail(engine: BattleEngine, nowMs: number): void {
+    if (engine.waveIndex !== this.paceWave) {
+      this.paceWave = engine.waveIndex;
+      if (engine.stage.waves[this.paceWave]?.some((entry) => entry.isBoss)) this.pace.restart();
+    }
+    if (settings.quality === 'auto' && !slowDevice) slowDevice = this.pace.frame(nowMs, this.lastWorkMs);
+    const light = settings.quality === 'light' || slowDevice;
+    if (light === this.light) return;
+    this.light = light;
+    this.renderer.setPixelRatio(light ? Math.min(LIGHT_DPR, this.dpr) : this.dpr);
+    this.scenery?.setLight(light);
+    for (const { rig } of [...this.unitNodes.values(), ...this.enemyNodes.values(), ...this.rescued.map((r) => r.node), ...this.freed.map((r) => r.node)]) setLightInk(rig, light);
+  }
+
+  /** A knocked out hero stays where it fell, out of the fight: no ring or bar, and duller than those still standing */
+  private seatFallen(node: UnitNode, u: ActiveUnit): void {
+    node.move?.dispose();
+    node.move = undefined;
+    node.ring.visible = node.pulseRing.visible = false;
+    node.shadow.visible = true;
+    node.mood.rest();
+    animateRig3D(node.rig, u.bobPhase, 0, false, false, false);
+    for (const m of node.rig.materials) if ('color' in m && m.color instanceof THREE.Color) m.color.multiplyScalar(FALLEN_SHADE);
+  }
+
+  private freeUnit(node: UnitNode): void {
+    node.move?.dispose();
+    node.mood.dispose();
+    disposeRig(node.rig);
+    for (const ring of [node.ring, node.pulseRing]) (ring.material as THREE.Material).dispose();
+  }
+
+  /** Building these again every frame would also make the GPU compile their programs again */
+  private fxPaint({ color, opacity = 1, transparent = false, depthWrite = true, side = THREE.FrontSide }: FxPaint): THREE.MeshBasicMaterial {
+    const key = `${transparent}${depthWrite}${side}`;
+    let pool = this.paints.get(key);
+    if (!pool) this.paints.set(key, (pool = { used: 0, list: [] }));
+    const paint = (pool.list[pool.used++] ??= new THREE.MeshBasicMaterial({ transparent, depthWrite, side }));
+    paint.color.set(color);
+    paint.opacity = opacity;
+    return paint;
+  }
+
+  private orbPaint(color: number): THREE.MeshStandardMaterial {
+    let paint = this.orbPaints.get(color);
+    if (!paint) this.orbPaints.set(color, (paint = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.7, roughness: 0.2 })));
+    return paint;
+  }
+
+  /** Flat strip on the floor, `length` long in z before turning */
+  private addWarningStrip(x: number, z: number, width: number, length: number, color: THREE.ColorRepresentation, opacity: number, y: number, turn = 0): void {
+    const strip = new THREE.Mesh(this.planeGeo, this.fxPaint({ color, transparent: true, opacity, depthWrite: false }));
+    strip.scale.set(Math.max(0.001, width), length, 1);
+    strip.rotation.set(-Math.PI / 2, 0, turn);
+    strip.position.set(x, y, z);
+    this.dynamicGroup.add(strip);
+  }
+
+  /** A warning that goes away before its time, with its owner's guard broken, was prevented by the player: it splits in two */
+  private breakWarnings(engine: BattleEngine, t: number): void {
+    for (const tel of this.warned) {
+      if (tel.elapsed >= tel.duration || engine.telegraphs.includes(tel)) continue;
+      if (engine.enemies.some((e) => e.uid === tel.sourceUid && e.staggerTimer > 0)) this.prevented.push({ tel, since: t });
+    }
+    this.warned = engine.telegraphs.slice();
+    this.prevented = this.prevented.filter(({ since }) => t - since < BREAK_S);
+
+    for (const { tel, since } of this.prevented) {
+      const k = (t - since) / BREAK_S;
+      const apart = reducedMotion() ? 0 : 0.12 + 0.5 * k * (2 - k);
+      const left = 1 - k * k;
+      const { x, z } = arenaToWorld(tel.x, tel.y);
+      const width = ((tel.width ?? 48) / ARENA_W) * WORLD_W;
+      const split = (cx: number, cz: number, length: number, turn: number): void => {
+        for (const side of [-1, 1]) {
+          const out = side * (width / 4 + apart);
+          const rim = side * (width / 2 + apart);
+          this.addWarningStrip(cx + Math.cos(turn) * out, cz - Math.sin(turn) * out, width / 2, length, DANGER, 0.5 * left, 0.055, turn);
+          this.addWarningStrip(cx + Math.cos(turn) * rim, cz - Math.sin(turn) * rim, WARNING_EDGE * 1.4, length, PREVENTED, left, 0.06, turn);
+        }
+      };
+      if (tel.kind === 'line' && tel.x2 !== undefined && tel.y2 !== undefined) {
+        const end = arenaToWorld(tel.x2, tel.y2);
+        split((x + end.x) / 2, (z + end.z) / 2, Math.hypot(end.x - x, end.z - z), Math.atan2(end.x - x, end.z - z));
+      } else if (tel.kind === 'cross') {
+        split(x, 0, WORLD_D * 0.85, 0);
+        split(0, z, WORLD_W * 0.92, Math.PI / 2);
+      } else {
+        const radius = (tel.radius / ARENA_W) * WORLD_W;
+        for (const side of [0, 1]) {
+          const cut = 0.6 + side * Math.PI;
+          for (const [geometry, color, opacity, y] of [[this.halfDiscGeo, DANGER, 0.5, 0.055], [this.halfRingGeo, PREVENTED, 1, 0.06]] as const) {
+            const half = new THREE.Mesh(geometry, this.fxPaint({ color, transparent: true, opacity: opacity * left, side: THREE.DoubleSide }));
+            half.rotation.set(-Math.PI / 2, 0, cut + (side ? -1 : 1) * apart * 0.25);
+            half.position.set(x - Math.sin(cut) * apart, y, z - Math.cos(cut) * apart);
+            half.scale.setScalar(radius);
+            this.dynamicGroup.add(half);
+          }
+        }
+      }
+    }
   }
 
   private rebuildDynamicFX(engine: BattleEngine, t: number): void {
-    while (this.dynamicGroup.children.length > 0) {
-      const child = this.dynamicGroup.children.pop()!;
-      if (child instanceof THREE.Mesh && child.material instanceof THREE.Material) {
-        child.material.dispose();
-      }
-    }
+    this.dynamicGroup.clear();
+    for (const pool of this.paints.values()) pool.used = 0;
 
     // Telegraphs on 3D sanctuary floor
+    const iced = new Set(engine.enemies.filter((e) => e.freezeTimer > 0).map((e) => e.uid));
     for (const tel of engine.telegraphs) {
+      // Held back by ice: the same shape in blue, until it starts to count again
+      const [base, fill, edge] = iced.has(tel.sourceUid) ? [HELD, HELD, HELD_EDGE] : [tel.color, DANGER, DANGER_EDGE];
       const p = Math.min(1, tel.elapsed / tel.duration);
       const wp = arenaToWorld(tel.x, tel.y);
       if (tel.kind === 'circle') {
         const wr = (tel.radius / ARENA_W) * WORLD_W;
         const outer = new THREE.Mesh(
           this.circleGeo,
-          new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.22 })
+          this.fxPaint({ color: fill, transparent: true, opacity: 0.22 })
         );
         outer.rotation.x = -Math.PI / 2;
         outer.position.set(wp.x, 0.045, wp.z);
         outer.scale.setScalar(wr);
         this.dynamicGroup.add(outer);
 
-        const fill = new THREE.Mesh(
+        const inner = new THREE.Mesh(
           this.circleGeo,
-          new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.44 })
+          this.fxPaint({ color: fill, transparent: true, opacity: 0.44 })
         );
-        fill.rotation.x = -Math.PI / 2;
-        fill.position.set(wp.x, 0.055, wp.z);
-        fill.scale.setScalar(Math.max(0.05, wr * p));
-        this.dynamicGroup.add(fill);
+        inner.rotation.x = -Math.PI / 2;
+        inner.position.set(wp.x, 0.055, wp.z);
+        inner.scale.setScalar(Math.max(0.05, wr * p));
+        this.dynamicGroup.add(inner);
 
         const border = new THREE.Mesh(
           this.ringGeo,
-          new THREE.MeshBasicMaterial({ color: 0xdc2626, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+          this.fxPaint({ color: edge, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
         );
         border.rotation.x = -Math.PI / 2;
         border.position.set(wp.x, 0.06, wp.z);
@@ -474,34 +1134,42 @@ export class Arena3DRenderer {
         const dz = wp2.z - wp.z;
         const len = Math.hypot(dx, dz);
         const ww = ((tel.width ?? 52) / ARENA_W) * WORLD_W;
-        const beam = new THREE.Mesh(
-          this.planeGeo,
-          new THREE.MeshBasicMaterial({ color: tel.color, transparent: true, opacity: 0.24 + p * 0.38, depthWrite: false })
-        );
-        beam.scale.set(ww, len, 1);
-        beam.rotation.x = -Math.PI / 2;
-        beam.rotation.z = -Math.atan2(dx, dz);
-        beam.position.set((wp.x + wp2.x) / 2, 0.05, (wp.z + wp2.z) / 2);
-        this.dynamicGroup.add(beam);
+        const turn = Math.atan2(dx, dz);
+        const [cx, cz] = [(wp.x + wp2.x) / 2, (wp.z + wp2.z) / 2];
+        this.addWarningStrip(cx, cz, ww, len, base, 0.34, 0.045, turn);
+        this.addWarningStrip(cx, cz, ww * p, len, fill, 0.44, 0.055, turn);
+        // Border: the two long sides, then the two ends
+        const [ux, uz] = [dx / len, dz / len];
+        for (const side of [-1, 1]) {
+          this.addWarningStrip(cx + (side * uz * ww) / 2, cz - (side * ux * ww) / 2, WARNING_EDGE, len + WARNING_EDGE, edge, 0.95, 0.06, turn);
+          this.addWarningStrip(cx + (side * dx) / 2, cz + (side * dz) / 2, ww, WARNING_EDGE, edge, 0.95, 0.06, turn);
+        }
       } else if (tel.kind === 'cross') {
         const ww = ((tel.width ?? 48) / ARENA_W) * WORLD_W;
-        const m1 = new THREE.Mesh(
-          this.planeGeo,
-          new THREE.MeshBasicMaterial({ color: tel.color, transparent: true, opacity: 0.22 + p * 0.38, depthWrite: false })
-        );
-        m1.scale.set(ww, WORLD_D * 0.85, 1);
-        m1.rotation.x = -Math.PI / 2;
-        m1.position.set(wp.x, 0.05, 0);
-        const m2 = new THREE.Mesh(
-          this.planeGeo,
-          new THREE.MeshBasicMaterial({ color: tel.color, transparent: true, opacity: 0.22 + p * 0.38, depthWrite: false })
-        );
-        m2.scale.set(WORLD_W * 0.92, ww, 1);
-        m2.rotation.x = -Math.PI / 2;
-        m2.position.set(0, 0.052, wp.z);
-        this.dynamicGroup.add(m1, m2);
+        const [halfW, halfD] = [WORLD_W * 0.46, WORLD_D * 0.425];
+        const box = (x0: number, x1: number, z0: number, z1: number, color: THREE.ColorRepresentation, opacity: number, y: number) => {
+          if (x1 > x0 && z1 > z0) this.addWarningStrip((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, color, opacity, y);
+        };
+        for (const [w, color, opacity, y] of [[ww, base, 0.34, 0.045], [ww * p, fill, 0.44, 0.055]] as const) {
+          const h = w / 2;
+          box(wp.x - h, wp.x + h, -halfD, halfD, color, opacity, y);
+          box(-halfW, wp.x - h, wp.z - h, wp.z + h, color, opacity, y);
+          box(wp.x + h, halfW, wp.z - h, wp.z + h, color, opacity, y);
+        }
+        // Border follows the outline of the cross, leaving its centre open
+        const [h, e] = [ww / 2, WARNING_EDGE / 2];
+        for (const side of [-1, 1]) {
+          const [x, z] = [wp.x + side * h, wp.z + side * h];
+          box(x - e, x + e, -halfD, wp.z - h + e, edge, 0.95, 0.06);
+          box(x - e, x + e, wp.z + h - e, halfD, edge, 0.95, 0.06);
+          box(-halfW, wp.x - h + e, z - e, z + e, edge, 0.95, 0.06);
+          box(wp.x + h - e, halfW, z - e, z + e, edge, 0.95, 0.06);
+          box(wp.x - h, wp.x + h, side * halfD - e, side * halfD + e, edge, 0.95, 0.06);
+          box(side * halfW - e, side * halfW + e, wp.z - h, wp.z + h, edge, 0.95, 0.06);
+        }
       }
     }
+    this.breakWarnings(engine, t);
 
     // 3D Luminous Constellation Link Beam & Reposition Aim Ring!
     if (engine.dragMode === 'unit' && engine.dragUnit) {
@@ -537,7 +1205,7 @@ export class Arena3DRenderer {
             const partW = arenaToWorld(partner.x, partner.y);
             const beacon = new THREE.Mesh(
               this.ringGeo,
-              new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+              this.fxPaint({ color: 0xfbbf24, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
             );
             beacon.rotation.x = -Math.PI / 2;
             beacon.position.set(partW.x, 0.09, partW.z);
@@ -547,7 +1215,7 @@ export class Arena3DRenderer {
         }
         const targetDisc = new THREE.Mesh(
           this.ringGeo,
-          new THREE.MeshBasicMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
+          this.fxPaint({ color: 0x0ea5e9, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
         );
         targetDisc.rotation.x = -Math.PI / 2;
         targetDisc.position.set(pW.x, 0.07, pW.z);
@@ -560,14 +1228,14 @@ export class Arena3DRenderer {
       const pW = arenaToWorld(px, py);
       const portalDisc = new THREE.Mesh(
         this.circleGeo,
-        new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.28 })
+        this.fxPaint({ color: 0xf59e0b, transparent: true, opacity: 0.28 })
       );
       portalDisc.rotation.x = -Math.PI / 2;
       portalDisc.position.set(pW.x, 0.07, pW.z);
       portalDisc.scale.setScalar(2.7);
       const portalRing = new THREE.Mesh(
         this.ringGeo,
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
+        this.fxPaint({ color: 0xfbbf24, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
       );
       portalRing.rotation.x = -Math.PI / 2;
       portalRing.position.set(pW.x, 0.08, pW.z);
@@ -581,7 +1249,7 @@ export class Arena3DRenderer {
       const col = orb.kind === 'prisma' ? 0xeab308 : orb.kind === 'heal' ? 0x10b981 : 0xf97316;
       const crystal = new THREE.Mesh(
         this.octaGeo,
-        new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7, roughness: 0.2 })
+        this.orbPaint(col)
       );
       crystal.position.set(wp.x, 0.72 + Math.sin(orb.bobPhase) * 0.16, wp.z);
       crystal.rotation.y = orb.bobPhase * 0.9;
@@ -589,63 +1257,44 @@ export class Arena3DRenderer {
 
       const orbRing = new THREE.Mesh(
         this.ringGeo,
-        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.75, side: THREE.DoubleSide })
+        this.fxPaint({ color: col, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
       );
       orbRing.rotation.x = -Math.PI / 2;
       orbRing.position.set(wp.x, 0.06, wp.z);
-      orbRing.scale.setScalar(0.85 + Math.sin(orb.bobPhase * 1.5) * 0.12);
+      orbRing.scale.setScalar(0.5 + Math.sin(orb.bobPhase * 1.5) * 0.05);
       this.dynamicGroup.add(crystal, orbRing);
     }
 
     // 3D Boss/Elite Break Shield Ring & Stagger Halo
     for (const e of engine.enemies) {
       if (e.breakShield <= 0 && e.staggerTimer <= 0) continue;
-      const wp = arenaToWorld(e.x, e.y);
+      const wp = enemySpot(e);
       if (e.breakShield > 0) {
         const shieldRing = new THREE.Mesh(
           this.ringGeo,
-          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+          this.fxPaint({ color: 0x38bdf8, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
         );
         shieldRing.rotation.x = -Math.PI / 2;
         shieldRing.position.set(wp.x, 0.08, wp.z);
-        shieldRing.scale.setScalar(e.isBoss ? 1.85 : 1.15);
+        shieldRing.scale.setScalar(e.isBoss ? 2.05 : 1.15);
         this.dynamicGroup.add(shieldRing);
-      } else if (e.staggerTimer > 0) {
+      } else if (e.isBoss) {
         const stunRing = new THREE.Mesh(
           this.ringGeo,
-          new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
+          this.fxPaint({ color: 0xfbbf24, transparent: true, opacity: 0.95, side: THREE.DoubleSide })
         );
         stunRing.rotation.x = -Math.PI / 2;
-        stunRing.position.set(wp.x, e.isBoss ? 2.5 : 1.55, wp.z);
-        stunRing.scale.setScalar((e.isBoss ? 1.15 : 0.75) + Math.sin(t * 10) * 0.1);
+        stunRing.position.set(wp.x, this.enemyNodes.get(e.uid)?.top ?? 2.5, wp.z);
+        stunRing.scale.setScalar(1.15 + Math.sin(t * 10) * 0.1);
         this.dynamicGroup.add(stunRing);
       }
     }
 
-    // 3D Glowing Projectiles
-    for (const pr of engine.projectiles) {
-      const wp = arenaToWorld(pr.x, pr.y);
-      const orb = new THREE.Mesh(
-        this.sphereGeo,
-        new THREE.MeshBasicMaterial({ color: pr.color })
-      );
-      orb.position.set(wp.x, 0.78, wp.z);
-      orb.scale.setScalar((pr.radius / ARENA_W) * WORLD_W * 1.15);
-      this.dynamicGroup.add(orb);
-
-      const halo = new THREE.Mesh(
-        this.sphereGeo,
-        new THREE.MeshBasicMaterial({ color: pr.trailColor, transparent: true, opacity: 0.45 })
-      );
-      halo.position.set(wp.x, 0.78, wp.z);
-      halo.scale.setScalar((pr.radius / ARENA_W) * WORLD_W * 1.85);
-      this.dynamicGroup.add(halo);
-    }
-
     // 3D Spectacular Spell VFX (Resonance Combos & Over-Summon!)
-    for (const vfx of engine.spellVfx) {
+    const settling = this.settling(engine);
+    for (const vfx of settling > 0 ? engine.spellVfx : []) {
       const p = Math.min(1, vfx.elapsed / vfx.duration);
-      const fade = p < 0.72 ? 1 : Math.max(0, 1 - (p - 0.72) / 0.28);
+      const fade = (p < 0.72 ? 1 : Math.max(0, 1 - (p - 0.72) / 0.28)) * settling;
       const wp = arenaToWorld(vfx.x, vfx.y);
       const colA = new THREE.Color(vfx.colorA);
       const colB = new THREE.Color(vfx.colorB);
@@ -659,13 +1308,13 @@ export class Arena3DRenderer {
           const dropZ = wp.z - (1 - impactP) * 2.2;
           const meteor = new THREE.Mesh(
             this.sphereGeo,
-            new THREE.MeshBasicMaterial({ color: colA })
+            this.fxPaint({ color: colA })
           );
           meteor.position.set(dropX, dropY, dropZ);
           meteor.scale.setScalar(1.15);
           const aura = new THREE.Mesh(
             this.sphereGeo,
-            new THREE.MeshBasicMaterial({ color: colB, transparent: true, opacity: 0.55 })
+            this.fxPaint({ color: colB, transparent: true, opacity: 0.55, depthWrite: false })
           );
           aura.position.set(dropX, dropY, dropZ);
           aura.scale.setScalar(1.75);
@@ -682,7 +1331,7 @@ export class Arena3DRenderer {
           const blastP = (p - 0.42) / 0.58;
           const crater = new THREE.Mesh(
             this.circleGeo,
-            new THREE.MeshBasicMaterial({ color: colA, transparent: true, opacity: (1 - blastP) * 0.55, depthWrite: false })
+            this.fxPaint({ color: colA, transparent: true, opacity: (1 - blastP) * 0.55, depthWrite: false })
           );
           crater.rotation.x = -Math.PI / 2;
           crater.position.set(wp.x, 0.09, wp.z);
@@ -690,14 +1339,14 @@ export class Arena3DRenderer {
 
           const dome = new THREE.Mesh(
             this.sphereGeo,
-            new THREE.MeshBasicMaterial({ color: colB, transparent: true, opacity: (1 - blastP) * 0.5 })
+            this.fxPaint({ color: colB, transparent: true, opacity: (1 - blastP) * 0.5, depthWrite: false })
           );
           dome.position.set(wp.x, 0.3, wp.z);
           dome.scale.set(1.2 + blastP * 3.0, 0.9 + blastP * 2.1, 1.2 + blastP * 3.0);
 
           const shockRing = new THREE.Mesh(
             this.ringGeo,
-            new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: (1 - blastP) * 0.9, side: THREE.DoubleSide })
+            this.fxPaint({ color: 0xffffff, transparent: true, opacity: (1 - blastP) * 0.9, side: THREE.DoubleSide })
           );
           shockRing.rotation.x = -Math.PI / 2;
           shockRing.position.set(wp.x, 0.12, wp.z);
@@ -711,7 +1360,7 @@ export class Arena3DRenderer {
           const rad = (0.75 + i * 0.42) * (0.85 + Math.sin(p * Math.PI) * 0.35);
           const ring = new THREE.Mesh(
             this.ringGeo,
-            new THREE.MeshBasicMaterial({
+            this.fxPaint({
               color: i % 2 === 0 ? colA : colB,
               transparent: true,
               opacity: fade * 0.82,
@@ -726,7 +1375,7 @@ export class Arena3DRenderer {
         }
         const coreCol = new THREE.Mesh(
           this.cylGeo,
-          new THREE.MeshBasicMaterial({ color: colB, transparent: true, opacity: fade * 0.35 })
+          this.fxPaint({ color: colB, transparent: true, opacity: fade * 0.35 })
         );
         coreCol.position.set(wp.x, 2.2, wp.z);
         coreCol.scale.set(0.55, 4.4, 0.55);
@@ -771,7 +1420,7 @@ export class Arena3DRenderer {
           const hScale = (i === 0 ? 1.35 : 0.82 + (i % 2) * 0.25) * erupt;
           const spike = new THREE.Mesh(
             this.coneGeo,
-            new THREE.MeshBasicMaterial({
+            this.fxPaint({
               color: i % 2 === 0 ? colA : colB,
               transparent: true,
               opacity: fade * 0.85,
@@ -785,7 +1434,7 @@ export class Arena3DRenderer {
         }
         const frostRing = new THREE.Mesh(
           this.ringGeo,
-          new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: fade * 0.9, side: THREE.DoubleSide })
+          this.fxPaint({ color: 0xbae6fd, transparent: true, opacity: fade * 0.9, side: THREE.DoubleSide })
         );
         frostRing.rotation.x = -Math.PI / 2;
         frostRing.position.set(wp.x, 0.1, wp.z);
@@ -796,21 +1445,21 @@ export class Arena3DRenderer {
         const widthFactor = Math.sin(p * Math.PI) * 1.15 + 0.25;
         const outerBeam = new THREE.Mesh(
           this.cylGeo,
-          new THREE.MeshBasicMaterial({ color: colA, transparent: true, opacity: fade * 0.45 })
+          this.fxPaint({ color: colA, transparent: true, opacity: fade * 0.45 })
         );
         outerBeam.position.set(wp.x, 7.2, wp.z);
         outerBeam.scale.set(1.25 * widthFactor, 14.5, 1.25 * widthFactor);
 
         const innerBeam = new THREE.Mesh(
           this.cylGeo,
-          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: fade * 0.9 })
+          this.fxPaint({ color: 0xffffff, transparent: true, opacity: fade * 0.9 })
         );
         innerBeam.position.set(wp.x, 7.2, wp.z);
         innerBeam.scale.set(0.52 * widthFactor, 14.5, 0.52 * widthFactor);
 
         const gRing = new THREE.Mesh(
           this.ringGeo,
-          new THREE.MeshBasicMaterial({ color: colB, transparent: true, opacity: fade * 0.92, side: THREE.DoubleSide })
+          this.fxPaint({ color: colB, transparent: true, opacity: fade * 0.92, side: THREE.DoubleSide })
         );
         gRing.rotation.x = -Math.PI / 2;
         gRing.position.set(wp.x, 0.11, wp.z);
@@ -819,11 +1468,11 @@ export class Arena3DRenderer {
       } else if (vfx.kind === 'portal_rift') {
         // Giant Over-Summon 3D dimensional vortex opening beneath the Guardian!
         const openScale = Math.min(1, p / 0.28);
-        for (let r = 0; r < 3; r++) {
+        for (let r = 0; r < 2; r++) {
           const ring = new THREE.Mesh(
             this.ringGeo,
-            new THREE.MeshBasicMaterial({
-              color: r === 1 ? 0xffffff : r === 0 ? colA : colB,
+            this.fxPaint({
+              color: r === 0 ? colA : colB,
               transparent: true,
               opacity: fade * (0.9 - r * 0.15),
               side: THREE.DoubleSide,
@@ -837,7 +1486,7 @@ export class Arena3DRenderer {
         }
         const pillar = new THREE.Mesh(
           this.cylGeo,
-          new THREE.MeshBasicMaterial({ color: colB, transparent: true, opacity: fade * 0.35 })
+          this.fxPaint({ color: colB, transparent: true, opacity: fade * 0.35 })
         );
         pillar.position.set(wp.x, 4.8, wp.z);
         pillar.scale.set(1.8 * openScale, 9.6, 1.8 * openScale);
@@ -845,28 +1494,18 @@ export class Arena3DRenderer {
       }
     }
 
-    // 3D Shockwaves & Sparkle Particles
-    for (const pt of engine.particles) {
-      if (pt.kind === 'petal') continue;
+    // 3D Shockwaves
+    // The newest two: a big blow sends out many at once
+    for (const pt of engine.particles.filter((p) => p.kind === 'ring').slice(-2)) {
       const wp = arenaToWorld(pt.x, pt.y);
-      if (pt.kind === 'ring') {
-        const r = new THREE.Mesh(
-          this.ringGeo,
-          new THREE.MeshBasicMaterial({ color: pt.color, transparent: true, opacity: pt.alpha, side: THREE.DoubleSide })
-        );
-        r.rotation.x = -Math.PI / 2;
-        r.position.set(wp.x, 0.12, wp.z);
-        r.scale.setScalar((pt.size / ARENA_W) * WORLD_W);
-        this.dynamicGroup.add(r);
-      } else {
-        const sp = new THREE.Mesh(
-          this.sphereGeo,
-          new THREE.MeshBasicMaterial({ color: pt.color, transparent: true, opacity: pt.alpha })
-        );
-        sp.position.set(wp.x, 0.65 + (1 - pt.alpha) * 0.9, wp.z);
-        sp.scale.setScalar(0.11 + pt.size * 0.02);
-        this.dynamicGroup.add(sp);
-      }
+      const r = new THREE.Mesh(
+        this.ringGeo,
+        this.fxPaint({ color: pt.color, transparent: true, opacity: pt.alpha, side: THREE.DoubleSide })
+      );
+      r.rotation.x = -Math.PI / 2;
+      r.position.set(wp.x, 0.12, wp.z);
+      r.scale.setScalar((pt.size / ARENA_W) * WORLD_W);
+      this.dynamicGroup.add(r);
     }
   }
 
@@ -876,7 +1515,7 @@ export class Arena3DRenderer {
     if (len < 0.05) return;
     const mesh = new THREE.Mesh(
       this.cylGeo,
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity })
+      this.fxPaint({ color, transparent: true, opacity })
     );
     mesh.scale.set(radius, len, radius);
     mesh.position.copy(a).addScaledVector(dir, 0.5);
@@ -908,56 +1547,99 @@ export class Arena3DRenderer {
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
+    ctx.textBaseline = 'alphabetic';
+    /** What an announcement should not cover, and the labels no text may cover */
+    const bodies: Box[] = [];
+    const labels: Box[] = [];
+    /** Announcements stay under the feet of a boss, freed or not: its face tells the story */
+    let bossFeet = 0;
+    const addBody = (x: number, z: number, top: number, below = 0): void => {
+      const head = this.projectToHud(x, top, z);
+      const feet = this.projectToHud(x, 0, z);
+      const half = (feet.y - head.y) * 0.42;
+      bodies.push([feet.x - half, head.y, feet.x + half, feet.y + below]);
+    };
+
     // Project Collectible Rift Orb labels
     for (const orb of engine.orbs) {
       const wp = arenaToWorld(orb.x, orb.y);
       const sp = this.projectToHud(wp.x, 1.4, wp.z);
       const label = orb.kind === 'prisma' ? '⚡ PRISMA' : orb.kind === 'heal' ? '💚 CURA' : '🔥 FÚRIA';
-      const col = orb.kind === 'prisma' ? '#b45309' : orb.kind === 'heal' ? '#047857' : '#c2410c';
-      ctx.font = '900 10px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#ffffff';
-      ctx.strokeText(label, sp.x, sp.y);
-      ctx.fillStyle = col;
-      ctx.fillText(label, sp.x, sp.y);
+      const col = orb.kind === 'prisma' ? HUD.gold : orb.kind === 'heal' ? '#6ee7b7' : '#fdba74';
+      ctx.globalAlpha = this.labelsShown;
+      ctx.font = `800 10px ${HUD_FONT}`;
+      outlinedText(ctx, label, sp.x, sp.y, col, 3);
+      ctx.globalAlpha = 1;
+      addBody(wp.x, wp.z, 1.7);
     }
 
     // Project HP bars, Break Shield bars & status icons above every 3D enemy
     for (const e of engine.enemies) {
-      const wp = arenaToWorld(e.x, e.y);
-      const sp = this.projectToHud(wp.x, e.isBoss ? 2.9 : e.isElite ? 1.95 : 1.55, wp.z);
+      const wp = enemySpot(e);
+      const top = this.enemyNodes.get(e.uid)?.top ?? 1.4;
+      const sp = this.projectToHud(wp.x, top + 0.12, wp.z);
+      addBody(wp.x, wp.z, top);
+      if (e.isBoss || e.isElite) bossFeet = Math.max(bossFeet, this.projectToHud(wp.x, 0, wp.z).y);
+      // An entrance has the stage to itself; the boss's bar at the top stays
+      if (this.spotlight > 0.4) continue;
+      let statusY = sp.y - 12;
       if (!e.isBoss && !e.isElite) {
         drawMiniBar(ctx, sp.x - 22, sp.y - 6, 44, 6, e.hp / e.maxHp, '#ef4444');
+        if (e.variant) {
+          const { name, color } = MOB_VARIANTS[e.variant];
+          ctx.font = '800 9px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          const w = ctx.measureText(name).width + 10;
+          ctx.fillStyle = color;
+          ctx.fillRect(sp.x - w / 2, sp.y - 21, w, 12);
+          statusY = sp.y - 26;
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = INK;
+          ctx.strokeText(name, sp.x, sp.y - 12);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(name, sp.x, sp.y - 12);
+        }
       }
       if (e.staggerTimer > 0) {
-        ctx.font = '900 10px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#ffffff';
-        ctx.strokeText('💥 QUEBRADO +75%', sp.x, sp.y - 14);
-        ctx.fillStyle = '#d97706';
-        ctx.fillText('💥 QUEBRADO +75%', sp.x, sp.y - 14);
+        // Large as it breaks, then a plain label
+        const fresh = THREE.MathUtils.clamp((e.staggerTimer - STAGGER_S + 0.7) / 0.35, 0, 1);
+        // Mobs stand side by side, so theirs is short
+        const [text, size] = e.isBoss || e.isElite ? ['💥 QUEBRADO +75%', 10 + fresh * 7] : ['💥 +75%', 10 + fresh * 3];
+        ctx.font = `800 ${size}px ${HUD_FONT}`;
+        outlinedText(ctx, text, sp.x, statusY, HUD.gold, 3);
+        const half = ctx.measureText(text).width / 2 + 2;
+        labels.push([sp.x - half, statusY - size, sp.x + half, statusY + 3]);
       } else if (e.armorBreakTimer > 0 || e.burnTimer > 0 || e.freezeTimer > 0) {
         const icons = `${e.burnTimer > 0 ? '🔥' : ''}${e.freezeTimer > 0 ? '❄️' : ''}${e.armorBreakTimer > 0 ? '💔' : ''}`;
         ctx.font = '12px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(icons, sp.x, sp.y - 12);
+        ctx.fillText(icons, sp.x, statusY);
       }
     }
 
+    for (const { node } of this.rescued) {
+      const { x, z } = node.rig.root.position;
+      addBody(x, z, node.top);
+      bossFeet = Math.max(bossFeet, this.projectToHud(x, 0, z).y);
+    }
+
     // Project HP/Shield bars & Ready ELO badges onto 3D friendly heroes
+    const showElo = engine.dragMode === 'none' && (!engine.tutorialActive || engine.tutorial?.id === 'combo');
     for (const u of engine.units) {
       if (!u.alive) continue;
       const wp = arenaToWorld(u.x, u.y);
+      wp.x += this.unitNodes.get(u.uid)?.sidestep ?? 0;
+      wp.z -= this.unitNodes.get(u.uid)?.backstep ?? 0;
       const baseSp = this.projectToHud(wp.x, 0.05, wp.z + 0.65);
       drawMiniBar(ctx, baseSp.x - 24, baseSp.y + 4, 48, 6, u.hp / u.maxHp, '#10b981', u.shield / u.maxHp);
 
-      const topSp = this.projectToHud(wp.x, u.isGuardian ? 2.4 : 1.75, wp.z);
+      const topSp = this.projectToHud(wp.x, this.unitNodes.get(u.uid)?.top ?? 1.75, wp.z);
+      // The health bar sits under the feet
+      addBody(wp.x, wp.z, this.unitNodes.get(u.uid)?.top ?? 1.75, baseSp.y + 12 - this.projectToHud(wp.x, 0, wp.z).y);
       const linkIdx = engine.linkedUnits.indexOf(u);
       if (linkIdx >= 0 && engine.linkedUnits.length >= 2) {
         ctx.beginPath();
-        ctx.arc(topSp.x, topSp.y - 8, 12, 0, Math.PI * 2);
+        ctx.arc(topSp.x, topSp.y - 13, 12, 0, Math.PI * 2);
         ctx.fillStyle = '#f59e0b';
         ctx.fill();
         ctx.lineWidth = 2;
@@ -967,35 +1649,20 @@ export class Arena3DRenderer {
         ctx.font = '900 12px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(String(linkIdx + 1), topSp.x, topSp.y - 7.5);
-      } else if (!u.isGuardian && u.prisma >= 100 && engine.dragMode === 'none') {
-        ctx.font = '900 10px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#ffffff';
-        ctx.strokeText('✦ ELO', topSp.x, topSp.y - 4);
-        ctx.fillStyle = '#b45309';
-        ctx.fillText('✦ ELO', topSp.x, topSp.y - 4);
+        ctx.fillText(String(linkIdx + 1), topSp.x, topSp.y - 12.5);
+        ctx.textBaseline = 'alphabetic';
+        labels.push([topSp.x - 14, topSp.y - 27, topSp.x + 14, topSp.y + 1]);
+      } else if (!u.isGuardian && u.prisma >= 100 && showElo && this.labelsShown > 0) {
+        ctx.globalAlpha = this.labelsShown;
+        ctx.font = `800 11px ${HUD_FONT}`;
+        outlinedText(ctx, '✦ ELO', topSp.x, topSp.y - 11, HUD.gold, 3);
+        ctx.globalAlpha = 1;
+        const half = ctx.measureText('✦ ELO').width / 2 + 2;
+        labels.push([topSp.x - half, topSp.y - 21, topSp.x + half, topSp.y - 8]);
       }
     }
 
-    // Project Floating Combat Numbers & Alerts (clamped horizontally so wide banners never clip!)
-    for (const ft of engine.texts) {
-      const wp = arenaToWorld(ft.x, ft.y);
-      const sp = this.projectToHud(wp.x, 1.85, wp.z);
-      const pad = Math.min(this.width * 0.44, Math.max(24, ft.text.length * 4.7 * ft.scale));
-      const tx = Math.max(pad, Math.min(this.width - pad, sp.x));
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
-      ctx.font = `900 ${Math.round(13.5 * ft.scale)}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = '#ffffff';
-      ctx.strokeText(ft.text, tx, sp.y);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, tx, sp.y);
-      ctx.restore();
-    }
+    this.drawFloatingTexts(ctx, engine, bodies, labels, bossFeet);
 
     // Screen-space Top HUD, Bottom Over-Summon Orb & Anime Cut-In Banner (scaled cleanly to arena logical coords)
     ctx.save();
@@ -1008,18 +1675,111 @@ export class Arena3DRenderer {
     ctx.restore();
   }
 
-  private drawTopHud(ctx: CanvasRenderingContext2D, engine: BattleEngine, t: number): void {
-    ctx.save();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.roundRect(14, 12, 108, 30, 15);
-    ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
+  /**
+   * Announcements stay still where they cover the fewest creatures, normally between heroes and enemies.
+   * Combat numbers rise from their creature, moved aside just enough to never touch a hero's ELO label.
+   */
+  private drawFloatingTexts(ctx: CanvasRenderingContext2D, engine: BattleEngine, bodies: Box[], labels: Box[], bossFeet: number): void {
+    // Damage on a boss in the middle of the arena is large and centered too, but it is a number
+    const isAnnouncement = (ft: FloatingText): boolean =>
+      ft.scale >= ANNOUNCE_SCALE && /\p{L}{3}/u.test(ft.text) && (ft.x === ARENA_W / 2 || BOSS_NEWS.test(ft.text));
+    const taken = [...labels];
+    // The victory has one line of its own, at the top
+    const settling = this.settling(engine);
+    if (settling <= 0) return;
 
-    ctx.fillStyle = INK;
-    ctx.font = '800 12px system-ui, sans-serif';
+    const draw = (ft: FloatingText, x: number, y: number, size: number): void => {
+      ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4) * settling;
+      ctx.font = `800 ${size}px ${HUD_FONT}`;
+      outlinedText(ctx, ft.text, x, y, onInk(ft.color), size > 16 ? 4 : 3);
+    };
+    const measure = (text: string, size: number): number => {
+      ctx.font = `800 ${size}px ${HUD_FONT}`;
+      return ctx.measureText(text).width / 2 + 3;
+    };
+
+    ctx.save();
+    for (const ft of engine.texts) {
+      if (!isAnnouncement(ft) || (this.pauseS > 0 && VICTORY_NEWS.test(ft.text))) continue;
+      const wanted = 14 * ft.scale;
+      const size = wanted * Math.min(1, (this.width / 2 - 10) / measure(ft.text, wanted));
+      const half = measure(ft.text, size);
+      const x = this.width / 2;
+      const boxAt = (y: number): Box => [x - half, y - size, x + half, y + size * 0.3];
+      let spot = this.textSpots.get(ft);
+      if (!spot) {
+        const middle = this.height * 0.44;
+        let best = Infinity;
+        spot = { x: 0, y: middle };
+        const from = Math.max(this.height * 0.2, Math.min(bossFeet + size, this.height * 0.6));
+        // The resonance button covers the lower part of the floor while a link is ready
+        const until = this.height * (engine.getReadyComboPreview() ? 0.79 : 0.85);
+        for (let y = from; y < until; y += 4) {
+          const box = boxAt(y);
+          const cost =
+            bodies.reduce((sum, body) => sum + overlap(box, body), 0) +
+            taken.reduce((sum, label) => sum + overlap(box, label) * 6, 0) +
+            Math.abs(y - middle);
+          if (cost < best) {
+            best = cost;
+            spot = { x: 0, y };
+          }
+        }
+        this.textSpots.set(ft, spot);
+      }
+      // The camera may bring a boss down onto it
+      const clear = (y: number): boolean => !taken.some((label) => overlap(boxAt(y), label) > 0);
+      if (bossFeet > 0 && spot.y < bossFeet + size) {
+        spot.y = bossFeet + size;
+        while (!clear(spot.y) && spot.y < this.height * 0.78) spot.y += 4;
+      }
+      taken.push(boxAt(spot.y));
+      draw(ft, x, spot.y, size);
+    }
+
+    for (const ft of engine.texts) {
+      if (isAnnouncement(ft) || SHOUTS.has(ft.text) || REPEATED.test(ft.text) || this.spotlight > 0.4) continue;
+      const size = Math.round(14 * ft.scale);
+      const half = measure(ft.text, size);
+      const rise = (y: number): { x: number; y: number } => {
+        const wp = arenaToWorld(ft.x, y);
+        return this.projectToHud(wp.x, 1.85, wp.z);
+      };
+      const now = rise(ft.y);
+      const climb = now.y - rise(ft.y + ft.vy * ft.life).y;
+      const placed = (dx: number): number => THREE.MathUtils.clamp(now.x + dx, half + 4, this.width - half - 4);
+      const collides = (dx: number, dy: number, path: number): boolean => {
+        const x = placed(dx);
+        const box: Box = [x - half, now.y + dy - path - size, x + half, now.y + dy + size * 0.25];
+        return taken.some((label) => overlap(box, label) > 0);
+      };
+      let spot = this.textSpots.get(ft);
+      if (!spot || collides(spot.x, spot.y, 0)) {
+        spot = { x: 0, y: 0 };
+        let best = Infinity;
+        for (let dy = 0; dy >= -72; dy -= 4) {
+          for (let dx = -96; dx <= 96; dx += 8) {
+            const cost = Math.abs(dx) - dy;
+            if (cost < best && !collides(dx, dy, climb)) {
+              best = cost;
+              spot = { x: dx, y: dy };
+            }
+          }
+        }
+        this.textSpots.set(ft, spot);
+      }
+      draw(ft, placed(spot.x), now.y + spot.y, size);
+    }
+    ctx.restore();
+  }
+
+  private drawTopHud(ctx: CanvasRenderingContext2D, engine: BattleEngine, t: number): void {
+    const won = this.pauseS > 0;
+    const settling = this.settling(engine);
+    ctx.save();
+    hudPanel(ctx, 14, 12, 108, 30, 15);
+    ctx.fillStyle = HUD.text;
+    ctx.font = `800 13px ${HUD_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(`ONDA ${engine.waveIndex + 1} / ${engine.stage.waves.length}`, 68, 27.5);
@@ -1028,24 +1788,19 @@ export class Arena3DRenderer {
     if (boss) {
       const bx = 130;
       const bw = ARENA_W - bx - 14;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.roundRect(bx, 8, bw, 46, 12);
-      ctx.fill();
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-
-      ctx.fillStyle = boss.isBoss ? '#b91c1c' : '#0369a1';
-      ctx.font = '800 10.5px system-ui, sans-serif';
+      hudPanel(ctx, bx, 8, bw, 46, 12);
+      ctx.fillStyle = boss.isBoss ? HUD.gold : HUD.soft;
+      ctx.font = `800 11.5px ${HUD_FONT}`;
       ctx.textAlign = 'left';
-      const shortName = boss.name.length > 18 ? boss.name.slice(0, 17) + '…' : boss.name;
-      const statusLabel = boss.staggerTimer > 0 ? ' 💥+75%' : boss.breakShield > 0 ? ' 🛡️' : '';
-      ctx.fillText(`${boss.isBoss ? '👑' : '★'} ${shortName}${statusLabel}`, bx + 10, 19);
+      const statusLabel = boss.breakShield > 0 ? ' 🛡️' : '';
+      const title = `${boss.isBoss ? '👑' : '★'} ${boss.name}${statusLabel}`;
+      const fit = Math.min(1, (bw - 20) / ctx.measureText(title).width);
+      if (fit < 1) ctx.font = `800 ${11.5 * fit}px ${HUD_FONT}`;
+      ctx.fillText(title, bx + 10, 19);
 
       const barX = bx + 10;
       const barW = bw - 20;
-      drawMiniBar(ctx, barX, 27, barW, 8, boss.hp / boss.maxHp, boss.enraged ? '#dc2626' : '#f97316');
+      drawMiniBar(ctx, barX, 27, barW, 8, boss.hp / boss.maxHp, boss.enraged ? '#ef4444' : '#f97316');
 
       // 50% Boss Enrage threshold notch!
       if (boss.isBoss) {
@@ -1064,30 +1819,53 @@ export class Arena3DRenderer {
           boss.staggerTimer > 0 ? '#fbbf24' : '#38bdf8'
         );
       }
-    } else {
+    } else if (!engine.tutorialActive && !won) {
+      // The tutorial shows its own hint, and two at once compete
       const readyCount = engine.units.filter((u) => u.alive && !u.isGuardian && u.prisma >= 100).length;
       const tipText =
         engine.portalGems >= 3
-          ? '🌀 Arraste o Portal ou [Espaço]!'
+          ? '🌀 Arraste o Portal para invocar!'
           : readyCount >= 2
-            ? '✦ Elo Pronto! Ligue ou [E]'
-            : '👆 Arraste p/ desviar & Orbes';
-      ctx.fillStyle = readyCount >= 2 || engine.portalGems >= 3 ? '#fef3c7' : '#ffffff';
-      ctx.beginPath();
-      ctx.roundRect(130, 12, ARENA_W - 144, 30, 15);
-      ctx.fill();
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      ctx.fillStyle = INK;
-      ctx.font = '700 11.5px system-ui, sans-serif';
+            ? '✦ Elo pronto! Ligue dois aliados'
+            : '👆 Arraste para desviar e pegar orbes';
+      const lit = readyCount >= 2 || engine.portalGems >= 3;
+      hudPanel(ctx, 130, 12, ARENA_W - 144, 30, 15, lit);
+      ctx.fillStyle = lit ? HUD.gold : HUD.text;
+      ctx.font = `700 12.5px ${HUD_FONT}`;
       ctx.textAlign = 'center';
       ctx.fillText(tipText, 130 + (ARENA_W - 144) / 2, 27.5);
     }
 
+    // Techniques in use, in the corner of the sky: by the creatures there is always someone to cover
+    if (settling > 0) engine.texts.filter((ft) => SHOUTS.has(ft.text)).slice(-2).forEach((ft, i) => {
+      const y = (engine.bossAlert && !won ? 90 : 60) + i * 21;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 3) * settling;
+      ctx.font = `800 10.5px ${HUD_FONT}`;
+      const text = ft.text.replace(/!$/, '');
+      hudPanel(ctx, 14, y, ctx.measureText(text).width + 18, 18, 9);
+      ctx.fillStyle = onInk(ft.color);
+      ctx.textAlign = 'left';
+      ctx.fillText(text, 23, y + 9.5);
+      ctx.restore();
+    });
+
+    if (won) {
+      // Always in the sky, where no hero or face can be under it
+      ctx.save();
+      ctx.globalAlpha = 1 - settling;
+      ctx.font = `800 16px ${HUD_FONT}`;
+      const news = engine.stage.waves[engine.waveIndex]?.some((entry) => entry.isBoss) ? '★ CHEFE LIBERTADO!' : '✦ FENDA PURIFICADA!';
+      const width = ctx.measureText(news).width + 32;
+      hudPanel(ctx, (ARENA_W - width) / 2, 47, width, 26, 13, true);
+      ctx.fillStyle = HUD.gold;
+      ctx.textAlign = 'center';
+      ctx.fillText(news, ARENA_W / 2, 60.5);
+      ctx.restore();
+    }
+
     // Dramatic Anime Boss Attack Alert Banner!
-    if (engine.bossAlert) {
+    if (engine.bossAlert && !won) {
       const a = engine.bossAlert;
       const pulse = 0.85 + Math.sin(t * 22) * 0.15;
       ctx.save();
@@ -1117,34 +1895,20 @@ export class Arena3DRenderer {
     if (engine.previewCombo) {
       const c = engine.previewCombo;
       const boxW = ARENA_W - 118;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.roundRect(14, ARENA_H - 92, boxW, 64, 16);
-      ctx.fill();
-      ctx.lineWidth = 2.5;
-      ctx.strokeStyle = c.colorA;
-      ctx.stroke();
-
-      ctx.fillStyle = c.colorA;
-      ctx.font = '900 13px system-ui, sans-serif';
+      hudPanel(ctx, 14, ARENA_H - 92, boxW, 64, 16, true);
+      ctx.fillStyle = onInk(c.colorA);
+      ctx.font = `800 14px ${HUD_FONT}`;
       ctx.textAlign = 'left';
       ctx.fillText(`✦ ${c.name}`, 24, ARENA_H - 70);
 
-      ctx.fillStyle = '#334155';
+      ctx.fillStyle = HUD.soft;
       ctx.font = '700 10px system-ui, sans-serif';
       const desc = c.shortDesc.length > 35 ? c.shortDesc.slice(0, 34).trimEnd() + '…' : c.shortDesc;
       ctx.fillText(desc, 24, ARENA_H - 49);
     } else {
-      ctx.fillStyle = 'rgba(255,255,255,0.94)';
-      ctx.beginPath();
-      ctx.roundRect(18, ARENA_H - 74, 176, 40, 20);
-      ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-
-      ctx.fillStyle = '#334155';
-      ctx.font = '800 11px system-ui, sans-serif';
+      hudPanel(ctx, 18, ARENA_H - 74, 176, 40, 20);
+      ctx.fillStyle = HUD.text;
+      ctx.font = `800 12.5px ${HUD_FONT}`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText('ELOS:', 30, ARENA_H - 54);
@@ -1159,10 +1923,10 @@ export class Arena3DRenderer {
         ctx.lineTo(gx, gy + 10);
         ctx.lineTo(gx - 9, gy);
         ctx.closePath();
-        ctx.fillStyle = lit ? '#f59e0b' : '#e2e8f0';
+        ctx.fillStyle = lit ? '#f59e0b' : HUD.empty;
         ctx.fill();
         ctx.lineWidth = 2;
-        ctx.strokeStyle = INK;
+        ctx.strokeStyle = lit ? HUD.gold : '#9eb0e0';
         ctx.stroke();
       }
     }
@@ -1180,10 +1944,13 @@ export class Arena3DRenderer {
 
     ctx.beginPath();
     ctx.arc(PORTAL_ORB_X, PORTAL_ORB_Y, PORTAL_ORB_R, 0, Math.PI * 2);
-    ctx.fillStyle = ready ? '#fef3c7' : '#e2e8f0';
+    ctx.fillStyle = ready ? '#fef3c7' : HUD.empty;
     ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = ready ? '#d97706' : '#64748b';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = HUD.ink;
+    ctx.stroke();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = ready ? HUD.rim : '#9eb0e0';
     ctx.stroke();
 
     // Draw 3D Studio Portrait clipped inside Guardian Orb!
@@ -1199,19 +1966,12 @@ export class Arena3DRenderer {
     }
 
     // Pill label under Guardian Orb
-    ctx.fillStyle = ready ? '#fef3c7' : '#ffffff';
-    ctx.beginPath();
-    ctx.roundRect(PORTAL_ORB_X - 28, PORTAL_ORB_Y + 18, 56, 16, 8);
-    ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-
-    ctx.fillStyle = ready ? '#92400e' : '#334155';
-    ctx.font = '900 9px system-ui, sans-serif';
+    hudPanel(ctx, PORTAL_ORB_X - 28, PORTAL_ORB_Y + 18, 56, 16, 8, ready);
+    ctx.fillStyle = ready ? HUD.gold : HUD.text;
+    ctx.font = `800 10px ${HUD_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(hasGuardianActive ? 'EM CAMPO' : ready ? 'ESPAÇO!' : `${engine.portalGems}/3`, PORTAL_ORB_X, PORTAL_ORB_Y + 26.5);
+    ctx.fillText(hasGuardianActive ? 'EM CAMPO' : ready ? 'PRONTO!' : `${engine.portalGems}/3`, PORTAL_ORB_X, PORTAL_ORB_Y + 26.5);
     ctx.restore();
   }
 
@@ -1321,15 +2081,80 @@ export class Arena3DRenderer {
 
   public dispose(): void {
     this.disposed = true;
+    this.unwatch();
+    this.lastDrawn = null;
+    this.scenery?.dispose();
     this.sphereGeo.dispose();
     this.ringGeo.dispose();
     this.circleGeo.dispose();
+    this.halfDiscGeo.dispose();
+    this.halfRingGeo.dispose();
     this.cylGeo.dispose();
     this.coneGeo.dispose();
     this.planeGeo.dispose();
     this.octaGeo.dispose();
+    this.trailGeo.dispose();
+    this.unitNodes.forEach((node) => this.freeUnit(node));
+    for (const node of [...this.enemyNodes.values(), ...this.rescued.map((r) => r.node), ...this.freed.map((r) => r.node)]) {
+      node.move?.dispose();
+      disposeRig(node.rig);
+      node.trail?.material.dispose();
+    }
+    disposeLooks(this.looks);
+    this.impact.dispose();
+    for (const { list } of this.paints.values()) list.forEach((paint) => paint.dispose());
+    for (const paint of [...this.orbPaints.values(), this.shades.unit, this.shades.enemy, this.moveInk, this.veil.material]) paint.dispose();
     this.renderer.dispose();
+    // Each battle has a new canvas: without this its memory waits for the garbage collector
+    this.renderer.forceContextLoss();
+    if (this.stageCanvas !== this.glCanvas) this.stageCanvas.remove();
   }
+}
+
+/** Left, top, right and bottom, in screen pixels */
+type Box = [number, number, number, number];
+const overlap = (a: Box, b: Box): number =>
+  Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+
+const inkTones = new Map<string, string>();
+/** The same hue, light enough to read against the dark outline and panels */
+function onInk(color: string): string {
+  let tone = inkTones.get(color);
+  if (!tone) {
+    const c = new THREE.Color(color);
+    const { h, s, l } = c.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+    // Raising only the lightness keeps the color vivid; mixing in white would wash it out
+    for (let up = l; up < 0.8 && 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.4; up += 0.02) {
+      c.setHSL(h, s > 0.4 ? 1 : s, up, THREE.SRGBColorSpace);
+    }
+    tone = `#${c.getHexString()}`;
+    inkTones.set(color, tone);
+  }
+  return tone;
+}
+
+function outlinedText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, outline: number): void {
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = outline;
+  ctx.strokeStyle = HUD.ink;
+  ctx.strokeText(text, x, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+/** Indigo panel with a gold rim, and a dark line outside it so the gold also holds on warm ground */
+function hudPanel(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, radius: number, lit = false): void {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.lineWidth = 4.4;
+  ctx.strokeStyle = HUD.ink;
+  ctx.stroke();
+  ctx.fillStyle = lit ? HUD.fillLit : HUD.fill;
+  ctx.fill();
+  ctx.lineWidth = lit ? 2.2 : 1.6;
+  ctx.strokeStyle = HUD.rim;
+  ctx.stroke();
 }
 
 function drawMiniBar(

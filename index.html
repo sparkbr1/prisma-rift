@@ -2,13 +2,76 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0B1031" />
     <title>PRISMA RIFT — RPG Tático de Invocação</title>
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230284c7'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='%23fbbf24'>✦</text></svg>" />
-    <meta name="description" content="RPG tático mobile em modo retrato com invocação Gacha, Elos de Ressonância por constelação e Over-Summon de Guardiões." />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="description" content="RPG tático mobile em modo retrato com invocação de criaturas, Elos de Ressonância e Guardiões que atendem ao seu chamado." />
+    <!-- Waiting screen: everything it needs is in this file, so it shows before any other one arrives -->
+    <style>
+      html, body { margin: 0; background: #0B1031; }
+      #opening { position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; padding: 24px; text-align: center; color: #EAF2FF; background: radial-gradient(circle at 50% 38%, #24308A 0, #141B52 42%, #0B1031 78%); font: 600 16px/1.4 system-ui, sans-serif; }
+      #opening svg { width: 112px; height: 150px; animation: opening-float 2.4s ease-in-out infinite; }
+      #opening h1 { margin: 22px 0 26px; font: italic 800 38px/1 system-ui, sans-serif; letter-spacing: 1px; color: #FFD15A; }
+      #opening .track { width: min(260px, 72vw); height: 10px; border-radius: 5px; overflow: hidden; background: #2A3576; }
+      #opening .bar { height: 100%; border-radius: 5px; background: #11DBFF; transform: translateX(-100%); transition: transform .35s ease-out; }
+      #opening p { margin: 16px 0 0; max-width: 300px; }
+      #opening button { margin-top: 18px; min-height: 48px; padding: 0 28px; border: 0; border-radius: 24px; background: #FFD15A; color: #1B1440; font: 800 17px system-ui, sans-serif; cursor: pointer; }
+      #opening [hidden] { display: none; }
+      @keyframes opening-float { 50% { transform: translateY(-6px); } }
+      @media (prefers-reduced-motion: reduce) { #opening svg { animation: none; } }
+    </style>
+    <script>
+      window.opening = (function () {
+        var stalled;
+        function find(selector) { return document.querySelector('#opening ' + selector); }
+        function say(text) {
+          if (!find('p')) return;
+          find('p').textContent = text;
+          find('button').hidden = false;
+        }
+        function watch() {
+          clearTimeout(stalled);
+          stalled = setTimeout(function () { say('A internet está lenta. O jogo continua carregando.'); }, 30000);
+        }
+        watch();
+        // Files of the game that never arrive; main.ts reports the ones it asks for
+        addEventListener('error', function (event) {
+          if (event.target && event.target.tagName === 'SCRIPT') window.opening.fail();
+        }, true);
+        return {
+          advance: function (to) {
+            watch();
+            if (!find('.bar')) return;
+            find('.bar').style.transform = 'translateX(' + (to - 1) * 100 + '%)';
+            find('.track').setAttribute('aria-valuenow', Math.round(to * 100));
+          },
+          fail: function () {
+            clearTimeout(stalled);
+            if (!find('.track')) return;
+            find('.track').hidden = true;
+            say('Não foi possível carregar o jogo. Verifique a internet e tente de novo.');
+          },
+        };
+      })();
+    </script>
   </head>
   <body>
-    <main id="app"></main>
+    <main id="app">
+      <div id="opening">
+        <svg viewBox="0 0 112 150" aria-hidden="true">
+          <path d="M56 4 104 60 56 146 8 60z" fill="#11DBFF" />
+          <path d="M56 4 8 60h30z" fill="#7DEEFF" /><path d="M56 4 38 60h36z" fill="#C9F8FF" /><path d="M56 4l48 56H74z" fill="#3FC8FF" />
+          <path d="M8 60h30l18 86z" fill="#26B4F2" /><path d="M74 60h30L56 146z" fill="#3B6BE8" />
+          <path d="M56 4 104 60 56 146 8 60z" fill="none" stroke="#FFD15A" stroke-width="5" stroke-linejoin="round" />
+        </svg>
+        <h1>PRISMA RIFT</h1>
+        <div class="track" role="progressbar" aria-label="Carregando o jogo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="bar"></div></div>
+        <p role="status">Carregando…</p>
+        <button type="button" onclick="location.reload()" hidden>Tentar de novo</button>
+      </div>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

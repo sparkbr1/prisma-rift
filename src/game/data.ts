@@ -8,7 +8,7 @@ import type {
   ResonanceComboDef,
   RoleType,
   SaveState,
-  StageDef,
+  MobVariant, StageRule, StageDef,
 } from './types';
 
 export const ELEMENT_META: Record<
@@ -24,7 +24,7 @@ export const ELEMENT_META: Record<
 
 export const ROLE_META: Record<RoleType, { label: string; badge: string }> = {
   bastiao: { label: 'Bastião', badge: '🛡️ Tanque' },
-  cacador: { label: 'Caçador', badge: '⚔️ DPS' },
+  cacador: { label: 'Caçador', badge: '⚔️ Atacante' },
   tecelao: { label: 'Tecelão', badge: '✨ Suporte' },
   guardiao: { label: 'Guardião', badge: '🌀 Portal' },
 };
@@ -34,7 +34,7 @@ export const RELICS: Record<RelicId, RelicDef> = {
     id: 'ruby_solar',
     name: 'Rubi Solar',
     icon: '🔥',
-    statLabel: '+25% ATQ',
+    statLabel: '+25% Ataque',
     desc: 'Amplifica o ataque base e o dano de habilidades da criatura.',
     color: '#ef4444',
   },
@@ -50,7 +50,7 @@ export const RELICS: Record<RelicId, RelicDef> = {
     id: 'emerald_vital',
     name: 'Esmeralda Vital',
     icon: '🌿',
-    statLabel: '+30% HP & Cura',
+    statLabel: '+30% Vida e Cura',
     desc: 'Aumenta a vida máxima em 30% e turbina escudos e curas.',
     color: '#10b981',
   },
@@ -67,7 +67,7 @@ export const RELICS: Record<RelicId, RelicDef> = {
     name: 'Ametista Tática',
     icon: '🔮',
     statLabel: '-28% Recarga',
-    desc: 'Reduz em 28% o tempo de recarga da Técnica Ativa (1–4).',
+    desc: 'Reduz em 28% o tempo de recarga da Técnica Ativa.',
     color: '#0ea5e9',
   },
   diamond_titan: {
@@ -279,8 +279,8 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     range: 260,
     atkSpeed: 1.35,
     prismaGain: 0,
-    skillName: 'Lâminas do Ciclone Real',
-    battleShout: 'Tempestade celestial, atenda minha lâmina!',
+    skillName: 'Pétalas do Ciclone Real',
+    battleShout: 'Tempestade celestial, atenda ao meu chamado!',
     summonQuote: 'Das alturas infinitas eu desço! Nenhum céu nos impedirá de vencer!',
     lobbyQuote: 'Chame-me pelo Portal e eu varrerei toda a arena com o ciclone!',
     expression: 'serene',
@@ -316,7 +316,7 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
   coralli: {
     id: 'coralli',
     name: 'Coralli',
-    title: 'Lança dos Recifes',
+    title: 'Guardiã dos Recifes',
     element: 'mare',
     role: 'cacador',
     rarity: 4,
@@ -325,13 +325,13 @@ export const CREATURES: Record<CreatureVisualId, CreatureDef> = {
     range: 250,
     atkSpeed: 1.12,
     prismaGain: 19,
-    skillName: 'Tridente dos Recifes',
+    skillName: 'Coroa dos Recifes',
     battleShout: 'A correnteza não perdoa hesitação!',
-    summonQuote: 'Os mares cantaram seu nome. Minha lança perfurará qualquer barreira!',
+    summonQuote: 'Os mares cantaram seu nome. Minha maré atravessa qualquer barreira!',
     lobbyQuote: 'Mira firme e água gelada! Meus disparos atravessam a onda inteira.',
     expression: 'cool',
     passiveName: 'Maré Perfurante',
-    passiveDesc: 'Lanças de água perfurantes que atravessam múltiplos inimigos.',
+    passiveDesc: 'Jatos de água que atravessam múltiplos inimigos.',
     primaryColor: '#0ea5e9',
     secondaryColor: '#fff1f2',
     accentColor: '#fb7185',
@@ -387,7 +387,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Turbilhão Solar',
     shortDesc: 'Tornado flamejante que puxa inimigos e explode!',
     effect: 'vortex_blast',
-    powerMult: 3.1,
+    powerMult: 6.8,
     colorA: '#ef4444',
     colorB: '#10b981',
   },
@@ -398,7 +398,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Chuva de Brasas',
     shortDesc: 'Dispara 10 rajadas flamejantes em leque pela arena!',
     effect: 'ember_fan',
-    powerMult: 2.9,
+    powerMult: 6.4,
     colorA: '#10b981',
     colorB: '#f97316',
   },
@@ -409,7 +409,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Impacto Vaporizante',
     shortDesc: 'Explosão de vapor escaldante que quebra armadura!',
     effect: 'steam_burst',
-    powerMult: 3.25,
+    powerMult: 7.2,
     colorA: '#ef4444',
     colorB: '#06b6d4',
   },
@@ -420,7 +420,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Choque Térmico',
     shortDesc: 'Pilares de gelo congelam e estilhaçam com fogo!',
     effect: 'frost_nova',
-    powerMult: 3.05,
+    powerMult: 6.7,
     colorA: '#06b6d4',
     colorB: '#ef4444',
   },
@@ -431,7 +431,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Sobrecarga Plasma',
     shortDesc: 'Meteoro de plasma cai do céu com dano massivo!',
     effect: 'solar_meteor',
-    powerMult: 3.45,
+    powerMult: 7.6,
     colorA: '#ef4444',
     colorB: '#eab308',
   },
@@ -442,7 +442,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Investida Fulminante',
     shortDesc: 'Raios incandescentes em cadeia com queimadura!',
     effect: 'thunder_dash',
-    powerMult: 3.3,
+    powerMult: 7.3,
     colorA: '#eab308',
     colorB: '#ef4444',
   },
@@ -453,7 +453,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Prisão Supercondutora',
     shortDesc: 'Congela inimigos e salta relâmpagos em cadeia!',
     effect: 'superconduct_chain',
-    powerMult: 3.2,
+    powerMult: 7,
     colorA: '#06b6d4',
     colorB: '#eab308',
   },
@@ -464,7 +464,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Tempestade Boreal',
     shortDesc: 'Ondas eletrificadas que desaceleram e quebram escudos!',
     effect: 'superconduct_chain',
-    powerMult: 3.15,
+    powerMult: 6.9,
     colorA: '#eab308',
     colorB: '#06b6d4',
   },
@@ -475,7 +475,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Nevasca Restauradora',
     shortDesc: 'Cura o time inteiro enquanto congela inimigos!',
     effect: 'gale_heal',
-    powerMult: 2.6,
+    powerMult: 5.7,
     colorA: '#06b6d4',
     colorB: '#10b981',
   },
@@ -486,7 +486,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Vórtice Glacial',
     shortDesc: 'Agrupa inimigos e dispara estilhaços congelantes!',
     effect: 'frost_nova',
-    powerMult: 2.9,
+    powerMult: 6.4,
     colorA: '#10b981',
     colorB: '#06b6d4',
   },
@@ -497,7 +497,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Tufão Relâmpago',
     shortDesc: 'Tornado elétrico que puxa inimigos e eletrocuta!',
     effect: 'storm_vortex',
-    powerMult: 3.15,
+    powerMult: 6.9,
     colorA: '#10b981',
     colorB: '#eab308',
   },
@@ -508,7 +508,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Vento Supersônico',
     shortDesc: 'Acelera o time todo e dispara raios em cadeia!',
     effect: 'thunder_dash',
-    powerMult: 3.0,
+    powerMult: 6.6,
     colorA: '#eab308',
     colorB: '#10b981',
   },
@@ -519,7 +519,7 @@ export const RESONANCE_COMBOS: ResonanceComboDef[] = [
     name: 'Égide Estelar',
     shortDesc: 'Escudo prismático + cura + pilar celestial em área!',
     effect: 'radiant_aegis',
-    powerMult: 3.1,
+    powerMult: 6.8,
     colorA: '#f59e0b',
     colorB: '#38bdf8',
   },
@@ -536,7 +536,7 @@ export function resolveCombo(elements: ElementType[]): ResonanceComboDef {
       name: 'RESSONÂNCIA TRÍPLICE',
       shortDesc: 'Constelação Suprema! Meteoro + cura + quebra massiva!',
       effect: 'prism_judgment',
-      powerMult: 4.85,
+      powerMult: 10.7,
       colorA: cA,
       colorB: cB,
     };
@@ -558,7 +558,7 @@ export function resolveCombo(elements: ElementType[]): ResonanceComboDef {
           ? 'Concede escudo luminoso ao time e dispara feixe estelar!'
           : 'Drena armadura dos inimigos e cura toda a equipe!',
       effect: a === 'eter' ? 'radiant_aegis' : 'eclipse_drain',
-      powerMult: 3.25,
+      powerMult: 7.2,
       colorA: ELEMENT_META[a].color,
       colorB: ELEMENT_META[other].color,
     };
@@ -579,11 +579,21 @@ export function resolveCombo(elements: ElementType[]): ResonanceComboDef {
     name: `Fúria de ${meta.label}`,
     shortDesc: `Amplificação pura de ${meta.label} com impacto concentrado!`,
     effect: effectMap[a],
-    powerMult: 3.1,
+    powerMult: 6.8,
     colorA: meta.color,
     colorB: '#fbbf24',
   };
 }
+
+export const MOB_VARIANTS: Record<
+  MobVariant,
+  { name: string; desc: string; color: string; size: number; hp: number; atk: number; speed: number; attackRate: number; breakShield: number }
+> = {
+  veloz: { name: 'Veloz', desc: 'Corre e ataca mais rápido, mas aguenta menos.', color: '#22d3ee', size: 0.9, hp: 0.8, atk: 0.9, speed: 1.6, attackRate: 1.45, breakShield: 0 },
+  blindado: { name: 'Blindado', desc: 'Tem escudo. Quebre com técnicas e elos.', color: '#94a3b8', size: 1.05, hp: 1, atk: 1, speed: 0.85, attackRate: 1, breakShield: 420 },
+  explosivo: { name: 'Explosivo', desc: 'Ao cair, marca o chão e explode. Saia do círculo!', color: '#fb7185', size: 1, hp: 0.9, atk: 1, speed: 1.1, attackRate: 1, breakShield: 0 },
+  gigante: { name: 'Gigante', desc: 'Muita vida e golpe pesado, porém lento.', color: '#c084fc', size: 1.35, hp: 1.9, atk: 1.35, speed: 0.7, attackRate: 0.8, breakShield: 0 },
+};
 
 export const STAGES: StageDef[] = [
   {
@@ -596,7 +606,10 @@ export const STAGES: StageDef[] = [
     rewardRepeat: 180,
     essenceReward: 220,
     bossName: 'Golem de Musgo',
-    tip: 'Use Técnicas (1–4) e Elos para quebrar o Escudo azul do Sub-Chefe e do Chefe!',
+    tip: 'Quebre o escudo azul com Técnicas e Elos: isso interrompe o golpe do chefe!',
+    statScale: 0.9,
+    atkScale: 2.4,
+    miniBoss: 'Alfa da Matilha',
     waves: [
       [{ archetype: 'slime_moss', count: 3 }],
       [
@@ -609,7 +622,7 @@ export const STAGES: StageDef[] = [
       ],
       [
         { archetype: 'crab_frost', count: 2 },
-        { archetype: 'wolf_ember', count: 2 },
+        { archetype: 'wolf_ember', count: 2, variant: 'veloz' },
       ],
       [
         { archetype: 'golem_moss', count: 1, isBoss: true },
@@ -628,6 +641,9 @@ export const STAGES: StageDef[] = [
     essenceReward: 320,
     bossName: 'Arconte de Cristal',
     tip: 'Destrua os Cristais Curativos invocados pelo Arconte antes que ele regenere vida!',
+    statScale: 1.4,
+    atkScale: 3.6,
+    miniBoss: 'Carapaça Antiga',
     waves: [
       [
         { archetype: 'crab_frost', count: 2 },
@@ -642,7 +658,7 @@ export const STAGES: StageDef[] = [
         { archetype: 'wolf_ember', count: 2 },
       ],
       [
-        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'drake_ash', count: 2, variant: 'gigante' },
         { archetype: 'crab_frost', count: 2 },
       ],
       [
@@ -661,7 +677,10 @@ export const STAGES: StageDef[] = [
     rewardRepeat: 360,
     essenceReward: 480,
     bossName: 'Drakon Solar',
-    tip: 'Complete 3 Elos de Ressonância e invoque o Guardião (Espaço) quando quebrar o escudo do Drakon!',
+    tip: 'Guarde um Elo para quando o peito do Drakon acender: quebrar o escudo corta o golpe!',
+    statScale: 1.9,
+    atkScale: 4.4,
+    miniBoss: 'Guarda do Altar',
     waves: [
       [
         { archetype: 'drake_ash', count: 2 },
@@ -669,7 +688,7 @@ export const STAGES: StageDef[] = [
       ],
       [
         { archetype: 'drake_ash', count: 2 },
-        { archetype: 'crab_frost', count: 2 },
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
         { archetype: 'wisp_storm', count: 2 },
       ],
       [
@@ -677,9 +696,9 @@ export const STAGES: StageDef[] = [
         { archetype: 'wolf_ember', count: 2 },
       ],
       [
-        { archetype: 'drake_ash', count: 3 },
+        { archetype: 'drake_ash', count: 3, variant: 'gigante' },
         { archetype: 'crab_frost', count: 2 },
-        { archetype: 'wisp_storm', count: 1 },
+        { archetype: 'wisp_storm', count: 1, variant: 'veloz' },
       ],
       [
         { archetype: 'boss_solar_dragon', count: 1, isBoss: true },
@@ -687,7 +706,273 @@ export const STAGES: StageDef[] = [
       ],
     ],
   },
+  {
+    id: 4,
+    name: 'Nascente Gelada',
+    subtitle: 'Fenda 2-1 · 5 Ondas · Gelo',
+    theme: 'meadow',
+    difficulty: 2,
+    rewardFirst: 800,
+    rewardRepeat: 240,
+    essenceReward: 480,
+    bossName: 'Serpente Glacial',
+    tip: 'As técnicas demoram mais aqui. Ligue aliados sempre que o Prisma encher!',
+    rule: {
+      name: 'Frio Cortante',
+      desc: 'Prisma enche 30% mais rápido. Técnicas recarregam 20% mais devagar.',
+      prismaMult: 1.3,
+      skillRechargeMult: 0.8,
+    },
+    statScale: 2.6,
+    atkScale: 6,
+    miniBoss: 'Pinça Boreal',
+    waves: [
+      [
+        { archetype: 'crab_frost', count: 2 },
+        { archetype: 'slime_moss', count: 2, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'crab_frost', count: 2 },
+        { archetype: 'wolf_ember', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'crab_frost', count: 3 },
+        { archetype: 'slime_moss', count: 2 },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 2 },
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'serpent_frost', count: 1, isBoss: true },
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+      ],
+    ],
+  },
+  {
+    id: 5,
+    name: 'Gruta das Gêmeas',
+    subtitle: 'Fenda 2-2 · 5 Ondas · Dois Chefes',
+    theme: 'crystal',
+    difficulty: 2,
+    rewardFirst: 1000,
+    rewardRepeat: 300,
+    essenceReward: 560,
+    bossName: 'Serpentes Gêmeas',
+    tip: 'Quebre o escudo de uma serpente por vez e guarde o Guardião para as duas juntas!',
+    rule: {
+      name: 'Teto Instável',
+      desc: 'Gelo cai de tempos em tempos. Saia do círculo e ganhe Prisma na esquiva.',
+      hazard: { every: 8, radius: 58, warning: 1.7, damage: 260, color: '#06b6d4' },
+    },
+    statScale: 2.5,
+    atkScale: 6,
+    miniBoss: 'Escavador da Gruta',
+    waves: [
+      [
+        { archetype: 'crab_frost', count: 3, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 3, variant: 'veloz' },
+        { archetype: 'crab_frost', count: 1 },
+      ],
+      [
+        { archetype: 'slime_moss', count: 2 },
+        { archetype: 'crab_frost', count: 2 },
+        { archetype: 'drake_ash', count: 1, variant: 'gigante' },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 2 },
+        { archetype: 'crab_frost', count: 2, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'serpent_frost', count: 2, isBoss: true },
+      ],
+    ],
+  },
+  {
+    id: 6,
+    name: 'Olho da Tempestade',
+    subtitle: 'Fenda 2-3 · 5 Ondas · Chefe Supremo',
+    theme: 'crystal',
+    difficulty: 3,
+    rewardFirst: 1200,
+    rewardRepeat: 360,
+    essenceReward: 640,
+    bossName: 'Soberano da Tempestade',
+    tip: 'Os raios caem mais rápido que o gelo. Esquive no limite para contra-atacar!',
+    rule: {
+      name: 'Céu Carregado',
+      desc: 'Raios caem com frequência. Prisma enche 20% mais rápido.',
+      prismaMult: 1.2,
+      hazard: { every: 6.5, radius: 52, warning: 1.45, damage: 240, color: '#eab308' },
+    },
+    statScale: 3.2,
+    atkScale: 5.8,
+    miniBoss: 'Asa do Trovão',
+    waves: [
+      [
+        { archetype: 'wisp_storm', count: 4, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 2 },
+        { archetype: 'wolf_ember', count: 2, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 3 },
+        { archetype: 'drake_ash', count: 2 },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 3, variant: 'veloz' },
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'boss_storm_sovereign', count: 1, isBoss: true },
+        { archetype: 'wisp_storm', count: 2, variant: 'explosivo' },
+      ],
+    ],
+  },
+  {
+    id: 7,
+    name: 'Eco da Planície',
+    subtitle: 'Fenda 3-1 · 5 Ondas · Eco',
+    theme: 'meadow',
+    difficulty: 2,
+    rewardFirst: 1000,
+    rewardRepeat: 300,
+    essenceReward: 640,
+    bossName: 'Eco do Golem',
+    tip: 'Os orbes aparecem o tempo todo. Mova o time para buscar todos!',
+    rule: {
+      name: 'Lembranças Soltas',
+      desc: 'Orbes aparecem duas vezes mais. Inimigos são 20% mais rápidos.',
+      orbRateMult: 2,
+      enemySpeedMult: 1.2,
+    },
+    statScale: 3.7,
+    atkScale: 7.5,
+    miniBoss: 'Alfa Esquecido',
+    waves: [
+      [
+        { archetype: 'slime_moss', count: 4, variant: 'gigante' },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 3, variant: 'veloz' },
+        { archetype: 'slime_moss', count: 2 },
+      ],
+      [
+        { archetype: 'wolf_ember', count: 4 },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2 },
+        { archetype: 'slime_moss', count: 3, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'golem_moss', count: 1, isBoss: true, name: 'Eco do Golem' },
+        { archetype: 'wolf_ember', count: 2, variant: 'veloz' },
+      ],
+    ],
+  },
+  {
+    id: 8,
+    name: 'Eco do Lago',
+    subtitle: 'Fenda 3-2 · 5 Ondas · Eco',
+    theme: 'crystal',
+    difficulty: 3,
+    rewardFirst: 1100,
+    rewardRepeat: 330,
+    essenceReward: 720,
+    bossName: 'Eco do Arconte',
+    tip: 'Destrua o Cristal Curativo primeiro. As técnicas voltam bem mais rápido aqui!',
+    rule: {
+      name: 'Reflexo Duplo',
+      desc: 'Técnicas recarregam 35% mais rápido. Prisma enche 15% mais devagar.',
+      skillRechargeMult: 1.35,
+      prismaMult: 0.85,
+    },
+    statScale: 4,
+    atkScale: 7,
+    miniBoss: 'Reflexo da Carapaça',
+    waves: [
+      [
+        { archetype: 'crab_frost', count: 3, variant: 'blindado' },
+        { archetype: 'wisp_storm', count: 1 },
+      ],
+      [
+        { archetype: 'wisp_storm', count: 4, variant: 'explosivo' },
+      ],
+      [
+        { archetype: 'crab_frost', count: 3 },
+        { archetype: 'drake_ash', count: 2 },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2, variant: 'gigante' },
+        { archetype: 'wisp_storm', count: 3 },
+      ],
+      [
+        { archetype: 'boss_crystal_archon', count: 1, isBoss: true, name: 'Eco do Arconte' },
+        { archetype: 'crab_frost', count: 2, variant: 'blindado' },
+      ],
+    ],
+  },
+  {
+    id: 9,
+    name: 'A Noite Partida',
+    subtitle: 'Fenda 3-3 · 5 Ondas · Chefe Supremo',
+    theme: 'altar',
+    difficulty: 3,
+    rewardFirst: 1400,
+    rewardRepeat: 360,
+    essenceReward: 800,
+    bossName: 'Eco de Drakon',
+    tip: 'Tudo o que você aprendeu vale aqui: esquive, ligue aliados e chame o Guardião na quebra do escudo!',
+    rule: {
+      name: 'O Prisma se Parte',
+      desc: 'Estilhaços caem do céu. Prisma enche 30% mais rápido.',
+      prismaMult: 1.3,
+      hazard: { every: 7, radius: 56, warning: 1.5, damage: 340, color: '#a855f7' },
+    },
+    statScale: 4.6,
+    atkScale: 7.2,
+    miniBoss: 'Última Guarda',
+    waves: [
+      [
+        { archetype: 'drake_ash', count: 3, variant: 'blindado' },
+      ],
+      [
+        { archetype: 'drake_ash', count: 2, variant: 'gigante' },
+        { archetype: 'wisp_storm', count: 3, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'drake_ash', count: 3 },
+        { archetype: 'crab_frost', count: 2 },
+      ],
+      [
+        { archetype: 'drake_ash', count: 3, variant: 'explosivo' },
+        { archetype: 'wisp_storm', count: 2, variant: 'veloz' },
+      ],
+      [
+        { archetype: 'boss_solar_dragon', count: 1, isBoss: true, name: 'Eco de Drakon' },
+        { archetype: 'drake_ash', count: 2, variant: 'blindado' },
+      ],
+    ],
+  },
 ];
+
+/** O save aceita IDs de fase de 1 a 20 (sanitizeSaveData e firestore.rules). */
+/** Regras da Torre: giram a cada andar a partir do 3. Os andares múltiplos de 5 são especiais. */
+const TOWER_RULES: StageRule[] = STAGES.flatMap((s) => (s.rule ? [s.rule] : []));
+
+export const CHAPTERS: { id: number; name: string; stageIds: number[] }[] = [
+  { id: 1, name: 'A Luz Partida', stageIds: [1, 2, 3] },
+  { id: 2, name: 'O Sétimo Tambor', stageIds: [4, 5, 6] },
+  { id: 3, name: 'A Voz na Torre', stageIds: [7, 8, 9] },
+];
+
+/** Uma fase abre quando a anterior foi vencida. Fases já vencidas continuam abertas. */
+export function isStageUnlocked(clearedStages: number[], stageId: number): boolean {
+  return stageId === 1 || clearedStages.includes(stageId) || clearedStages.includes(stageId - 1);
+}
 
 const TOWER_BOSS_ROTATION: { archetype: EnemyArchetype; name: string; theme: 'meadow' | 'crystal' | 'altar'; guards: EnemyArchetype }[] = [
   { archetype: 'boss_storm_sovereign', name: 'Soberano da Tempestade', theme: 'crystal', guards: 'wisp_storm' },
@@ -701,13 +986,20 @@ const TOWER_BOSS_ROTATION: { archetype: EnemyArchetype; name: string; theme: 'me
  * Generates an escalating infinite Tower of Echoes floor with rotating 3D bosses and guaranteed Relic drops!
  */
 export function createTowerStage(floor: number): StageDef {
-  const safeFloor = Math.max(1, Math.floor(floor));
-  const rot = TOWER_BOSS_ROTATION[(safeFloor - 1) % TOWER_BOSS_ROTATION.length];
-  const statScale = 1 + (safeFloor - 1) * 0.22;
+  const safeFloor = Math.max(1, Math.min(999, Math.floor(floor)));
+  const special = safeFloor % 5 === 0;
+  // Os especiais têm rotação própria: com cinco chefes, a comum cairia sempre no mesmo.
+  const rot = TOWER_BOSS_ROTATION[(special ? safeFloor / 5 - 1 : safeFloor - 1) % TOWER_BOSS_ROTATION.length];
+  // O andar logo depois do especial é um pouco mais leve, de propósito.
+  const statScale = (1.8 + (safeFloor - 1) * 0.36) * (special ? 1.15 : 1);
+  const rule = safeFloor < 3 ? undefined : TOWER_RULES[(special ? safeFloor / 5 - 1 : safeFloor) % TOWER_RULES.length];
+  const variants: MobVariant[] = ['veloz', 'blindado', 'explosivo', 'gigante'];
+  const variant = safeFloor < 2 ? undefined : variants[safeFloor % variants.length];
+  const second = safeFloor < 6 ? undefined : variants[(safeFloor + 1 + Math.floor(safeFloor / 4)) % variants.length];
   return {
     id: 100 + safeFloor,
     name: `Torre do Eco · Andar ${safeFloor}`,
-    subtitle: `Desafio Infinito · Chefe: ${rot.name}`,
+    subtitle: `${special ? 'Andar Especial' : 'Subida de Andares'} · Chefe: ${rot.name}`,
     theme: rot.theme,
     difficulty: safeFloor >= 5 ? 3 : safeFloor >= 3 ? 2 : 1,
     rewardFirst: 240 + safeFloor * 55,
@@ -718,22 +1010,24 @@ export function createTowerStage(floor: number): StageDef {
     isTower: true,
     towerFloor: safeFloor,
     statScale,
+    atkScale: statScale * 1.75 + 1,
+    rule,
     waves: [
       [
         { archetype: rot.guards, count: 3 },
-        { archetype: 'slime_moss', count: 1 },
+        { archetype: 'slime_moss', count: 1, variant: second },
       ],
       [
-        { archetype: rot.guards, count: 2 },
-        { archetype: 'drake_ash', count: 2 },
+        { archetype: rot.guards, count: 2, variant },
+        { archetype: 'drake_ash', count: 2, variant: second },
       ],
       [
-        { archetype: 'crab_frost', count: 2 },
+        { archetype: 'crab_frost', count: 2, variant },
         { archetype: rot.guards, count: 2 },
       ],
       [
         { archetype: rot.archetype, count: 1, isBoss: true },
-        { archetype: rot.guards, count: 2 },
+        { archetype: rot.guards, count: 2, variant: special ? variant : undefined },
       ],
     ],
   };
@@ -771,6 +1065,11 @@ export const DEFAULT_SAVE: SaveState = {
 
 export function createDefaultSave(): SaveState {
   return structuredClone(DEFAULT_SAVE);
+}
+
+function wholeNumber(raw: unknown, fallback: number, max: number): number {
+  const n = Math.floor(Number(raw ?? fallback));
+  return Number.isFinite(n) ? Math.max(0, Math.min(max, n)) : fallback;
 }
 
 export function sanitizeSaveData(raw: unknown): SaveState {
@@ -812,8 +1111,11 @@ export function sanitizeSaveData(raw: unknown): SaveState {
 
   let squad = base.squad;
   if (Array.isArray(r.squad) && r.squad.length === 4) {
-    const candidate = r.squad.filter((id): id is CreatureVisualId => typeof id === 'string' && validIds.has(id));
-    if (candidate.length === 4) squad = candidate;
+    const wanted = [...r.squad, ...base.squad, ...Object.keys(owned)];
+    const candidate = [...new Set(wanted)].filter(
+      (id): id is CreatureVisualId => typeof id === 'string' && validIds.has(id) && Boolean(owned[id])
+    );
+    if (candidate.length >= 4) squad = candidate.slice(0, 4);
   }
 
   const guardian =
@@ -822,25 +1124,24 @@ export function sanitizeSaveData(raw: unknown): SaveState {
       : base.guardian;
 
   const clearedStages = Array.isArray(r.clearedStages)
-    ? r.clearedStages
-        .map((n) => Math.floor(Number(n)))
+    ? [...new Set(r.clearedStages.map((n) => Math.floor(Number(n))))]
         .filter((n) => Number.isFinite(n) && n >= 1 && n <= 20)
         .slice(0, 20)
     : [];
 
   const discoveredCombos = Array.isArray(r.discoveredCombos)
-    ? r.discoveredCombos
+    ? [...new Set(r.discoveredCombos)]
         .filter((s): s is string => typeof s === 'string' && s.length > 0 && s.length <= 40)
         .slice(0, 50)
     : [];
 
   return {
-    crystals: Math.max(0, Math.min(9999999, Math.floor(Number(r.crystals ?? base.crystals)))),
-    essence: Math.max(0, Math.min(9999999, Math.floor(Number(r.essence ?? base.essence)))),
-    towerBestFloor: Math.max(0, Math.min(999, Math.floor(Number(r.towerBestFloor ?? 0)))),
-    pityEpic: Math.max(0, Math.min(10, Math.floor(Number(r.pityEpic ?? 0)))),
-    pityLegend: Math.max(0, Math.min(60, Math.floor(Number(r.pityLegend ?? 0)))),
-    totalSummons: Math.max(0, Math.min(1000000, Math.floor(Number(r.totalSummons ?? 0)))),
+    crystals: wholeNumber(r.crystals, base.crystals, 9999999),
+    essence: wholeNumber(r.essence, base.essence, 9999999),
+    towerBestFloor: wholeNumber(r.towerBestFloor, 0, 999),
+    pityEpic: wholeNumber(r.pityEpic, 0, 10),
+    pityLegend: wholeNumber(r.pityLegend, 0, 60),
+    totalSummons: wholeNumber(r.totalSummons, 0, 1000000),
     owned,
     relics,
     equippedRelics,
@@ -889,4 +1190,9 @@ export function rollGacha(save: SaveState, count: 1 | 10): { creature: CreatureD
     results.push({ creature: picked, isNew, newStars });
   }
   return results;
+}
+
+/** A Torre abre com o fim do capítulo 1. Quem já subiu algum andar continua com acesso. */
+export function isTowerUnlocked(save: Pick<SaveState, 'clearedStages' | 'towerBestFloor'>): boolean {
+  return save.towerBestFloor > 0 || CHAPTERS[0].stageIds.every((id) => save.clearedStages.includes(id));
 }

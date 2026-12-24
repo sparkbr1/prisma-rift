@@ -100,10 +100,28 @@ export type EnemyArchetype =
   | 'boss_storm_sovereign'
   | 'crystal_totem';
 
+/** Variação de um mob padrão: mesmo modelo, outra cor e outro jeito de lutar. */
+export type MobVariant = 'veloz' | 'blindado' | 'explosivo' | 'gigante';
+
 export interface WaveEntry {
   archetype: EnemyArchetype;
   count: number;
   isBoss?: boolean;
+  variant?: MobVariant;
+  /** Substitui o nome padrão, por exemplo nos ecos do capítulo 3. */
+  name?: string;
+}
+
+/** Regra que muda a fenda inteira. Multiplicadores ausentes valem 1. */
+export interface StageRule {
+  name: string;
+  desc: string;
+  prismaMult?: number;
+  orbRateMult?: number;
+  skillRechargeMult?: number;
+  enemySpeedMult?: number;
+  /** Área de perigo sobre um aliado a cada `every` segundos, sempre com aviso. */
+  hazard?: { every: number; radius: number; warning: number; damage: number; color: string };
 }
 
 export interface StageDef {
@@ -121,6 +139,11 @@ export interface StageDef {
   isTower?: boolean;
   towerFloor?: number;
   statScale?: number;
+  /** Multiplica o ataque inimigo. Sem ele, o ataque deriva de statScale. */
+  atkScale?: number;
+  /** Nome do minichefe: o primeiro mob da onda 3. */
+  miniBoss?: string;
+  rule?: StageRule;
 }
 
 export interface OwnedCreature {
@@ -167,6 +190,8 @@ export interface BattleUnit {
   hitFlash: number;
   bobPhase: number;
   attackAnim: number;
+  /** De 1 a 0 em 0,9 s ao usar a técnica única. O ataque comum não mexe nele. */
+  skillAnim: number;
   alive: boolean;
   isGuardian?: boolean;
   guardianTimer?: number;
@@ -182,6 +207,7 @@ export interface BattleEnemy {
   element: ElementType;
   isBoss: boolean;
   isElite?: boolean;
+  variant?: MobVariant;
   x: number;
   y: number;
   radius: number;
@@ -201,6 +227,10 @@ export interface BattleEnemy {
   bobPhase: number;
   attackAnim: number;
   enraged: boolean;
+  /** Reação ao golpe: 1 no contato, 0 em 0,22 s. */
+  hitAnim: number;
+  /** Força do golpe da reação: 0,25 ataque comum, 0,7 técnica ou Elo, 1 quebra de escudo. */
+  hitPower: number;
 }
 
 export type RiftOrbKind = 'prisma' | 'heal' | 'fury';
@@ -300,6 +330,8 @@ export interface FloatingText {
   scale: number;
   life: number;
   maxLife: number;
+  /** Dano comum acumulado neste inimigo; golpes seguidos somam no mesmo número. */
+  tally?: { uid: string; total: number; until: number };
 }
 
 export interface CutInBanner {

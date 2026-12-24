@@ -10,13 +10,51 @@ export interface AnimatedRig {
   leftWing?: THREE.Object3D;
   rightWing?: THREE.Object3D;
   tails?: THREE.Object3D[];
+  ears?: THREE.Object3D[];
   halo?: THREE.Object3D;
+  /** Swing in radians for halos with an up side, such as a crescent; without it the halo spins all the way round */
+  haloSway?: number;
   orbiters?: THREE.Object3D;
   weapon?: THREE.Object3D;
+  /** Violet mark of the rift: hide it once the creature is freed */
+  crack?: THREE.Object3D;
+  /** Hidden extras of the armored and explosive mob variants */
+  armor?: THREE.Object3D;
+  embers?: THREE.Object3D;
+  /** Bosses breathe and flap slowly, so the figure keeps its weight */
+  boss?: boolean;
+  /** Eyes in battle, and the ones that replace them after the rescue */
+  gaze?: THREE.Object3D;
+  calm?: THREE.Object3D;
+  /** Pieces of a hero's head that change with the face shown */
+  faces?: { mesh: THREE.Mesh; by: Record<HeroFace, THREE.BufferGeometry> }[];
+  /** Extra branches of the crack, shown in the fury phase */
+  deepCrack?: THREE.Object3D;
+  /** Crown lights, and a loose piece that hovers beside the boss */
+  lights?: THREE.Object3D;
+  drifter?: THREE.Object3D;
+  /** Fists that float beside the body, left first */
+  hands?: THREE.Object3D[];
+  /** Turn at the shoulder, left first */
+  arms?: THREE.Object3D[];
+  /** Stands on the floor: the body never bobs or lunges, only the head strikes */
+  rooted?: boolean;
+  riftMaterial?: THREE.MeshBasicMaterial;
   materials: THREE.Material[];
   baseColors: Map<THREE.Material, THREE.Color>;
   emissiveMaterials: THREE.MeshStandardMaterial[];
+  /** Geometry comes from the baked cache, which outlives this copy */
+  baked?: boolean;
+  /** Set by shareLook: materials belong to every mob with the same look, so states swap them instead of recoloring */
+  look?: { shared: SharedLook; skin: (readonly [THREE.Mesh, number])[]; state: LookState };
 }
+
+/** Eyes of the ten heroes: in battle, celebrating and knocked out */
+export type HeroFace = 'gaze' | 'glad' | 'dizzy' | 'tired';
+const OTHER_FACES = ['glad', 'dizzy', 'tired'] as const;
+
+type LookState = 'plain' | 'hit' | 'frozen';
+export type SharedLook = { plain: THREE.Material[] } & Partial<Record<LookState, THREE.Material[]>>;
 
 // Shared 4-band crisp anime cel-shading ramp texture
 let toonGradientTex: THREE.DataTexture | null = null;
@@ -348,10 +386,401 @@ function collectRigMaterials(rig: AnimatedRig): void {
   });
 }
 
+// --- SCULPTED CREATURES: parts modeled in 3D Builds from art/<id>/v1.png, baked by art/kitsune_sol/3d/montar.mjs ---
+/** Base color plus either an unlit fill (flat) or a two-tone ramp: `shade` is the dark tone, covering `shadeSteps` of 8 */
+type CreatureLayer = { color: string } & ({ flat: true } | { shade: number; shadeSteps: number; glow: number });
+type CreaturePart = {
+  pivot: readonly [number, number, number];
+  role?: 'head' | 'ear' | 'wing' | 'tail' | 'halo' | 'orbiters' | 'crack' | 'armor' | 'embers' | 'gaze' | 'calm' | 'deepCrack' | 'lights' | 'drifter' | 'hand' | 'arm';
+  /** Drawn as part of the head, only while it shows this face: no extra draw calls. Shares the pivot of the head */
+  face?: HeroFace;
+  /** Follows the head instead of the body */
+  onHead?: boolean;
+  /** Also placed mirrored, as a second moving part on the left */
+  twin?: boolean;
+};
+export interface CreatureMesh {
+  size: number;
+  ink: string;
+  haloSway?: number;
+  boss?: boolean;
+  rooted?: boolean;
+  layers: Record<string, CreatureLayer>;
+  /** Moving parts, head before ears. Pivots are in body space and positions are stored relative to them */
+  parts: Record<string, CreaturePart>;
+  /** Int16 steps per game unit */
+  scale: number;
+  /** [part, layer, painted color, ink outline thickness, vertices, indices, 1 if mirrored inside the part] */
+  chunks: readonly (readonly [string, string, string, number, number, number, number])[];
+  /** Base64 of Int16 positions, then Uint16 index codes, then Int8 normals, each in chunk order */
+  data: string;
+}
+
+const sculptedMeshes = new Map<CreatureVisualId | EnemyArchetype, CreatureMesh>();
+/** Creatures without a registered mesh fall back to their older primitive-based model. */
+export function registerCreatureMesh(id: CreatureVisualId | EnemyArchetype, mesh: CreatureMesh): void {
+  sculptedMeshes.set(id, mesh);
+  refreshPortrait(id);
+}
+
+const missingMeshes = new Set<CreatureVisualId | EnemyArchetype>();
+/** The file is not coming: from here on the older model stands in, portraits included. */
+export function giveUpOnMesh(id: CreatureVisualId | EnemyArchetype): void {
+  missingMeshes.add(id);
+  refreshPortrait(id);
+}
+
+const INK_LAYER = 'ink';
+/** The same contour without the small pieces (eyes, claws, studs), for the light quality */
+const LIGHT_INK = 'lightInk';
+/** In game units: pieces whose longest side is shorter have no contour in the light quality */
+const LIGHT_INK_MIN = 0.55;
+const RIFT_LAYER = 'rift';
+type PartGeometries = Map<string, THREE.BufferGeometry>;
+const sculptedGeometries = new Map<CreatureMesh, Map<string, PartGeometries>>();
+
+/** Decoded once and shared by every copy on screen; dispose() only frees the GPU copy, so reuse is safe. */
+function getSculptedGeometries(mesh: CreatureMesh): Map<string, PartGeometries> {
+  const cached = sculptedGeometries.get(mesh);
+  if (cached) return cached;
+  const bytes = Uint8Array.from(atob(mesh.data), (ch) => ch.charCodeAt(0));
+  const vertexTotal = mesh.chunks.reduce((sum, chunk) => sum + chunk[4], 0);
+  const indexTotal = mesh.chunks.reduce((sum, chunk) => sum + chunk[5], 0);
+  const steps = new Int16Array(bytes.buffer, 0, vertexTotal * 3);
+  const codes = new Uint16Array(bytes.buffer, steps.byteLength, indexTotal);
+  const directions = new Int8Array(bytes.buffer, steps.byteLength + codes.byteLength, vertexTotal * 3);
+
+  type Buffers = { position: number[]; normal: number[]; color: number[]; index: number[]; light?: number[]; faces?: Partial<Record<HeroFace, number[]>> };
+  const buffers = new Map<string, Map<string, Buffers>>();
+  const bufferFor = (part: string, layer: string): Buffers => {
+    const layers = buffers.get(part) ?? new Map<string, Buffers>();
+    buffers.set(part, layers);
+    const found = layers.get(layer) ?? { position: [], normal: [], color: [], index: [] };
+    layers.set(layer, found);
+    return found;
+  };
+
+  const head = Object.keys(mesh.parts).find((name) => mesh.parts[name].role === 'head');
+  const indexFor = (target: Buffers, face?: HeroFace): number[] => (face ? ((target.faces ??= {})[face] ??= []) : target.index);
+
+  const corners = new Map<string, { hull: Buffers; slot: number; push: THREE.Vector3; ink: number }>();
+  let v0 = 0;
+  let i0 = 0;
+  for (const [name, layer, color, ink, vertexCount, indexCount, pair] of mesh.chunks) {
+    const { face } = mesh.parts[name];
+    const part = face && head ? head : name;
+    // Each code counts back from the next vertex not used yet
+    let next = 0;
+    const indices = Array.from(codes.subarray(i0, i0 + indexCount), (code) => (code === 0 ? next++ : next - code));
+    // Stored relative to the layer base, so hit-flash and freeze tints still reach painted areas
+    const tint = new THREE.Color(color);
+    const base = new THREE.Color(mesh.layers[layer].color);
+    const target = bufferFor(part, layer);
+    const reach = [0, 1, 2].map((axis) => {
+      let [low, high] = [Infinity, -Infinity];
+      for (let v = v0 * 3 + axis; v < (v0 + vertexCount) * 3; v += 3) [low, high] = [Math.min(low, steps[v]), Math.max(high, steps[v])];
+      return high - low;
+    });
+    const large = (Math.max(...reach) / mesh.scale) * mesh.size >= LIGHT_INK_MIN;
+    for (const side of pair ? [1, -1] : [1]) {
+      const wound = side === 1 ? indices : indices.slice().reverse();
+      const first = target.position.length / 3;
+      for (let v = v0 * 3; v < (v0 + vertexCount) * 3; v += 3) {
+        target.position.push((side * steps[v]) / mesh.scale, steps[v + 1] / mesh.scale, steps[v + 2] / mesh.scale);
+        target.normal.push((side * directions[v]) / 127, directions[v + 1] / 127, directions[v + 2] / 127);
+        target.color.push(tint.r / base.r, tint.g / base.g, tint.b / base.b);
+      }
+      const drawn = indexFor(target, face);
+      for (const i of wound) drawn.push(first + i);
+      if (ink === 0) continue;
+
+      // Inverted hull: vertices that share a place move together, so the contour stays closed at hard edges
+      const hull = bufferFor(part, INK_LAYER);
+      const slots: number[] = [];
+      for (let v = v0 * 3; v < (v0 + vertexCount) * 3; v += 3) {
+        const [x, y, z] = [side * steps[v], steps[v + 1], steps[v + 2]];
+        const key = `${name},${x},${y},${z}`;
+        let corner = corners.get(key);
+        if (!corner) {
+          corner = { hull, slot: hull.position.length / 3, push: new THREE.Vector3(), ink };
+          corners.set(key, corner);
+          hull.position.push(x / mesh.scale, y / mesh.scale, z / mesh.scale);
+        }
+        corner.push.add(new THREE.Vector3(side * directions[v], directions[v + 1], directions[v + 2]));
+        slots.push(corner.slot);
+      }
+      const outlined = indexFor(hull, face);
+      for (const i of wound) outlined.push(slots[i]);
+      if (large) for (const i of wound) (hull.light ??= []).push(slots[i]);
+    }
+    v0 += vertexCount;
+    i0 += indexCount;
+  }
+  for (const { hull, slot, push, ink } of corners.values()) {
+    push.normalize().multiplyScalar(ink);
+    push.toArray([0, 0, 0]).forEach((offset, axis) => (hull.position[slot * 3 + axis] += offset));
+  }
+
+  const result = new Map<string, PartGeometries>();
+  for (const [part, layers] of buffers) {
+    const geometries: PartGeometries = new Map();
+    for (const [layer, data] of layers) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(data.position, 3));
+      if (layer !== INK_LAYER) {
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(data.normal, 3));
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(data.color, 3));
+      }
+      const { index, faces } = data;
+      geo.setIndex(faces ? [...index, ...(faces.gaze ?? [])] : index);
+      geometries.set(layer, geo);
+      if (faces) {
+        // Same vertices, another list of triangles
+        const by: Partial<Record<HeroFace, THREE.BufferGeometry>> = { gaze: geo };
+        for (const face of OTHER_FACES) {
+          const other = new THREE.BufferGeometry();
+          for (const [key, attribute] of Object.entries(geo.attributes)) other.setAttribute(key, attribute);
+          other.setIndex([...index, ...(faces[face] ?? [])]);
+          by[face] = other;
+        }
+        geo.userData.faces = by;
+      }
+      if (layer !== INK_LAYER) continue;
+      const light = new THREE.BufferGeometry();
+      light.setAttribute('position', geo.attributes.position);
+      light.setIndex(data.light ?? []);
+      geometries.set(LIGHT_INK, light);
+    }
+    result.set(part, geometries);
+  }
+  sculptedGeometries.set(mesh, result);
+  return result;
+}
+
+// Two flat tones with a hard terminator, as painted on the reference sheets
+const shadeRamps = new Map<string, THREE.DataTexture>();
+function getShadeRamp(shade: number, shadeSteps: number): THREE.DataTexture {
+  const key = `${shade}_${shadeSteps}`;
+  const cached = shadeRamps.get(key);
+  if (cached) return cached;
+  const data = new Uint8Array(Array.from({ length: 8 }, (_, i) => (i < shadeSteps ? shade : 255)).flatMap((t) => [t, t, t, 255]));
+  const ramp = new THREE.DataTexture(data, 8, 1, THREE.RGBAFormat);
+  ramp.minFilter = THREE.NearestFilter;
+  ramp.magFilter = THREE.NearestFilter;
+  ramp.needsUpdate = true;
+  shadeRamps.set(key, ramp);
+  return ramp;
+}
+
+const glowFromVertices: THREE.Material['onBeforeCompile'] = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= vColor.rgb;');
+};
+
+/**
+ * Lets a frozen figure turn blue whatever its own color, which a tint cannot do: the painted tones become tones of ice,
+ * and shaded layers also get a pale rim, like a thin shell. Mobs have their violet crack among the unlit details, so
+ * violet there stays as it is. The amount lives in `userData.frost`. The ice of tall figures is deeper towards the floor,
+ * which may be ice as well.
+ */
+function addFrost(material: THREE.Material, glow: boolean, tall: boolean): void {
+  const rim = material instanceof THREE.MeshToonMaterial;
+  material.userData.frost = { value: 0 };
+  // Clones share this function but have their own data, so it reads them from the material being compiled
+  material.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    if (glow) glowFromVertices.call(this, shader, renderer);
+    shader.uniforms.frost = this.userData.frost;
+    if (tall) {
+      shader.vertexShader = `varying float frostHeight;\n${shader.vertexShader}`.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nfrostHeight = (modelMatrix * vec4(transformed, 1.0)).y;'
+      );
+    }
+    shader.fragmentShader = `uniform float frost;\n${tall ? 'varying float frostHeight;\n' : ''}${shader.fragmentShader}`.replace(
+      '#include <opaque_fragment>',
+      `float tone = clamp(dot(outgoingLight, vec3(0.3, 0.55, 0.15)) * 1.25, 0.0, 1.0);
+      vec3 ice = mix(vec3(0.01, 0.13, 0.55), vec3(0.36, 0.82, 1.0), pow(tone, 0.8));
+      ${rim ? 'ice = mix(ice, vec3(0.85, 0.98, 1.0), smoothstep(0.5, 0.8, 1.0 - abs(dot(normal, normalize(vViewPosition)))));' : ''}
+      ${tall ? 'ice *= mix(vec3(0.2, 0.42, 0.72), vec3(1.0), smoothstep(0.3, 2.9, frostHeight));' : ''}
+      ${rim ? 'float cover = frost;' : 'float cover = outgoingLight.g < 0.6 * min(outgoingLight.r, outgoingLight.b) ? 0.0 : frost;'}
+      outgoingLight = mix(outgoingLight, ice, cover);
+      #include <opaque_fragment>`
+    );
+  };
+  material.customProgramCacheKey = () => `frost ${rim} ${glow} ${tall}`;
+}
+/** How much of the figure's own color the ice hides */
+const FROST_COVER = 0.86;
+
+const ON_HEAD = new Set<CreaturePart['role']>(['ear', 'gaze', 'calm', 'lights']);
+
+function buildSculptedCreature(mesh: CreatureMesh): AnimatedRig {
+  const materials = new Map<string, THREE.Material>();
+  for (const [name, layer] of Object.entries(mesh.layers)) {
+    materials.set(
+      name,
+      'flat' in layer
+        ? new THREE.MeshBasicMaterial({ color: layer.color, vertexColors: true })
+        : new THREE.MeshToonMaterial({
+            color: layer.color,
+            gradientMap: getShadeRamp(layer.shade, layer.shadeSteps),
+            vertexColors: true,
+            emissive: layer.color,
+            emissiveIntensity: layer.glow,
+          })
+    );
+  }
+  // On a white base every hue lives in the vertices, so the glow has to follow them too. The violet crack never freezes.
+  for (const [name, layer] of Object.entries(mesh.layers)) {
+    if (name !== RIFT_LAYER) addFrost(materials.get(name)!, !('flat' in layer) && layer.color === '#ffffff', mesh.boss === true);
+  }
+  // Pushed slightly back in depth, so the hull never surfaces as hairlines where two parts touch
+  const ink = new THREE.MeshBasicMaterial({ color: mesh.ink, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 60 });
+  materials.set(INK_LAYER, ink);
+
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  body.scale.setScalar(mesh.size);
+  root.add(body);
+  const rig: AnimatedRig = { root, body, haloSway: mesh.haloSway, boss: mesh.boss, rooted: mesh.rooted, materials: [], baseColors: new Map(), emissiveMaterials: [], baked: true };
+
+  const geometries = getSculptedGeometries(mesh);
+  for (const [name, { pivot, role, twin, onHead, face }] of Object.entries(mesh.parts)) {
+    if (face) continue;
+    const parent = rig.head && (onHead || (role && ON_HEAD.has(role))) ? rig.head : body;
+    for (const side of twin ? [-1, 1] : [1]) {
+      const group = new THREE.Group();
+      group.position.set(side * pivot[0], pivot[1], pivot[2]).sub(parent.position);
+      group.scale.x = side; // three flips the winding of mirrored parts by itself
+      const layers: PartGeometries = geometries.get(name) ?? new Map();
+      for (const [layer, geo] of layers) {
+        if (layer === LIGHT_INK) continue;
+        const piece = new THREE.Mesh(geo, materials.get(layer));
+        if (layer === INK_LAYER) piece.userData.ink = { full: geo, light: layers.get(LIGHT_INK) };
+        if (geo.userData.faces) (rig.faces ??= []).push({ mesh: piece, by: geo.userData.faces });
+        group.add(piece);
+      }
+      parent.add(group);
+      if (role === 'ear') (rig.ears ??= []).push(group);
+      else if (role === 'tail') (rig.tails ??= []).push(group);
+      else if (role === 'hand') (rig.hands ??= []).push(group);
+      else if (role === 'arm') (rig.arms ??= []).push(group);
+      else if (role === 'wing') rig[side < 0 ? 'leftWing' : 'rightWing'] = group;
+      else if (role) rig[role] = group;
+      // Orbiters show once animateRig3D sets them in motion; armor and embers only on their mob variant
+      if (role === 'orbiters' || role === 'armor' || role === 'embers' || role === 'calm' || role === 'deepCrack') group.visible = false;
+    }
+  }
+  collectRigMaterials(rig);
+  const rift = materials.get(RIFT_LAYER);
+  if (rift instanceof THREE.MeshBasicMaterial) {
+    rig.riftMaterial = rift;
+    rift.userData.neverFreezes = true;
+  }
+  return rig;
+}
+
+/** Swaps the eyes of a hero; the older models and everyone else keep the only face they have */
+export function setFace(rig: AnimatedRig, face: HeroFace): void {
+  for (const { mesh, by } of rig.faces ?? []) {
+    const { ink } = mesh.userData;
+    if (!ink || mesh.geometry === ink.full) mesh.geometry = by[face];
+    if (ink) ink.full = by[face];
+  }
+}
+
+/** Light quality: only the large pieces keep their contour */
+export function setLightInk(rig: AnimatedRig, light: boolean): void {
+  rig.root.traverse((o) => {
+    if (o instanceof THREE.Mesh && o.userData.ink) o.geometry = light ? o.userData.ink.light : o.userData.ink.full;
+  });
+}
+
+/** Gives the rig the materials of the first one with the same key, tints included. Whoever owns `looks` disposes them. */
+export function shareLook(rig: AnimatedRig, key: string, looks: Map<string, SharedLook>): void {
+  const own: THREE.Material[] = [];
+  const skin: [THREE.Mesh, number][] = [];
+  rig.root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (!own.includes(o.material)) own.push(o.material);
+    skin.push([o, own.indexOf(o.material)]);
+  });
+  let shared = looks.get(key);
+  if (shared) own.forEach((m) => m.dispose());
+  else {
+    for (const [m, base] of rig.baseColors) (m as THREE.MeshBasicMaterial).color.copy(base);
+    shared = { plain: own };
+    looks.set(key, shared);
+  }
+  for (const [mesh, i] of skin) mesh.material = shared.plain[i];
+  rig.look = { shared, skin, state: 'plain' };
+  rig.materials = [];
+  rig.baseColors.clear();
+}
+
+export function disposeLooks(looks: Map<string, SharedLook>): void {
+  for (const look of looks.values()) for (const list of Object.values(look)) list.forEach((m) => m.dispose());
+  looks.clear();
+}
+
+/** Frees what belongs only to this copy; baked geometry and shared looks stay for the others. */
+export function disposeRig(rig: AnimatedRig): void {
+  rig.root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (!rig.look) for (const m of [o.material].flat()) m.dispose();
+    if (!rig.baked) o.geometry.dispose();
+  });
+}
+
+export interface SceneryProps {
+  root: THREE.Group;
+  /** Moving pieces by name; `userData.y` keeps their resting height */
+  parts: Map<string, THREE.Group>;
+  dispose(): void;
+}
+
+/** Arena props: same baked format as the creatures, but unlit. `mood` recolors each linear vertex color in place. */
+export function buildSceneryProps(mesh: CreatureMesh, mood?: (color: THREE.Color, up: number) => void): SceneryProps {
+  const paint = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const inkColor = new THREE.Color(mesh.ink);
+  mood?.(inkColor, 0);
+  const ink = new THREE.MeshBasicMaterial({ color: inkColor, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 60 });
+  const root = new THREE.Group();
+  root.scale.setScalar(mesh.size);
+  const parts = new Map<string, THREE.Group>();
+  const used: THREE.BufferGeometry[] = [];
+  const color = new THREE.Color();
+  for (const [name, layers] of getSculptedGeometries(mesh)) {
+    const group = new THREE.Group();
+    group.position.fromArray(mesh.parts[name].pivot);
+    group.userData.y = group.position.y;
+    for (const [layer, shared] of layers) {
+      if (layer === LIGHT_INK) continue;
+      let geo = shared;
+      if (mood && layer !== INK_LAYER) {
+        geo = shared.clone();
+        const { color: colors, normal } = geo.attributes;
+        for (let i = 0; i < colors.count; i++) {
+          color.fromBufferAttribute(colors, i);
+          mood(color, normal.getY(i));
+          colors.setXYZ(i, color.r, color.g, color.b);
+        }
+      }
+      used.push(geo);
+      group.add(new THREE.Mesh(geo, layer === INK_LAYER ? ink : paint));
+    }
+    root.add(group);
+    parts.set(name, group);
+  }
+  return { root, parts, dispose: () => [paint, ink, ...used].forEach((item) => item.dispose()) };
+}
+
 /**
  * Builds an articulated, stylized cel-shaded 3D anime character rig for any of the 12 collectible creatures.
  */
 export function buildCreatureModel3D(id: CreatureVisualId): AnimatedRig {
+  const sculpted = sculptedMeshes.get(id);
+  if (sculpted) return buildSculptedCreature(sculpted);
+
   const def = CREATURES[id];
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -820,6 +1249,9 @@ export function buildCreatureModel3D(id: CreatureVisualId): AnimatedRig {
  * Builds articulated 3D enemies and imposing 3D bosses!
  */
 export function buildEnemyModel3D(archetype: EnemyArchetype): AnimatedRig {
+  const sculpted = sculptedMeshes.get(archetype);
+  if (sculpted) return buildSculptedCreature(sculpted);
+
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -1176,6 +1608,12 @@ export function buildEnemyModel3D(archetype: EnemyArchetype): AnimatedRig {
   return rig;
 }
 
+/** Scales a model for a framed view, shrinking only those tall enough for ears or halo to leave the frame. */
+function fitHeight(rig: AnimatedRig, scale: number, tallest: number): void {
+  const { max } = new THREE.Box3().setFromObject(rig.root);
+  rig.root.scale.setScalar(Math.min(scale, tallest / max.y));
+}
+
 /**
  * Updates breathing, wing flapping, tail wagging, halo rotation, weapon float, attack lunge, hit-flash, and freeze tint.
  */
@@ -1197,47 +1635,197 @@ export function animateRig3D(
     rig.head.rotation.z = Math.sin(phase * 0.7) * 0.06;
   }
   if (rig.leftWing && rig.rightWing) {
-    const flap = Math.sin(phase * 1.9) * 0.38 + lunge * 0.55;
-    rig.leftWing.rotation.y = 0.25 + flap;
-    rig.rightWing.rotation.y = -0.25 - flap;
+    const flap = rig.boss ? Math.sin(phase * 0.8) * 0.06 + lunge * 0.9 : 0.25 + Math.sin(phase * 1.9) * 0.38 + lunge * 0.55;
+    rig.leftWing.rotation.y = flap;
+    rig.rightWing.rotation.y = -flap;
   }
   if (rig.tails) {
     rig.tails.forEach((t, i) => {
       t.rotation.z = Math.sin(phase * 1.5 + i * 0.9) * 0.22;
     });
   }
+  if (rig.ears) {
+    rig.ears.forEach((ear, i) => {
+      ear.rotation.z = (i === 0 ? 1 : -1) * (Math.sin(phase * 1.1) * 0.05 + lunge * 0.4);
+    });
+  }
   if (rig.halo) {
-    rig.halo.rotation.z = phase * 0.45;
+    rig.halo.rotation.z = rig.haloSway ? Math.sin(phase * 0.45) * rig.haloSway : phase * 0.45;
   }
   if (rig.orbiters) {
+    rig.orbiters.visible = true;
     rig.orbiters.rotation.y = phase * 0.95;
   }
+  if (rig.embers) rig.embers.rotation.y = phase * 0.8;
   if (rig.weapon) {
     rig.weapon.rotation.y = phase * 0.75;
     rig.weapon.rotation.x = Math.sin(phase * 1.3) * 0.14 - lunge * 1.1;
   }
 
-  // Hit-flash / Freeze tint
+  const state: LookState = hitFlash ? 'hit' : frozen ? 'frozen' : 'plain';
+  if (rig.look) {
+    wearLook(rig.look, state);
+    return;
+  }
   for (const m of rig.materials) {
     const base = rig.baseColors.get(m);
-    if (!base || !('color' in m) || !(m.color instanceof THREE.Color)) continue;
-    if (hitFlash) {
-      m.color.setHex(0xffffff);
-    } else if (frozen) {
-      m.color.copy(base).lerp(new THREE.Color(0x7dd3fc), 0.55);
-    } else {
-      m.color.copy(base);
-    }
+    if (base && 'color' in m && m.color instanceof THREE.Color) paintState(m as THREE.MeshBasicMaterial, base, state);
   }
+}
+
+const FROZEN_TINT = new THREE.Color(0x7dd3fc);
+
+function paintState(material: THREE.MeshBasicMaterial, base: THREE.Color, state: LookState): void {
+  const { color, userData } = material;
+  // A white base keeps its hues in the vertices: only going past white makes it flash
+  if (state === 'hit') color.setScalar(Math.min(base.r, base.g, base.b) > 0.5 ? 4 : 1);
+  else color.copy(base);
+  if (userData.frost) userData.frost.value = state === 'frozen' ? FROST_COVER : 0;
+  else if (state === 'frozen' && !userData.neverFreezes) color.lerp(FROZEN_TINT, 0.55);
+}
+
+function wearLook(look: NonNullable<AnimatedRig['look']>, state: LookState): void {
+  if (look.state === state) return;
+  look.state = state;
+  const set = (look.shared[state] ??= look.shared.plain.map((plain) => {
+    const m = plain.clone() as THREE.MeshBasicMaterial;
+    m.onBeforeCompile = plain.onBeforeCompile; // clone() leaves these two out
+    m.customProgramCacheKey = plain.customProgramCacheKey;
+    if (m.side !== THREE.BackSide) paintState(m, (plain as THREE.MeshBasicMaterial).color, state);
+    return m;
+  }));
+  for (const [mesh, i] of look.skin) mesh.material = set[i];
+}
+
+export interface BossMood {
+  /** 0 to 1 */
+  health: number;
+  enraged: boolean;
+  /** Guard broken: the head drops */
+  staggered: boolean;
+  /** 1 right after a healing pulse, fading to 0 */
+  healing?: number;
+}
+
+const FURY_EASE = 0.06;
+
+/** Runs after animateRig3D: wound, fury and guard break on top of the shared motion */
+export function animateBoss3D(rig: AnimatedRig, phase: number, mood: BossMood, still: boolean): void {
+  if (!rig.riftMaterial) return;
+  const lunge = rig.body.position.z;
+  if (rig.rooted) {
+    rig.body.position.set(0, 0, 0);
+    rig.body.rotation.x = 0;
+  } else if (still) rig.body.position.y = lunge * 0.25;
+  const goal = mood.enraged ? 1 : 0;
+  const fury = (rig.root.userData.fury = THREE.MathUtils.lerp(rig.root.userData.fury ?? goal, goal, FURY_EASE));
+  // Its own clock, because fury makes it run faster
+  const { userData } = rig.root;
+  const breath = (userData.breath = (userData.breath ?? phase) + Math.max(0, phase - (userData.phase ?? phase)) * (1 + fury * 1.1));
+  userData.phase = phase;
+  const pulse = still ? 0.5 : 0.5 + 0.5 * Math.sin(breath * 1.6);
+  const wound = 1 - mood.health;
+
+  if (rig.boss) rig.body.scale.y = rig.body.scale.x * (1 + (still ? 0 : Math.sin(breath * 0.9) * (0.012 + fury * 0.016)));
+  if (rig.head) rig.head.rotation.x = Math.sin(phase * 0.9 + 0.6) * 0.03 + (mood.staggered ? 0.26 : rig.rooted ? lunge * 1.1 - fury * 0.1 : fury * 0.06);
+  if (rig.head && !rig.boss) {
+    // The healing crystal: only the prism moves, straight up and down
+    const home: THREE.Vector3 = (rig.head.userData.home ??= rig.head.position.clone());
+    rig.head.rotation.set(0, 0, 0);
+    rig.head.position.y = home.y + (still ? 0 : Math.sin(phase * 0.8) * 0.03) + (still ? 0 : (mood.healing ?? 0) * 0.12);
+  }
+  rig.hands?.forEach((hand, i) => {
+    const home: THREE.Vector3 = (hand.userData.home ??= hand.position.clone());
+    // One fist after the other, both up for the blow
+    hand.position.y = home.y + (still ? 0 : Math.sin(breath * 0.8 + i * 2.1) * 0.05) + lunge * 0.8;
+    hand.position.z = home.z + lunge * 0.5;
+  });
+  if (rig.leftWing && rig.rightWing) {
+    rig.leftWing.rotation.y += fury * 0.42;
+    rig.rightWing.rotation.y -= fury * 0.42;
+  }
+  if (rig.orbiters) rig.orbiters.rotation.y = phase * (still ? 0.1 : 0.35);
+  if (rig.halo) rig.halo.rotation.z = 0;
+  if (rig.lights) rig.lights.scale.setScalar(1 + (still ? 0 : (rig.boss ? fury * 0.1 : 0.05) * pulse) + (mood.healing ?? 0) * 0.3);
+  if (rig.drifter) {
+    rig.drifter.userData.y ??= rig.drifter.position.y;
+    rig.drifter.position.y = rig.drifter.userData.y + (still ? 0 : Math.sin(phase * 0.8) * 0.06);
+    if (rig.boss) rig.drifter.rotation.z = Math.sin(phase * 0.6) * 0.08 - fury * 0.3;
+  }
+  if (rig.crack) rig.crack.scale.set(1, 1, 1 + wound * 0.06);
+  if (rig.deepCrack) rig.deepCrack.visible = mood.health <= 0.5;
+  // Dim at full health, past white as the wound opens
+  rig.riftMaterial?.color.setScalar(0.74 + wound * 0.3 + pulse * (0.08 + wound * 0.26 + fury * 0.55));
+}
+
+/** `t` in seconds since the boss was beaten: the crack comes off, then the eyes soften */
+export function animateRescue3D(rig: AnimatedRig, t: number, still: boolean): void {
+  if (!rig.riftMaterial) return;
+  // The victory beat is much shorter with reduced motion
+  const loose = still ? THREE.MathUtils.smoothstep(t, 0, 0.2) : THREE.MathUtils.smoothstep(t, 0.12, 0.75);
+  for (const piece of [rig.crack, rig.deepCrack]) {
+    if (!piece) continue;
+    const home: THREE.Vector3 = (piece.userData.home ??= piece.position.clone());
+    piece.position.set(home.x, home.y + loose * (still ? 0 : 0.35), home.z + loose * (still ? 0 : 0.7));
+    piece.rotation.z = still ? 0 : loose * 0.5;
+    piece.scale.setScalar(1 + (still ? 0 : loose * 0.35));
+    if (loose === 1) piece.visible = false;
+  }
+  if (rig.riftMaterial) {
+    rig.riftMaterial.transparent = true;
+    rig.riftMaterial.opacity = 1 - loose * loose;
+    rig.riftMaterial.color.setScalar(1.4);
+  }
+  const free = t > (still ? 0.1 : 0.34);
+  if (rig.gaze) rig.gaze.visible = !free;
+  if (rig.calm) rig.calm.visible = free;
+  // A short jolt, then the figure settles
+  const jolt = still ? 0 : Math.max(0, 1 - t / 0.34);
+  rig.body.position.set(Math.sin(t * 70) * 0.05 * jolt, 0, 0);
+  rig.body.rotation.x = 0;
+  if (rig.head) rig.head.rotation.set(0.2 * THREE.MathUtils.smoothstep(t, 0, 0.2) * (1 - THREE.MathUtils.smoothstep(t, 0.3, 0.7)), 0, 0);
 }
 
 // --- 3D STUDIO PORTRAIT SNAPSHOT GENERATOR FOR UI CARDS ---
 const portrait3DCache = new Map<string, string>();
+
+/** Stands in for a portrait while the creature's mesh is on its way: a crystal in the colour of its element */
+function waitingPortrait(id: CreatureVisualId): string {
+  const { color } = ELEMENT_META[CREATURES[id].element];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" id="${id}" width="256" height="256" viewBox="0 0 32 32"><g fill="${color}"><path opacity=".5" d="M16 7l6 9-6 9-6-9z"/><path opacity=".35" d="M16 7l6 9H10z"/></g></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/** Portraits already on screen change as soon as the mesh arrives; the others are drawn when asked for. */
+function refreshPortrait(id: CreatureVisualId | EnemyArchetype): void {
+  if (!(id in CREATURES)) return;
+  const creature = id as CreatureVisualId;
+  const outdated = portrait3DCache.get(creature) ?? waitingPortrait(creature);
+  portrait3DCache.delete(creature);
+  for (const img of document.querySelectorAll('img')) {
+    if (img.src === outdated) img.src = getCreaturePortrait3D(creature);
+  }
+}
+
 let studioRenderer: THREE.WebGLRenderer | null = null;
 let studioFailed = false;
+let studioTimer = 0;
+/** Portraits come in bursts. After one, the studio gives its context back: phones allow only a few at a time. */
+const STUDIO_IDLE_MS = 4000;
+
+function closeStudio(): void {
+  window.clearTimeout(studioTimer);
+  studioRenderer?.dispose();
+  if (!studioRenderer?.getContext().isContextLost()) studioRenderer?.forceContextLoss();
+  studioRenderer = null;
+}
 
 function getStudioRenderer(): THREE.WebGLRenderer | null {
   if (studioFailed) return null;
+  // A studio lost in the background would hand out empty portraits, and they are kept for the whole visit
+  if (studioRenderer?.getContext().isContextLost()) closeStudio();
+  window.clearTimeout(studioTimer);
+  studioTimer = window.setTimeout(closeStudio, STUDIO_IDLE_MS);
   if (studioRenderer) return studioRenderer;
   try {
     const canvas = document.createElement('canvas');
@@ -1260,6 +1848,7 @@ function getStudioRenderer(): THREE.WebGLRenderer | null {
 export function getCreaturePortrait3D(id: CreatureVisualId): string {
   const cached = portrait3DCache.get(id);
   if (cached) return cached;
+  if (!sculptedMeshes.has(id) && !missingMeshes.has(id)) return waitingPortrait(id);
 
   const renderer = getStudioRenderer();
   if (!renderer) {
@@ -1284,11 +1873,13 @@ export function getCreaturePortrait3D(id: CreatureVisualId): string {
   scene.add(rim);
 
   const rig = buildCreatureModel3D(id);
+  fitHeight(rig, 1, 1.62);
   rig.root.rotation.y = -0.18;
   scene.add(rig.root);
 
   renderer.clear();
   renderer.render(scene, camera);
+  if (renderer.getContext().isContextLost()) return waitingPortrait(id);
 
   // Composite onto a vibrant rarity-graded anime cel-shaded card backdrop
   const out = document.createElement('canvas');
@@ -1358,365 +1949,12 @@ export function getCreaturePortrait3D(id: CreatureVisualId): string {
   }
 
   // Clean up studio geometries/materials to avoid GPU leaks
+  // Materials stay: freeing the last one would compile the programs again for the next portrait
   rig.root.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.geometry.dispose();
-    }
+    if (o instanceof THREE.Mesh) o.geometry.dispose();
   });
 
   const dataUrl = out.toDataURL('image/png');
   portrait3DCache.set(id, dataUrl);
   return dataUrl;
 }
-
-/**
- * Interactive 3D Three.js Gacha Rift-Tear Ritual:
- * A gleaming faceted 3D Prism Crystal spins inside twin golden astrolabe rings & starfield,
- * then splits and shatters into 24 flying 3D crystal shards on swipe or tap!
- */
-export function create3DGachaRitual(
-  canvas: HTMLCanvasElement,
-  topRarity: 3 | 4 | 5,
-  onTearStart: () => void,
-  onTearComplete: () => void
-): { dispose: () => void } | null {
-  let renderer: THREE.WebGLRenderer;
-  try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  } catch {
-    return null;
-  }
-
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const W = 320;
-  const H = 290;
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(W, H, false);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-  const scene = new THREE.Scene();
-  const bgHex = topRarity === 5 ? 0x1e293b : topRarity === 4 ? 0x0c4a6e : 0x064e3b;
-  const mainHex = topRarity === 5 ? 0xfbbf24 : topRarity === 4 ? 0x38bdf8 : 0x34d399;
-  const glowHex = topRarity === 5 ? 0xfef08a : topRarity === 4 ? 0xbae6fd : 0xa7f3d0;
-  scene.background = new THREE.Color(bgHex);
-
-  const camera = new THREE.PerspectiveCamera(42, W / H, 0.1, 40);
-  camera.position.set(0, 0.35, 5.8);
-  camera.lookAt(0, 0, 0);
-
-  scene.add(new THREE.HemisphereLight(0xffffff, bgHex, 1.3));
-  const key = new THREE.DirectionalLight(0xffffff, 1.8);
-  key.position.set(3, 5, 5);
-  scene.add(key);
-  const rim = new THREE.PointLight(mainHex, 4.5, 16);
-  rim.position.set(-2, -1, 3);
-  scene.add(rim);
-
-  // Floating 3D starfield background
-  const starGroup = new THREE.Group();
-  const starGeo = new THREE.OctahedronGeometry(0.06, 0);
-  const starMat = new THREE.MeshBasicMaterial({ color: glowHex });
-  for (let i = 0; i < 42; i++) {
-    const s = new THREE.Mesh(starGeo, starMat);
-    const r = 2.2 + Math.random() * 4.5;
-    const th = Math.random() * Math.PI * 2;
-    s.position.set(Math.cos(th) * r, (Math.random() - 0.5) * 5.2, -2.5 - Math.random() * 4);
-    starGroup.add(s);
-  }
-  scene.add(starGroup);
-
-  // Twin spinning golden astrolabe rings around the Prism Crystal
-  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.04, 10, 48), goldMat());
-  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.92, 0.03, 8, 48), gemMat(mainHex, 0.75));
-  ring1.rotation.x = 0.65;
-  ring2.rotation.y = 0.7;
-  scene.add(ring1, ring2);
-
-  // Split-ready 3D Prism Crystal (left + right faceted halves + radiant core)
-  const crystalGroup = new THREE.Group();
-  const crystalMat = new THREE.MeshStandardMaterial({
-    color: mainHex,
-    emissive: mainHex,
-    emissiveIntensity: 0.42,
-    roughness: 0.1,
-    metalness: 0.35,
-  });
-  const halfGeo = new THREE.OctahedronGeometry(1.02, 0);
-  halfGeo.scale(0.55, 1.48, 0.78);
-  const leftHalf = new THREE.Mesh(halfGeo, crystalMat);
-  leftHalf.position.x = -0.24;
-  const rightHalf = new THREE.Mesh(halfGeo, crystalMat);
-  rightHalf.position.x = 0.24;
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.52, 0), gemMat(0xffffff, 0.95));
-  crystalGroup.add(leftHalf, rightHalf, core);
-  scene.add(crystalGroup);
-
-  // 24 3D crystal shards prepared for explosive shatter!
-  const shardGeo = new THREE.OctahedronGeometry(0.18, 0);
-  const shardMat = gemMat(glowHex, 0.8);
-  const shards: { mesh: THREE.Mesh; vel: THREE.Vector3; spin: THREE.Vector3 }[] = [];
-  for (let i = 0; i < 24; i++) {
-    const mesh = new THREE.Mesh(shardGeo, shardMat);
-    mesh.scale.set(0.6 + Math.random() * 0.7, 1.1 + Math.random() * 0.8, 0.6);
-    mesh.visible = false;
-    scene.add(mesh);
-    const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, (Math.random() - 0.3) * 0.9).normalize();
-    shards.push({
-      mesh,
-      vel: dir.multiplyScalar(3.2 + Math.random() * 4.4),
-      spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8),
-    });
-  }
-
-  // Expanding flash shockwave sphere
-  const shockMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
-  const shockSphere = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 16), shockMat);
-  scene.add(shockSphere);
-
-  let disposed = false;
-  let torn = false;
-  let tearTime = 0;
-  let dragging = false;
-  let downX = 0;
-  let downY = 0;
-  let rafId = 0;
-  let timeoutId: number | undefined;
-  let lastMs = performance.now();
-
-  const triggerTear = () => {
-    if (torn || disposed) return;
-    torn = true;
-    onTearStart();
-    for (const sh of shards) {
-      sh.mesh.visible = true;
-      sh.mesh.position.set((Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.4, 0);
-    }
-    timeoutId = window.setTimeout(() => {
-      if (!disposed) onTearComplete();
-    }, 640);
-  };
-
-  const onDown = (e: PointerEvent) => {
-    dragging = true;
-    downX = e.clientX;
-    downY = e.clientY;
-  };
-  const onMove = (e: PointerEvent) => {
-    if (!dragging || torn) return;
-    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 48) {
-      triggerTear();
-    }
-  };
-  const onUp = () => {
-    if (dragging && !torn) triggerTear();
-    dragging = false;
-  };
-
-  canvas.addEventListener('pointerdown', onDown);
-  canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerup', onUp);
-
-  const tick = (now: number) => {
-    if (disposed) return;
-    const dt = Math.min(0.05, (now - lastMs) / 1000);
-    lastMs = now;
-    const t = now * 0.001;
-
-    starGroup.rotation.z = t * 0.12;
-    ring1.rotation.z = t * (torn ? 5.2 : 1.1);
-    ring2.rotation.x = t * (torn ? -4.4 : -0.85);
-    ring2.rotation.z = t * 0.7;
-
-    if (!torn) {
-      crystalGroup.rotation.y = t * 1.45;
-      crystalGroup.position.y = Math.sin(t * 3.2) * 0.14;
-      core.scale.setScalar(0.92 + Math.sin(t * 7) * 0.12);
-    } else {
-      tearTime += dt;
-      const p = Math.min(1, tearTime / 0.62);
-      leftHalf.position.x = -0.24 - p * 2.6;
-      leftHalf.rotation.z = p * 1.4;
-      rightHalf.position.x = 0.24 + p * 2.6;
-      rightHalf.rotation.z = -p * 1.4;
-      core.scale.setScalar(1 + p * 4.5);
-      camera.position.z = 5.8 - p * 1.1;
-
-      for (const sh of shards) {
-        sh.mesh.position.addScaledVector(sh.vel, dt);
-        sh.mesh.rotation.x += sh.spin.x * dt;
-        sh.mesh.rotation.y += sh.spin.y * dt;
-      }
-
-      shockSphere.scale.setScalar(0.4 + p * 5.2);
-      shockMat.opacity = p < 0.7 ? p * 0.85 : Math.min(0.95, 0.6 + (p - 0.7) * 1.2);
-    }
-
-    renderer.render(scene, camera);
-    rafId = requestAnimationFrame(tick);
-  };
-  rafId = requestAnimationFrame(tick);
-
-  return {
-    dispose: () => {
-      disposed = true;
-      cancelAnimationFrame(rafId);
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
-      canvas.removeEventListener('pointerdown', onDown);
-      canvas.removeEventListener('pointermove', onMove);
-      canvas.removeEventListener('pointerup', onUp);
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material.dispose();
-        }
-      });
-      renderer.dispose();
-    },
-  };
-}
-
-/**
- * Interactive 360-degree 3D Creature Turntable Stage:
- * Lets players drag to spin ANY creature (even locked 5★ Banner legendaries!),
- * admire animated wings, floating weapons, and tap to trigger an anime attack pose!
- */
-export function create3DTurntableViewer(
-  canvas: HTMLCanvasElement,
-  id: CreatureVisualId
-): { dispose: () => void; triggerPose: () => void } | null {
-  let renderer: THREE.WebGLRenderer;
-  try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
-  } catch {
-    return null;
-  }
-
-  const def = CREATURES[id];
-  const el = ELEMENT_META[def.element];
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const W = 320;
-  const H = 235;
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(W, H, false);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(def.rarity === 5 ? 0xfffbeb : def.rarity === 4 ? 0xe0f2fe : 0xf0f9ff);
-
-  const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 40);
-  camera.position.set(0, 1.56, 4.75);
-  camera.lookAt(0, 0.82, 0);
-
-  scene.add(new THREE.HemisphereLight(0xffffff, new THREE.Color(el.color), 1.3));
-  const key = new THREE.DirectionalLight(0xfffbeb, 1.65);
-  key.position.set(3, 5, 4);
-  scene.add(key);
-  const rim = new THREE.DirectionalLight(new THREE.Color(def.accentColor), 0.95);
-  rim.position.set(-3, 2, -3);
-  scene.add(rim);
-
-  // Sunlit Sanctuary Pedestal + Rotating Elemental Rune Ring
-  const ped = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.12, 1.32, 0.24, 24),
-    new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: getToonGradient() })
-  );
-  ped.position.y = -0.14;
-  scene.add(ped);
-
-  const pedRim = new THREE.Mesh(
-    new THREE.TorusGeometry(1.16, 0.045, 8, 36),
-    def.rarity === 5 ? goldMat() : gemMat(el.color, 0.55)
-  );
-  pedRim.rotation.x = Math.PI / 2;
-  pedRim.position.y = -0.02;
-  scene.add(pedRim);
-
-  const runeRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.32, 1.44, 36),
-    new THREE.MeshBasicMaterial({ color: el.color, transparent: true, opacity: 0.45, side: THREE.DoubleSide })
-  );
-  runeRing.rotation.x = -Math.PI / 2;
-  runeRing.position.y = -0.01;
-  scene.add(runeRing);
-
-  const rig = buildCreatureModel3D(id);
-  rig.root.scale.setScalar(1.22);
-  scene.add(rig.root);
-
-  let disposed = false;
-  let yaw = -0.25;
-  let dragging = false;
-  let lastX = 0;
-  let movedDist = 0;
-  let attackAnim = 0;
-  let phase = 0;
-  let rafId = 0;
-  let lastMs = performance.now();
-
-  const onDown = (e: PointerEvent) => {
-    dragging = true;
-    lastX = e.clientX;
-    movedDist = 0;
-    canvas.setPointerCapture(e.pointerId);
-  };
-  const onMove = (e: PointerEvent) => {
-    if (!dragging) return;
-    const dx = e.clientX - lastX;
-    lastX = e.clientX;
-    movedDist += Math.abs(dx);
-    yaw += dx * 0.014;
-  };
-  const onUp = () => {
-    if (dragging && movedDist < 8) {
-      attackAnim = 1; // Tap creature to trigger heroic anime pose!
-    }
-    dragging = false;
-  };
-
-  canvas.addEventListener('pointerdown', onDown);
-  canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', onUp);
-
-  const tick = (now: number) => {
-    if (disposed) return;
-    const dt = Math.min(0.05, (now - lastMs) / 1000);
-    lastMs = now;
-    phase += dt * 3.8;
-    if (attackAnim > 0) attackAnim = Math.max(0, attackAnim - dt * 2.4);
-    if (!dragging) yaw += dt * 0.48;
-
-    rig.root.rotation.y = yaw;
-    runeRing.rotation.z = phase * 0.35;
-    animateRig3D(rig, phase, attackAnim, false, false, false);
-
-    renderer.render(scene, camera);
-    rafId = requestAnimationFrame(tick);
-  };
-  rafId = requestAnimationFrame(tick);
-
-  return {
-    triggerPose: () => {
-      attackAnim = 1;
-    },
-    dispose: () => {
-      disposed = true;
-      cancelAnimationFrame(rafId);
-      canvas.removeEventListener('pointerdown', onDown);
-      canvas.removeEventListener('pointermove', onMove);
-      canvas.removeEventListener('pointerup', onUp);
-      canvas.removeEventListener('pointercancel', onUp);
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material.dispose();
-        }
-      });
-      renderer.dispose();
-    },
-  };
-}
-
-
