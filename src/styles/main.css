@@ -705,6 +705,17 @@ a {
   flex-shrink: 0;
 }
 
+.auth-alert.is-good {
+  background: #0c3b3a;
+  border-bottom-color: #34d399;
+  color: #dcfff2;
+}
+
+.auth-alert.is-good .alert-close {
+  border-color: #6ee7b7;
+  color: #dcfff2;
+}
+
 .cloud-loading-strip {
   display: flex;
   align-items: center;

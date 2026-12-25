@@ -87,6 +87,7 @@ import {
 import { canVibrate, reducedMotion, settings, updateSettings } from '../game/settings';
 import {
   JOURNEY,
+  PASS_BONUS_ESSENCE,
   PASS_DAYS,
   PASS_LEVELS,
   PASS_LEVEL_POINTS,
@@ -438,6 +439,8 @@ interface SaveConflictState {
 }
 
 const MAX_TOWER_FLOOR = 999;
+/** Presente de quem cria a conta: uma invocação. */
+const NEW_ACCOUNT_CRYSTALS = 160;
 
 const ENEMY_META: Record<EnemyArchetype, { label: string; color: string; accent: string; shape: 'slime' | 'wolf' | 'crab' | 'wisp' | 'drake' | 'boss' }> = {
   slime_moss: { label: 'Slime', color: '#22c55e', accent: '#bbf7d0', shape: 'slime' },
@@ -1318,8 +1321,14 @@ function renderProgressRewardChipsHtml(r: Reward, compact = false): string {
   if (r.relic) {
     const rIcon = RELIC_ICONS[r.relic as RelicId] ?? icoReliquia;
     chips.push(
-      `<span class="prog-reward-chip is-relic">${uiIcon(rIcon, 'inline-ico')}<strong>${relicName(r.relic)}</strong></span>`
+      `<span class="prog-reward-chip is-relic" title="${relicName(r.relic)}" aria-label="Relíquia ${relicName(r.relic)}">${uiIcon(rIcon, 'inline-ico')}<strong>${compact ? '+1' : relicName(r.relic)}</strong></span>`
     );
+  }
+  for (const [id, n] of Object.entries(r.items ?? {})) {
+    const item = ITEMS().find((i) => i.id === id);
+    if (!item) continue;
+    const name = n > 1 ? item.name.replace(/^(\S+)/, '$1s') : item.name;
+    chips.push(`<span class="prog-reward-chip is-item num-tabular" title="${name}" aria-label="${n} ${name}">${uiIcon(ITEM_IMAGES[item.id], 'inline-ico')}<strong>+${n}${compact ? '' : ` ${name}`}</strong></span>`);
   }
   if (r.chooseRarity) {
     chips.push(
@@ -3370,7 +3379,7 @@ export class PrismaRiftApp {
   private user: User | null = null;
   private authReady = false;
   private syncStatus: 'idle' | 'saving' | 'saved' | 'error' = 'idle';
-  private authNotice: { message: string; showExternalLink: boolean } | null = null;
+  private authNotice: { message: string; showExternalLink: boolean; good?: boolean } | null = null;
   private saveUnsub: Unsubscribe | null = null;
   /** Nada é gravado antes da primeira leitura da conta, para não apagar o progresso dela. */
   private cloudReady = false;
@@ -4145,7 +4154,13 @@ export class PrismaRiftApp {
             return;
           }
         } else {
-          // First sign-in: persist current starter/session state to cloud
+          // Conta nova: leva o progresso deste aparelho e ganha o presente. Só acontece enquanto a conta não tem nada salvo.
+          this.save.crystals += NEW_ACCOUNT_CRYSTALS;
+          this.authNotice = {
+            message: `Conta criada! Presente de boas-vindas: 1 invocação (${NEW_ACCOUNT_CRYSTALS} cristais).`,
+            showExternalLink: false,
+            good: true,
+          };
           void this.syncToCloud();
         }
         if (this.engine || this.isRitualAnimating()) {
@@ -4593,7 +4608,7 @@ export class PrismaRiftApp {
     const authBannerHtml =
       this.authNotice && !inArena
         ? `
-        <div class="auth-alert" role="alert">
+        <div class="auth-alert${this.authNotice.good ? ' is-good' : ''}" role="${this.authNotice.good ? 'status' : 'alert'}">
           <div style="flex:1;">
             <div>${this.authNotice.message}</div>
             ${
@@ -4624,7 +4639,7 @@ export class PrismaRiftApp {
         `
         : `
           <div class="account-strip guest">
-            <span class="account-guest-msg">${SVG_USER}<span>Salve sua coleção</span></span>
+            <span class="account-guest-msg">${SVG_USER}<span>Conta nova ganha 1 invocação</span></span>
             <button id="btn-signin" class="google-signin-btn" ${!this.authReady || this.isOffline ? 'disabled' : ''}>
               ${SVG_GOOGLE_G}
               <span>Entrar com Google</span>
@@ -6807,7 +6822,7 @@ export class PrismaRiftApp {
 
     const savePromptHtml =
       summary.victory && !this.user
-        ? `<button id="btn-res-save-cloud" class="mini-cloud-btn">${SVG_CLOUD} Entrar com Google para salvar na nuvem</button>`
+        ? `<button id="btn-res-save-cloud" class="mini-cloud-btn">${SVG_CLOUD} Salvar com Google · conta nova ganha 1 invocação</button>`
         : '';
 
     const relicHtml = summary.droppedRelic
@@ -7671,7 +7686,7 @@ export class PrismaRiftApp {
           if (lv === PASS_LEVELS + 1) {
             rowsHtml.push(`
               <div class="pass-bonus-divider">
-                <span>Bônus pós-40 · +80 Essência a cada 1.000 pts extras (até Nv. ${PASS_MAX_CLAIM})</span>
+                <span>Bônus pós-40 · +${PASS_BONUS_ESSENCE} Essência a cada 1.000 pts extras (até Nv. ${PASS_MAX_CLAIM})</span>
               </div>
             `);
           }
@@ -7725,7 +7740,7 @@ export class PrismaRiftApp {
           </div>
 
           <div class="pass-toolbar">
-            <span class="pass-toolbar-note">Trilha grátis com 1.600 cristais e 2 relíquias</span>
+            <span class="pass-toolbar-note">Trilha grátis: 1.600 cristais, 2 relíquias, 75 lascas e 8 Núcleos</span>
             <button type="button" id="btn-pass-claim-all" class="cel-btn primary pass-claim-all-btn num-tabular" ${
               unclaimedPassLevels.length === 0 || claiming || blockedByCloud ? 'disabled' : ''
             }>${
@@ -8038,6 +8053,7 @@ export class PrismaRiftApp {
       let sumCrystals = 0;
       let sumEssence = 0;
       let sumRelics: string[] = [];
+      let sumItems = 0;
       let sumCount = 0;
       this.runProgressClaim(
         'pass:all',
@@ -8045,6 +8061,7 @@ export class PrismaRiftApp {
           sumCrystals = 0;
           sumEssence = 0;
           sumRelics = [];
+          sumItems = 0;
           sumCount = 0;
           const maxLv = passClaimable(s);
           for (let lv = 1; lv <= maxLv; lv++) {
@@ -8052,6 +8069,7 @@ export class PrismaRiftApp {
               const r = passFreeReward(lv);
               sumCrystals += r.crystals ?? 0;
               sumEssence += r.essence ?? 0;
+              for (const n of Object.values(r.items ?? {})) sumItems += n;
               if (r.relic) sumRelics.push(relicName(r.relic));
               sumCount += 1;
             }
@@ -8064,6 +8082,7 @@ export class PrismaRiftApp {
           if (sumEssence > 0) parts.push(`+${sumEssence.toLocaleString('pt-BR')} Essência`);
           if (sumRelics.length === 1) parts.push(`1 Relíquia (${sumRelics[0]})`);
           else if (sumRelics.length > 1) parts.push(`${sumRelics.length} Relíquias (${sumRelics.join(', ')})`);
+          if (sumItems > 0) parts.push(`${sumItems} ${sumItems === 1 ? 'material' : 'materiais'} de Despertar`);
           const head = `${sumCount} ${sumCount === 1 ? 'nível resgatado' : 'níveis resgatados'}`;
           return parts.length > 0 ? `${head}: ${parts.join(', ')}!` : `${head} no Passe da Maré!`;
         }
@@ -8670,7 +8689,7 @@ export class PrismaRiftApp {
       !this.ritualConfirming &&
       this.ritualPhase === 'summary';
     const guestSaveHtml = !this.user
-      ? `<button id="btn-ritual-save-cloud" class="mini-cloud-btn" style="margin-bottom:6px;">${SVG_CLOUD} Entrar com Google e Salvar Coleção</button>`
+      ? `<button id="btn-ritual-save-cloud" class="mini-cloud-btn" style="margin-bottom:6px;">${SVG_CLOUD} Salvar com Google · conta nova ganha 1 invocação</button>`
       : '';
 
     return `

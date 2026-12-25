@@ -8,3 +8,10 @@ coverage/
 *.map
 *.d.ts
 *.tsbuildinfo
+# O servidor não usa
+node_modules/
+art/
+dist*/
+*.md
+*.rules
+k2.txt

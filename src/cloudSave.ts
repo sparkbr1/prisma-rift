@@ -81,6 +81,9 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
   const { progress, refund } = mergeProgress(base.progress, mine.progress, remote.progress);
   for (const [id, n] of Object.entries(refund.relics)) relics[id] = Math.max(0, (relics[id] ?? 0) - n);
 
+  const bag = mergeBag(base.bag, mine.bag, remote.bag);
+  for (const [id, n] of Object.entries(refund.items)) if (bag) bag[id] = (bag[id] ?? 0) - n;
+
   // O sanitizador aplica os limites de cada campo.
   return sanitizeSaveData({
     crystals: remote.crystals + mine.crystals - base.crystals - doubleFirstWins - refund.crystals,
@@ -98,7 +101,7 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
     discoveredCombos: mergeList(base.discoveredCombos, mine.discoveredCombos, remote.discoveredCombos),
     muted: pick(base.muted, mine.muted, remote.muted),
     progress,
-    bag: mergeBag(base.bag, mine.bag, remote.bag),
+    bag,
     gear,
   });
 }

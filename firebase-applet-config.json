@@ -1,11 +1,11 @@
 {
-  "apiKey": "AIzaSyC8f49U9_2TnaK0opwvliveQ8ftOp47yjo",
-  "appId": "1:1033153968847:web:5e52d38a123b40d39355ba",
-  "authDomain": "velvety-axe-z1w5c.firebaseapp.com",
-  "messagingSenderId": "1033153968847",
-  "projectId": "velvety-axe-z1w5c",
-  "projectNumber": "1033153968847",
-  "storageBucket": "velvety-axe-z1w5c.firebasestorage.app",
+  "apiKey": "AIzaSyBlxn9c8ZYuBv9rvvdufR5_T3DDLxxP6t4",
+  "appId": "1:221217465740:web:e0c91674b593ac585522a9",
+  "authDomain": "prismarift.firebaseapp.com",
+  "messagingSenderId": "221217465740",
+  "projectId": "prismarift",
+  "projectNumber": "221217465740",
+  "storageBucket": "prismarift.firebasestorage.app",
   "version": "2",
-  "firestoreDatabaseId": "prisma-rift-db"
+  "firestoreDatabaseId": "(default)"
 }

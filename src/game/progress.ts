@@ -165,6 +165,8 @@ export interface Reward {
   crystals?: number;
   essence?: number;
   relic?: string;
+  /** Itens da Mochila para o Despertar (id -> quantidade). */
+  items?: Record<string, number>;
   /** O jogador escolhe uma criatura desta raridade. */
   chooseRarity?: 4;
 }
@@ -183,13 +185,13 @@ export const JOURNEY: { stars: number; reward: Reward }[] = [
   { stars: 50, reward: { crystals: 320 } },
   { stars: 55, reward: { essence: 900 } },
   { stars: 60, reward: { crystals: 480 } },
-  // Valores provisórios para o ensaio do capítulo 5.
-  ...(EXPANSION ? [65, 70, 75].map(stars => ({ stars, reward: { essence: 900 } })) : []),
-  ...(EXPANSION && CHAPTER6_ON ? [80, 85, 90].map(stars => ({ stars, reward: { essence: 1000 } })) : []),
-  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON ? [95, 100, 105].map(stars => ({ stars, reward: { essence: 1100 } })) : []),
-  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? [110, 115, 120].map(stars => ({ stars, reward: { essence: 1200 } })) : []),
-  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON ? [125, 130, 135].map(stars => ({ stars, reward: { essence: 1300 } })) : []),
-  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON && CHAPTER10_ON ? [140, 145, 150].map(stars => ({ stars, reward: { essence: 1400 } })) : []),
+  // Daqui em diante, Essência e Núcleos: o fim de cada capítulo ajuda a despertar quem o jogador já tem.
+  ...(EXPANSION ? [65, 70, 75].map(stars => ({ stars, reward: { essence: 900, ...(stars === 75 ? { items: { nucleo: 2 } } : {}) } })) : []),
+  ...(EXPANSION && CHAPTER6_ON ? [80, 85, 90].map(stars => ({ stars, reward: { essence: 1000, ...(stars === 90 ? { items: { nucleo: 2 } } : {}) } })) : []),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON ? [95, 100, 105].map(stars => ({ stars, reward: { essence: 1100, ...(stars === 105 ? { items: { nucleo: 2 } } : {}) } })) : []),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? [110, 115, 120].map(stars => ({ stars, reward: { essence: 1200, ...(stars === 120 ? { items: { nucleo: 3 } } : {}) } })) : []),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON ? [125, 130, 135].map(stars => ({ stars, reward: { essence: 1300, ...(stars === 135 ? { items: { nucleo: 3 } } : {}) } })) : []),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON && CHAPTER10_ON ? [140, 145, 150].map(stars => ({ stars, reward: stars === 150 ? { chooseRarity: 4 as const, items: { nucleo: 5 } } : { essence: 1400 } })) : []),
 ];
 
 export const PASS_LEVELS = 40;
@@ -198,19 +200,28 @@ export const PASS_LEVEL_POINTS = 1000;
 export const PASS_MAX_CLAIM = 52;
 export const PASS_DAYS = 42;
 
+export const PASS_BONUS_ESSENCE = 150;
+
+/** Materiais do Despertar na trilha grátis: 15 lascas de cada elemento e 8 Núcleos. */
+const PASS_ITEMS: Record<number, Record<string, number>> = {
+  3: { lasca_chama: 15 }, 8: { nucleo: 1 }, 11: { lasca_mare: 15 }, 17: { nucleo: 1 }, 19: { lasca_brisa: 15 },
+  23: { nucleo: 2 }, 27: { lasca_faisca: 15 }, 31: { nucleo: 2 }, 36: { lasca_eter: 15 }, 38: { nucleo: 2 },
+};
+
 /** Trilha grátis: prêmio em todo nível, 1.600 cristais no total. */
 export function passFreeReward(level: number): Reward {
-  if (level > PASS_LEVELS) return { essence: 80 };
+  if (level > PASS_LEVELS) return { essence: PASS_BONUS_ESSENCE };
   if (level % 5 === 0) return { crystals: 200 };
   if (level === 13) return { relic: 'emerald_vital' };
   if (level === 33) return { relic: 'amethyst_tactic' };
-  return { essence: 100 + level * 5 };
+  return { essence: 100 + level * 5, ...(PASS_ITEMS[level] ? { items: PASS_ITEMS[level] } : {}) };
 }
 
 function grant(save: SaveState, reward: Reward, choice?: CreatureVisualId): void {
   save.crystals = Math.min(9999999, save.crystals + (reward.crystals ?? 0));
   save.essence = Math.min(9999999, save.essence + (reward.essence ?? 0));
   if (reward.relic) save.relics[reward.relic] = (save.relics[reward.relic] ?? 0) + 1;
+  for (const [id, n] of Object.entries(reward.items ?? {})) (save.bag ??= {})[id] = Math.min(9999, (save.bag[id] ?? 0) + n);
   if (reward.chooseRarity && choice) {
     const own = save.owned[choice];
     if (!own) save.owned[choice] = { id: choice, stars: 0, level: 1 };
@@ -415,8 +426,8 @@ export function mergeProgress(
   base: ProgressState | undefined,
   mine: ProgressState | undefined,
   remote: ProgressState | undefined
-): { progress: ProgressState | undefined; refund: { crystals: number; essence: number; relics: Record<string, number> } } {
-  const refund = { crystals: 0, essence: 0, relics: {} as Record<string, number> };
+): { progress: ProgressState | undefined; refund: { crystals: number; essence: number; relics: Record<string, number>; items: Record<string, number> } } {
+  const refund = { crystals: 0, essence: 0, relics: {} as Record<string, number>, items: {} as Record<string, number> };
   if (!mine || !remote) return { progress: mine ?? remote, refund };
   const from = base ?? emptyProgress();
   const union = <T>(a: T[], b: T[]): T[] => [...new Set([...a, ...b])];
@@ -441,6 +452,7 @@ export function mergeProgress(
   for (const reward of twice) {
     refund.crystals += reward.crystals ?? 0;
     refund.essence += reward.essence ?? 0;
+    for (const [id, n] of Object.entries(reward.items ?? {})) refund.items[id] = (refund.items[id] ?? 0) + n;
     if (reward.relic) refund.relics[reward.relic] = (refund.relics[reward.relic] ?? 0) + 1;
   }
   return { progress: out, refund };

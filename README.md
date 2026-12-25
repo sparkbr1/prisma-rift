@@ -1,8 +1,8 @@
 # ✦ PRISMA RIFT — Arena 3D de Invocação
 
-Um RPG mobile tático 3D em estilo anime cel-shaded (formato retrato 9:16), construído com **Three.js**, **TypeScript**, **Vite**, **Firebase Auth + Firestore** e hospedado no **Google Cloud Run**.
+Um RPG mobile tático 3D em estilo anime cel-shaded (formato retrato 9:16), construído com **Three.js**, **TypeScript**, **Vite**, **Firebase Auth + Firestore** e feito para o **Firebase Hosting**.
 
-🌐 **Jogue ao vivo:** https://prisma-rift-1033153968847.us-west1.run.app
+🌐 **Lançamento em breve:** https://prismarift.web.app
 
 ---
 

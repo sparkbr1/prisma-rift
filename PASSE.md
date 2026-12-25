@@ -16,7 +16,7 @@ Prêmios pelas estrelas das fases. Cada fase tem 3: vencer; ninguém cair; cumpr
 - Diárias: 3 missões de 200 pontos. Acumulam até 3 dias (hoje e os dois anteriores), então faltar um dia não perde nada.
 - Semanais: 8 missões de 500 pontos. Ficam abertas até o fim da temporada.
 - Conta: 6 semanas x (4.000 semanais + 4 dias x 600) = 38.400, mais 3.000 das missões da temporada = 41.400. Quem joga 4 dias por semana termina. As missões da temporada servem para novatos e veteranos.
-- Trilha grátis: prêmio em todos os 40 níveis. Total: 1.600 cristais (10 invocações), Essência, 2 relíquias, moldura.
+- Trilha grátis: prêmio em todos os 40 níveis. Total: 1.600 cristais (10 invocações), Essência, 2 relíquias, 75 lascas (15 de cada elemento) e 8 Núcleos de Fenda. Depois do 40, +150 de Essência por nível.
 - Trilha premium: prêmios FIXOS e visíveis antes da compra. Visuais de criatura, efeito de entrada, moldura, título, Essência e relíquia à escolha.
 - Comprar no fim libera tudo que já foi alcançado. Prêmio esquecido vai para a caixa de entrada.
 
@@ -24,6 +24,17 @@ Prêmios pelas estrelas das fases. Cada fase tem 3: vencer; ninguém cair; cumpr
 - Cristais, invocações ou qualquer prêmio por sorteio.
 - Criatura exclusiva ou poder que só quem paga alcança.
 Motivo legal: a Lei 15.211/2025 (ECA Digital, em vigor desde 17/03/2026) veda caixa de recompensa em jogo voltado a crianças e adolescentes ou de provável acesso por eles. O nosso visual atrai esse público. Antes de vender qualquer coisa: advogado, classificação indicativa e verificação de idade.
+
+### Preço (dono, 25/12)
+Em definição: US$ 1 ou US$ 3 por temporada. O dono também sugeriu um kit de US$ 1; se existir, é de conteúdo fixo (Essência, lascas, Núcleos), nunca de invocação ou cristais. A venda só liga depois do que está na seção 4.
+
+### Ajuda a mais para quem pegar o premium (pedido do dono em 25/12; entra só quando houver venda)
+Tudo fixo e visível antes da compra, sem sorteio, e tudo também se consegue jogando de graça:
+- 6.000 de Essência, espalhada na trilha.
+- 75 lascas (15 de cada elemento) e 8 Núcleos, o mesmo tanto da trilha grátis.
+- 1 relíquia à escolha.
+- Os visuais, a moldura, o título e o efeito de entrada já previstos.
+Continua fora: cristais, invocações, equipamento e herói exclusivo.
 
 ## 4. Antes de vender
 1. Salvamento v2 e regras novas publicados pelo dono.
