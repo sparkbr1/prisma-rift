@@ -139,7 +139,7 @@ interface SeaStage {
 const STATION_GLOWS: [number, number, number, number][] = [[-3.69, 2.16, -9.7, 1.5], [-1.47, 2.16, -9.7, 1.4], [0.36, 2.1, -9.7, 1.1]];
 const TREE: Pick<SeaStage, 'sky' | 'water' | 'clouds' | 'ground' | 'back' | 'hollow'> = { sky: ['#071c2e', '#0d3a4e', '#1a6a78'], water: ['#0a3040', '#0f4a5a', '#1c7480'], clouds: ['#123f52', '#0c2c40'], ground: 'wood', back: -10.6, hollow: true };
 const HOUSE: Pick<SeaStage, 'sky' | 'water' | 'clouds' | 'ground' | 'back' | 'dry' | 'night'> = { sky: ['#0c1240', '#1a1a58', '#2c1f5c'], water: ['#241a40', '#241a40', '#241a40'], clouds: ['#4a3f7c', '#2a2560'], ground: 'plum', back: -12.4, dry: true, night: { way: [300, 60, 980, 90] } };
-const FOOTLIGHTS: [number, number, number, number][] = [[-1.81, 0.27, -10.3, 1.5], [-0.6, 0.27, -10.3, 1.5], [0.61, 0.27, -10.3, 1.5], [1.82, 0.27, -10.3, 1.5]];
+const FOOTLIGHTS: [number, number, number, number][] = [[-1.81, 0.27, -10.62, 1.7], [-0.6, 0.27, -10.62, 1.7], [0.61, 0.27, -10.62, 1.7], [1.82, 0.27, -10.62, 1.7]];
 /** One arena file serves the five stages of chapter 4 and others those of chapters 5, 6 and 8; each stage shows only its own pieces */
 const SEA_STAGES: Record<number, SeaStage> = {
   16: { sky: ['#1f86e0', '#62bdf4', '#c8f0ff'], water: ['#1f86cc', '#25b4d8', '#6fe6e0'], clouds: ['#ffffff', '#cdeafc'], parts: ['baia', 'orla'], ground: 'sand' },
@@ -167,10 +167,10 @@ const SEA_STAGES: Record<number, SeaStage> = {
   38: { ...TREE, parts: ['copa', 'tronco', 'furos'] },
   39: { ...TREE, parts: ['copa', 'berco'], glows: [[3.49, 1.69, -10, 3.4], [1.71, 0.65, -9.7, 2], [5.25, 0.76, -9.7, 2.1]] },
   40: { ...TREE, sky: ['#0a2038', '#12465c', '#2a8078'], parts: ['copa', 'raizmae'], glows: [[3.92, 2.7, -10.6, 5]] },
-  41: { ...HOUSE, parts: ['arco', 'panos', 'tela', 'ribalta', 'lados', 'plateia'], glows: [...FOOTLIGHTS, [0, 0.9, -9, 2.6]] },
+  41: { ...HOUSE, parts: ['arco', 'panos', 'tela', 'ribalta', 'lados', 'plateia'], glows: [...FOOTLIGHTS, [0, 0.75, -9.5, 2.6]] },
   42: { ...HOUSE, parts: ['parede', 'coxia'] },
   43: { ...HOUSE, parts: ['arco', 'cortina', 'ribalta', 'lados'], glows: FOOTLIGHTS },
-  44: { ...HOUSE, parts: ['parede', 'camarim'], glows: [[0, 1.9, -10.5, 3.6]] },
+  44: { ...HOUSE, parts: ['parede', 'camarim'], glows: [[0, 1.75, -10.95, 3.2]] },
   45: { ...HOUSE, parts: ['arco', 'panos', 'roxa', 'ribalta', 'lados', 'flores'], glows: FOOTLIGHTS },
 };
 

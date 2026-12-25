@@ -25,7 +25,7 @@ import { reducedMotion, settings } from './settings';
 import { HeroMood } from './heroMoods';
 import { ENTRY_S, FoeMove, dissolveCrystal, enter, goHome, openFreedWings } from './foeMoves';
 import { ARRIVAL, SkillMove, beat, moveInk } from './skillMoves';
-import { FloorMarks } from './floorMarks';
+import { FloorMarks, SHADE_SIZE } from './floorMarks';
 import type { EnemyArchetype, ElementType, FloatingText, StageDef, TelegraphZone } from './types';
 
 const WORLD_W = 11.4;
@@ -99,6 +99,8 @@ interface UnitNode {
   inSpot?: boolean;
   /** Only while the unique technique plays */
   move?: SkillMove | null;
+  /** Chapter 9 only: the still picture its shadow is cut from */
+  outline?: THREE.WebGLRenderTarget;
   mood: HeroMood;
 }
 
@@ -611,6 +613,8 @@ export class Arena3DRenderer {
   /** The same frame as before, so a paused fight shows where it stopped */
   private drawAgain(): void {
     this.lost = false;
+    // Pictures drawn by the old context are gone with it, and there is nothing left to free
+    for (const node of this.unitNodes.values()) node.outline = undefined;
     // Compiling everything again is slow on any phone, and says nothing about this one
     this.pace.restart();
     if (this.lastDrawn) this.render(this.lastDrawn.engine, this.lastDrawn.nowMs);
@@ -1124,6 +1128,7 @@ export class Arena3DRenderer {
   }
 
   private freeUnit(node: UnitNode): void {
+    node.outline?.dispose();
     node.move?.dispose();
     node.mood.dispose();
     disposeRig(node.rig);
@@ -1208,7 +1213,7 @@ export class Arena3DRenderer {
         for (const side of [-1, 1]) {
           const out = side * (width / 4 + apart);
           const rim = side * (width / 2 + apart);
-          this.addWarningStrip(cx + Math.cos(turn) * out, cz - Math.sin(turn) * out, width / 2, length, DANGER, 0.5 * left, 0.055, turn);
+          this.addWarningStrip(cx + Math.cos(turn) * out, cz - Math.sin(turn) * out, width / 2, length, tel.shade ? tel.color : DANGER, 0.5 * left, 0.055, turn);
           this.addWarningStrip(cx + Math.cos(turn) * rim, cz - Math.sin(turn) * rim, WARNING_EDGE * 1.4, length, PREVENTED, left, 0.06, turn);
         }
       };
@@ -1285,6 +1290,29 @@ export class Arena3DRenderer {
     scenery.place('trem', x + side * k * k * 11, 0, TRAIN_WAITS + Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5) * 1.6)?.rotation.set(0, side * turn, 0);
   }
 
+  /** The figure of an ally as its shadow shows it: one still picture, taken the first time it is asked for */
+  private outlineOf(uid: string): THREE.Texture | null {
+    const node = this.unitNodes.get(uid);
+    if (!node) return null;
+    if (node.outline) return node.outline.texture;
+    const { w, h, foot } = SHADE_SIZE;
+    const target = (node.outline = new THREE.WebGLRenderTarget(180, 204, { samples: 4 }));
+    const eye = new THREE.OrthographicCamera(-w / 2, w / 2, h - foot, -foot, 0.1, 12);
+    const { x, z } = node.rig.root.position;
+    eye.position.set(x, 0, z + 6);
+    eye.updateMatrixWorld();
+    const color = this.renderer.getClearColor(new THREE.Color());
+    const alpha = this.renderer.getClearAlpha();
+    const before = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(target);
+    this.renderer.setClearColor(0x000000, 0);
+    this.renderer.clear();
+    this.renderer.render(node.rig.root, eye);
+    this.renderer.setRenderTarget(before);
+    this.renderer.setClearColor(color, alpha);
+    return target.texture;
+  }
+
   private rebuildDynamicFX(engine: BattleEngine, t: number): void {
     this.dynamicGroup.clear();
     for (const pool of this.paints.values()) pool.used = 0;
@@ -1294,7 +1322,7 @@ export class Arena3DRenderer {
     const iced = new Set(engine.enemies.filter((e) => e.freezeTimer > 0).map((e) => e.uid));
     for (const tel of engine.telegraphs) {
       // Held back by ice: the same shape in blue, until it starts to count again
-      const [base, fill, edge] = iced.has(tel.sourceUid) ? [HELD, HELD, HELD_EDGE] : [tel.color, DANGER, DANGER_EDGE];
+      const [base, fill, edge] = iced.has(tel.sourceUid) ? [HELD, HELD, HELD_EDGE] : tel.shade ? [tel.color, '#9333ea', '#e9d5ff'] : [tel.color, DANGER, DANGER_EDGE];
       const p = Math.min(1, tel.elapsed / tel.duration);
       const wp = arenaToWorld(tel.x, tel.y);
       if (tel.kind === 'circle') {
@@ -1503,7 +1531,7 @@ export class Arena3DRenderer {
       }
     }
 
-    this.floorMarks.update(engine, this.scenery, arenaToWorld, t, reducedMotion());
+    this.floorMarks.update(engine, this.scenery, arenaToWorld, t, reducedMotion(), (uid) => this.outlineOf(uid));
 
     // 3D Collectible Rift Orbs (spin & bob on arena floor!)
     for (const orb of engine.orbs) {
@@ -1839,7 +1867,7 @@ export class Arena3DRenderer {
 
     const inked = engine.stamp && engine.units.find((u) => u.uid === engine.stamp?.uid);
     // The last number is how high the label floats: over the paper copy or the ally that wears the seal.
-    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA', light: '🔦 LEVE AOS INIMIGOS', screen: '🎭 PARA OS TIROS', shade: '' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8 }[m.kind as string] ?? 0.9]);
+    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA', light: '🔦 LEVE AOS INIMIGOS', screen: '🎭 PARA OS TIROS', shade: '' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8, light: 2.75, screen: 1.5 }[m.kind as string] ?? 0.9]);
     if (inked && engine.stamp) marks.push([inked.x, inked.y, `📮 LEVE AO INIMIGO ${Math.ceil(engine.stamp.left)}`, '#ddd6fe', 2.35]);
     const cora = engine.stage.rule?.threeLights ? engine.enemies.find((e) => e.archetype === 'boss_cora' && e.hp > 0) : undefined;
     if (cora) marks.push([cora.x, cora.y + 26, engine.lights < 3 ? `✨ FAÇA ELOS ${engine.lights}/3` : '✨ DANO DOBRADO', '#fde047', 0]);

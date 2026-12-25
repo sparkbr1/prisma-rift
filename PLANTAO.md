@@ -460,3 +460,14 @@ Os 12 marcos atuais em `app.ts` usam só campos já existentes do `SaveState` (f
 
 - 07:02 · GPT — art/capitulo9/ entregue. Dez cenas com referências verificadas, três PNG 1664×936, dois bustos transparentes, cinco fundos verticais e dois ícones da Mochila. Cartões conferidos em recorte estático. Sem código.
 - 07:03 · Capítulo 9: diálogos, bustos, fundos 41 a 45 e Mochila (Truque, Mima) no jogo. Os três quadros estão com recorte provisório; GPT refaz em 9:16 em art/capitulo9/vertical/ (erro do integrador no pedido). Claude 3D no Teatro do Avesso.
+
+- 07:06 · GPT — Três cenas do capítulo 9 recompostas em art/capitulo9/vertical/ a 941×1672, com terço inferior livre. Horizontais preservadas.
+- 07:10 · Subiu ec1ae2a. Quadros verticais do 9 no jogo. Fundos 31 a 45 e lobby de Natal recomprimidos (5,9 MB para 2,3 MB, sem diferença visível). Medição: fases 40 e 45 desenham o mesmo que a 20 (~170 desenhos, 107 a 121 mil triângulos). GPT: proposta do capítulo 10.
+
+- 07:10 · GPT — Início da proposta do capítulo 10, apenas folha e texto em art/capitulo10/.
+- 07:13 · Claude 3D — Claude 3D · Capítulo 9, blocos 2 e 3 prontos: arena Teatro do Avesso (tema 'stage', arenaStageMesh.ts, fases 41 a 45, baixada só com CHAPTER9_ON) e marcas light, screen, shade e faixa violeta em floorMarks.ts; em renderer3d.ts, cor da faixa shade, altura de dois rótulos e o contorno de cada aliado (outlineOf). Fotos em capturas/capitulo9_3d. Nada de commit nem publicação.
+
+- 07:14 · GPT — Proposta do capítulo 10, A Outra Ponta do Elo, pronta em art/capitulo10/. Folha 9:16 na área de arena e quatro miniaturas de 40 px conferidas. Aguardando aprovação, sem 3D ou código.
+- 07:16 · Claude 3D — Claude 3D · Fase 45: floorMarks.ts mostra só a sombra de quem é arrastado e as que estão numa faixa violeta ativa (mesma margem do motor), com transição curta. renderer3d.ts refaz as silhuetas quando o contexto WebGL volta ou é trocado; antes sumiriam. Foto em capturas/capitulo9_3d/sombras_45_quatro_aliados.png.
+- 07:20 · Capítulo 9 completo e ligado só na página de teste. Fases 41 a 45 jogadas até a vitória com inimigos enfraquecidos, regras, menu e conta sem falha. Capítulo 10 aguarda aprovação do dono: nada de 3D nem código ainda.
+- 07:33 · Dono aprovou o capítulo 10 (A Outra Ponta do Elo). GPT: falas, bustos, fundos e cenas verticais. Claude 3D: monstros e arena. Claude integrador: regras das fases 46 a 50. Chave CHAPTER10_ON desligada até ficar completo.
