@@ -1,0 +1,1 @@
+var e=new URL(`o_verso_da_carta-DiiFqb5C.webp`,import.meta.url).href;export{e as default};

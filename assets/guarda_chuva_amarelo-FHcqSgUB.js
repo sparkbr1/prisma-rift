@@ -1,0 +1,1 @@
+var e=new URL(`guarda_chuva_amarelo-HEFWndlm.webp`,import.meta.url).href;export{e as default};

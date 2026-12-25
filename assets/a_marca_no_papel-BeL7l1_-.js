@@ -1,0 +1,1 @@
+var e=new URL(`a_marca_no_papel-CZ_uEuhe.webp`,import.meta.url).href;export{e as default};
