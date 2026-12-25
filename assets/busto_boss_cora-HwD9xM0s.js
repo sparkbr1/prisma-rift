@@ -1,0 +1,1 @@
+var e=new URL(`busto_boss_cora-Clh2-yMs.webp`,import.meta.url).href;export{e as default};

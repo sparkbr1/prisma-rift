@@ -1,0 +1,1 @@
+var e=new URL(`as_nervuras-cJ86JHkt.webp`,import.meta.url).href;export{e as default};

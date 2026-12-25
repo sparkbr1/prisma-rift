@@ -1,0 +1,1 @@
+var e=new URL(`agora_cabe_a_sua-aamR4OBB.webp`,import.meta.url).href;export{e as default};
