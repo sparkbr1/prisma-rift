@@ -1,6 +1,7 @@
-import { EXPANSION, releaseRoster } from './release';
+import { CHAPTER6_ON, EXPANSION, releaseRoster } from './release';
 import { NEW_HERO_STORY } from './newHeroes';
 import { CHAPTER5_STORY } from './chapter5';
+import { CHAPTER6_STORY } from './chapter6';
 import type { CreatureVisualId, OwnedCreature } from './types';
 
 export interface StoryLine {
@@ -14,7 +15,7 @@ export interface StoryLine {
   portrait?: SavedPortrait;
 }
 
-export type StoryFrame = 'primeiros_aliados' | 'o_portal_se_abre' | 'noite_partida' | 'gemeas' | 'torre' | 'chegada_a_baia' | 'coroa_no_farol' | 'praia_dos_guizos' | 'jardim_dos_casulos' | 'galeria_dos_mapas' | 'a_casa_responde';
+export type StoryFrame = 'primeiros_aliados' | 'o_portal_se_abre' | 'noite_partida' | 'gemeas' | 'torre' | 'chegada_a_baia' | 'coroa_no_farol' | 'praia_dos_guizos' | 'jardim_dos_casulos' | 'galeria_dos_mapas' | 'a_casa_responde' | 'chegada_a_estacao' | 'plataforma_submersa' | 'chegamos_bem';
 export type SavedPortrait = 'golem_moss' | 'boss_crystal_archon' | 'boss_solar_dragon' | 'boss_nauria' | 'boss_elia';
 
 export interface StoryScene {
@@ -26,6 +27,7 @@ export interface StoryScene {
 /** Cenas da campanha, por ID de fase. Falam as criaturas do time inicial, e Raijin Kiba aparece como convidado. */
 export const STAGE_STORY: Record<number, { intro: StoryScene; outro: StoryScene }> = {
   ...(EXPANSION ? CHAPTER5_STORY : {}),
+  ...(EXPANSION && CHAPTER6_ON ? CHAPTER6_STORY : {}),
   1: {
     intro: {
       id: 'c1-1-intro',

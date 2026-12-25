@@ -127,9 +127,12 @@ export class Stage {
   private readonly pieces: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[] = [];
 
   readonly light: boolean;
+  /** Where the ally who receives it stands, in body space; out of battle, a spot beside the hero */
+  readonly reach: THREE.Vector3;
 
-  constructor(light: boolean) {
+  constructor(light: boolean, reach = new THREE.Vector3(0.98, 0, 0.1)) {
     this.light = light;
+    this.reach = reach;
   }
 
   add(sketch: Sketch, parent: THREE.Object3D = this.root, order = 0): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
@@ -143,6 +146,11 @@ export class Stage {
 
   fade(amount: number): void {
     for (const { material } of this.pieces) material.opacity *= amount;
+  }
+
+  /** Undoes the last `fade`, for pieces whose own drawing never sets how solid they are */
+  unfade(): void {
+    for (const { material, userData } of this.pieces) material.opacity = userData.solid ??= material.opacity;
   }
 
   dispose(): void {
@@ -182,6 +190,8 @@ const EMBERS_GO = [0.52, 0.6, 0.68] as const;
 /** Where Pinguito turns round, and his way there and back: [x, z] for 0 to 1 */
 const FAR = -2.25;
 const LOOP = (q: number): readonly [number, number] => [Math.sin(q * Math.PI * 2) * 0.68, ((1 - Math.cos(q * Math.PI * 2)) / 2) * (FAR + 0.6)];
+/** Vico's curve, out by one side and home by the other: [x, z] for 0 to 1 */
+const ECHO = (q: number): readonly [number, number] => [Math.sin(q * Math.PI * 2) * 0.72, -(1 - Math.cos(q * Math.PI * 2)) * 1.05];
 /** One strike as he gets there, one as he leaves */
 const STRIKES = [0.35, 0.47] as const;
 
@@ -421,6 +431,539 @@ const MOVES: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
         if (!floor) return;
         floor.scale.setScalar(0.4 + rise(k, 0.08, 0.4) * 0.75 + fall * 0.35);
         floor.material.opacity = beat(k, 0.1, 0.22, 0.7, 0.95);
+      };
+    },
+  },
+
+  // Ponto de União: the spool spins, a thread arches over to the ally who gets the Prisma and winds round it, and the light runs along
+  lila: {
+    pose(rig, k) {
+      const pull = beat(k, 0.02, 0.14, 0.2, 0.3);
+      const cast = beat(k, 0.2, 0.32, 0.7, 0.92);
+      const [spool] = rig.hands ?? [];
+      if (spool) spool.rotation.y += rise(k, 0.16, 0.78) * Math.PI * 6;
+      rig.body.scale.y *= 1 - pull * 0.09 + cast * 0.05;
+      rig.body.scale.x *= 1 + pull * 0.04;
+      rig.body.rotation.z += Math.sin(k * 34) * 0.03 * cast;
+      if (rig.head) rig.head.rotation.x += 0.16 * pull - 0.2 * cast;
+      rig.ears?.forEach((ear, i) => {
+        ear.rotation.x += 0.5 * pull - 0.25 * cast;
+        ear.rotation.z += (i ? -1 : 1) * Math.sin(k * 30) * 0.22 * cast;
+      });
+      rig.tails?.forEach((tail) => (tail.rotation.x -= 0.5 * cast));
+    },
+    build(stage) {
+      const { x, z } = stage.reach;
+      const [LIGHT, THREAD, INK] = ['#f0c8ff', '#a63bf0', '#3a0f66'];
+      // Up from the spool, over, and one and a half turns round whoever receives it
+      const way = new THREE.CatmullRomCurve3([
+        [0, 0.95, 0.12], [x * 0.28, 1.72, z * 0.28 + 0.14], [x * 0.68, 1.75, z * 0.68 + 0.14], [x + 0.1, 1.15, z + 0.46],
+        ...Array.from({ length: 7 }, (_, i) => { const a = Math.PI * (0.25 - i * 0.5); return [x + Math.cos(a) * 0.5, 0.95 - i * 0.1, z + Math.sin(a) * 0.42 + 0.1]; }),
+      ].map(([px, py, pz]) => new THREE.Vector3(px, py, pz)));
+      const STEPS = 64;
+      const points = way.getPoints(STEPS).map((p): Point => [p.x, p.y, p.z]);
+      const lifted = (by: number) => points.map(([px, py, pz]): Point => [px, py, pz + by]);
+      const across: Point = [0.35, 0.94, 0];
+      const thread = [stage.add(new Sketch().ribbon(points, () => 0.07, across, INK, () => 0.95), undefined, 2), stage.add(new Sketch().ribbon(lifted(0.004), () => 0.045, across, THREAD, () => 1), undefined, 3), stage.add(new Sketch().ribbon(lifted(0.008), () => 0.015, across, LIGHT, () => 1), undefined, 4)];
+      // The Prisma on its way: a cut gem in a soft light
+      const gem = new Sketch().arc([0, 0, 0], 0.04, 0.24, 0, Math.PI * 2, 18, '#ffd84a', [0.8, 0], false);
+      star(gem, [0, 0, 0.004], 0.15, 0.085, 4, INK, 1);
+      star(gem, [0, 0, 0.008], 0.118, 0.064, 4, '#ffcf2e', 1);
+      star(gem, [0, 0.02, 0.012], 0.055, 0.03, 4, '#fff6c8', 1);
+      const prism = stage.add(gem, undefined, 6);
+      const seal = stage.add(new Sketch().arc([0, FLOOR, 0], 0.2, 0.62, 0, Math.PI * 2, 28, THREAD, [0, 0.5]).arc([0, FLOOR + 0.002, 0], 0.62, 0.68, 0, Math.PI * 2, 28, '#ffd84a', [1, 1]), undefined, -2);
+      seal.position.set(x, 0, z);
+      const burst = star(star(new Sketch(), [0, 0, 0], 0.62, 0.16, 8, '#d88cff', 0.75, (i) => (i % 2 ? 0.66 : 1)), [0, 0, 0.004], 0.36, 0.1, 8, '#fff6c8', 1, (i) => (i % 2 ? 0.66 : 1));
+      const flash = stage.add(burst, undefined, 5);
+      flash.position.set(x, 0.72, z + 0.5);
+      return (k) => {
+        const count = Math.round(rise(k, 0.2, 0.52) * STEPS) * 12;
+        for (const line of thread) {
+          line.visible = count > 0;
+          line.geometry.setDrawRange(0, count);
+          line.material.opacity = 1 - rise(k, 0.84, 0.98);
+        }
+        const run = rise(k, 0.42, 0.72);
+        const at = way.getPoint(run * 0.62);
+        prism.position.set(at.x, at.y, at.z + 0.06);
+        prism.visible = k > 0.38 && k < 0.78;
+        prism.scale.setScalar(Math.max(0.001, pop(k, 0.38, 0.48) * (1 - rise(k, 0.72, 0.78))));
+        seal.visible = k > 0.4;
+        seal.scale.set(0.5 + rise(k, 0.4, 0.62) * 0.5, 1, 0.5 + rise(k, 0.4, 0.62) * 0.5);
+        seal.material.opacity = beat(k, 0.4, 0.5, 0.84, 0.99);
+        flash.visible = k > 0.7;
+        flash.scale.setScalar(0.4 + rise(k, 0.7, 0.86) * 0.7);
+        flash.rotation.z = k * 2;
+        flash.material.opacity = beat(k, 0.7, 0.74, 0.8, 0.96);
+      };
+    },
+  },
+
+  // Chá dos Sete Tambores: the chick drums on the rim, tips the kettle, and the steam floats over to the ally whose cup it fills
+  bule: {
+    pose(rig, k) {
+      const drum = hop01(k, 0.02, 0.1) + hop01(k, 0.1, 0.18) + hop01(k, 0.18, 0.26);
+      const pour = beat(k, 0.26, 0.38, 0.62, 0.82);
+      const [chick] = rig.hands ?? [];
+      if (chick) {
+        chick.position.y += 0.13 * drum + 0.05 * pour;
+        chick.rotation.z -= 0.3 * pour;
+      }
+      rig.body.scale.y *= 1 - 0.05 * drum;
+      // Tipped over its own foot, spout first
+      rig.body.rotation.z += 0.34 * pour;
+      rig.body.position.x -= 0.02 * pour;
+      rig.body.position.y += 0.1 * pour;
+      if (rig.head) rig.head.rotation.x -= 0.12 * drum;
+      const flap = 0.5 * drum + (0.2 + Math.sin(k * 90) * 0.25) * pour;
+      if (rig.leftWing) rig.leftWing.rotation.y += flap;
+      if (rig.rightWing) rig.rightWing.rotation.y -= flap;
+    },
+    build(stage) {
+      const { x, z } = stage.reach;
+      const [RED, GOLD, INK] = ['#e01a3a', '#ffc91a', '#3a0d18'];
+      const SPOUT: Point = [-0.72, 0.6, 0.05];
+      const way = new THREE.CatmullRomCurve3([SPOUT, [-0.82, 1.25, 0.2], [x * 0.35 - 0.25, 2.1, z * 0.4 + 0.3], [x * 0.8, 2.2, z * 0.85 + 0.3], [x, 1.85, z + 0.28]].map(([px, py, pz]) => new THREE.Vector3(px, py, pz)));
+      const PUFF = [[-0.45, 0, 0.5], [0.45, 0.02, 0.52], [0, 0.34, 0.56], [0, -0.16, 0.5]] as const;
+      const puffs = Array.from({ length: 6 }, (_, i) => stage.add(cloudlet(new Sketch(), [0, 0, 0], 0.15 + (i % 3) * 0.03, PUFF, [stage.light ? '' : '#e8875a', '#ffd9b0', '#fffaf0']), undefined, 5 + i * 0.1));
+      // Notes of the drumming, one ring for each beat
+      const ring = new Sketch().arc([0, 0, 0], 0.2, 0.25, 0, Math.PI * 2, 24, GOLD, [1, 1], false).arc([0, 0, -0.004], 0.17, 0.28, 0, Math.PI * 2, 24, INK, [0.7, 0.7], false);
+      const beats = [0.02, 0.1, 0.18].map(() => { const mesh = stage.add(ring, undefined, 4); mesh.position.set(0, 0.62, 0.42); return mesh; });
+      // The cup, small and round, over the ally's head
+      const drawn = new Sketch();
+      for (const [grow, dz, body, rim] of [[0.026, 0, INK, INK], [0, 0.004, RED, GOLD]] as const) {
+        drawn.arc([0.19, -0.03, dz], 0.045 - grow * 0.6, 0.08 + grow, 0, Math.PI * 2, 16, rim, [1, 1], false);
+        drawn.arc([0, 0.03, dz + 0.001], 0, 0.19 + grow, Math.PI, Math.PI * 2, 18, body, [1, 1], false);
+        drawn.leaf([-0.09 - grow, -0.2 - grow, dz + 0.001], [0.09 + grow, -0.2 - grow, dz + 0.001], [0.07, -0.1, dz + 0.001], rim).leaf([-0.09 - grow, -0.2 - grow, dz + 0.001], [0.07, -0.1, dz + 0.001], [-0.07, -0.1, dz + 0.001], rim);
+        drawn.leaf([-0.21 - grow, 0.01 - grow, dz + 0.002], [0.21 + grow, 0.01 - grow, dz + 0.002], [0.21 + grow, 0.06 + grow, dz + 0.002], rim).leaf([-0.21 - grow, 0.01 - grow, dz + 0.002], [0.21 + grow, 0.06 + grow, dz + 0.002], [-0.21 - grow, 0.06 + grow, dz + 0.002], rim);
+      }
+      const cup = stage.add(drawn, undefined, 6);
+      // The wait getting shorter: a golden dial that closes round the ally's feet
+      const dial = stage.add(new Sketch().arc([0, FLOOR + 0.004, 0], 0.5, 0.64, Math.PI / 2, -Math.PI * 1.5, 40, GOLD, [1, 1]), undefined, -1);
+      const plate = stage.add(new Sketch().arc([0, FLOOR, 0], 0, 0.7, 0, Math.PI * 2, 28, RED, [0.15, 0.6]), undefined, -2);
+      for (const mesh of [dial, plate]) mesh.position.set(x, 0, z);
+      // Wound the other way, the dial has to be seen from both sides
+      dial.material.side = THREE.DoubleSide;
+      return (k) => {
+        beats.forEach((mesh, i) => {
+          const f = rise(k, 0.04 + i * 0.08, 0.2 + i * 0.08);
+          mesh.visible = f > 0 && f < 1;
+          mesh.scale.setScalar(0.8 + f * 2.2);
+          mesh.material.opacity = 1 - f;
+        });
+        puffs.forEach((mesh, i) => {
+          const f = rise(k, 0.32 + i * 0.045, 0.62 + i * 0.045);
+          const at = way.getPoint(f);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(at.x + Math.sin(f * 9 + i) * 0.05, at.y, at.z);
+          mesh.scale.setScalar(0.55 + f * 0.75);
+          mesh.material.opacity = Math.min(1, f * 6) * (1 - rise(f, 0.86, 1));
+        });
+        cup.visible = plate.visible = k > 0.44;
+        cup.position.set(x, 1.72 + Math.sin(k * 14) * 0.03, z + 0.3);
+        cup.rotation.z = Math.sin(k * 20) * 0.08;
+        cup.scale.setScalar(Math.max(0.001, pop(k, 0.44, 0.56) * 1.25 * (1 - rise(k, 0.9, 0.99))));
+        plate.scale.set(0.5 + rise(k, 0.44, 0.6) * 0.5, 1, 0.5 + rise(k, 0.44, 0.6) * 0.5);
+        plate.material.opacity = dial.material.opacity = 1 - rise(k, 0.88, 0.99);
+        const closed = Math.round(rise(k, 0.52, 0.84) * 40) * 6;
+        dial.visible = closed > 0;
+        dial.geometry.setDrawRange(0, closed);
+      };
+    },
+  },
+
+  // Corredor de Vento: he plants himself, the pinwheel races, and a round wall of wind goes up about the group
+  giro: {
+    pose(rig, k) {
+      const brace = beat(k, 0, 0.12, 0.18, 0.28);
+      const hold = beat(k, 0.18, 0.32, 0.76, 0.96);
+      rig.body.scale.y *= 1 - 0.09 * brace;
+      rig.body.scale.x *= 1 + 0.05 * brace;
+      rig.body.rotation.x += 0.1 * brace - 0.07 * hold;
+      // The pinwheel goes up and forward, clear of the face
+      const [right, left] = rig.arms ?? [];
+      if (left) {
+        left.rotation.z -= 0.3 * hold;
+        left.rotation.x -= 0.3 * hold - 0.2 * brace;
+      }
+      if (right) right.rotation.z -= 0.7 * hold;
+      if (rig.halo) rig.halo.rotation.z -= rise(k, 0.1, 0.9) * Math.PI * 12;
+      if (rig.head) rig.head.rotation.x -= 0.14 * hold;
+      rig.ears?.forEach((ear, i) => (ear.rotation.z += (i ? 1 : -1) * Math.sin(k * 60) * 0.14 * hold));
+    },
+    build(stage) {
+      const [MINT, JADE, INK, GOLD] = ['#b8ffdc', '#22c48e', '#0a5a44', '#ffcf3a'];
+      const count = stage.light ? 24 : 36;
+      // Waves along the top, like cloth in the wind
+      const wall = stage.add(fence(new Sketch(), count, 1.12, 0.16, (n) => 0.52 + 0.16 * Math.sin((n / count) * Math.PI * 10), [[JADE, 1, 0, 0.6, 0.08], [MINT, 0.5, 0, 0.8, 0]]), undefined, 1);
+      // Gusts that taper, at three heights: a dark edge, the body and a light heart
+      const gusts = [[1.22, 0.24, 0], [1.3, 0.62, 2.1], [1.12, 1, 4.2]].map(([r, y, from], i) => {
+        const s = new Sketch();
+        for (const [wide, out, color] of stage.light ? ([[0.05, 0.004, MINT]] as const) : ([[0.085, 0, INK], [0.06, 0.006, i === 1 ? GOLD : JADE], [0.024, 0.012, '#f2fff8']] as const)) {
+          const arc = Array.from({ length: 23 }, (_, n): Point => { const a = from + (n / 22) * Math.PI * 1.25; return [Math.cos(a) * (r + out), y + (n / 22) * 0.16, Math.sin(a) * (r + out)]; });
+          s.ribbon(arc, (f) => wide * Math.sin(Math.PI * (0.06 + f * 0.9)) ** 0.8, [0, 1, 0], color, (f) => 0.35 + 0.65 * f);
+        }
+        return stage.add(s, undefined, 2 + i * 0.1);
+      });
+      const lane = stage.add(new Sketch().arc([0, FLOOR, 0], 0.55, 1.12, 0, Math.PI * 2, 36, JADE, [0, 0.55]).arc([0, FLOOR + 0.002, 0], 1.12, 1.18, 0, Math.PI * 2, 36, '#f2fff8', [1, 1]), undefined, -2);
+      return (k) => {
+        const open = pop(k, 0.24, 0.46);
+        const here = beat(k, 0.24, 0.34, 0.82, 0.99);
+        for (const mesh of [wall, lane, ...gusts]) {
+          mesh.visible = here > 0;
+          mesh.material.opacity = here;
+          mesh.scale.set(0.4 + open * 0.6, Math.max(0.001, open), 0.4 + open * 0.6);
+        }
+        wall.rotation.y = -k * 2.4;
+        gusts.forEach((mesh, i) => (mesh.rotation.y = -k * (9 + i * 2)));
+      };
+    },
+  },
+
+  // Voz de Antes: the shell rises singing over her head, the voice floats across note by note, and the most hurt ally gets it back as life
+  nalu: {
+    pose(rig, k) {
+      const call = beat(k, 0.02, 0.12, 0.18, 0.28);
+      const sing = beat(k, 0.16, 0.34, 0.74, 0.96);
+      const [shell] = rig.hands ?? [];
+      if (shell) {
+        shell.position.y += 1.36 * sing;
+        shell.position.z -= 0.34 * sing;
+        // The wide end is the mouth of the shell: it opens upwards
+        shell.rotation.z += 0.62 * sing + Math.sin(k * 44) * 0.05 * sing;
+        shell.rotation.y += Math.sin(k * 12) * 0.2 * sing;
+        shell.scale.multiplyScalar(1 + 0.25 * sing);
+      }
+      rig.body.scale.y *= 1 - 0.09 * call + 0.03 * sing;
+      rig.body.scale.x *= 1 + 0.04 * call;
+      if (rig.head) {
+        rig.head.rotation.x += 0.16 * call - 0.3 * sing;
+        rig.head.rotation.z += Math.sin(k * 22) * 0.07 * sing;
+      }
+      rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 1 : -1) * (0.34 + Math.sin(k * 44) * 0.14) * sing));
+      rig.tails?.forEach((tail) => (tail.rotation.x -= 0.2 * sing + Math.sin(k * 30) * 0.12 * sing));
+    },
+    build(stage) {
+      const { x, z } = stage.reach;
+      const [DEEP, AQUA, PALE, GOLD, INK] = ['#1747ee', '#38d6ff', '#e6fcff', '#ffcf3a', '#0b1f66'];
+      const from: Point = [0.12, 1.82, 0.42];
+      const way = new THREE.CatmullRomCurve3([from, [x * 0.3 + 0.1, 2.3, z * 0.3 + 0.36], [x * 0.75, 2.2, z * 0.75 + 0.34], [x, 1.72, z + 0.34]].map(([px, py, pz]) => new THREE.Vector3(px, py, pz)));
+      // The tune she sings: a ribbon of water, dark edge first
+      const STEPS = 48;
+      const line = way.getPoints(STEPS).map((p, i): Point => [p.x, p.y + Math.sin(i * 0.42) * 0.07, p.z - 0.08]);
+      const layers = stage.light ? ([[0.05, AQUA]] as const) : ([[0.075, DEEP], [0.05, AQUA], [0.016, PALE]] as const);
+      const tune = layers.map(([wide, color], i) => stage.add(new Sketch().ribbon(line.map(([px, py, pz]): Point => [px, py, pz + i * 0.004]), (f) => wide * (0.5 + 0.5 * Math.sin(f * Math.PI)), [0.2, 0.98, 0], color, () => (i ? 0.95 : 0.8)), undefined, 2 + i * 0.1));
+      const note = (color: string): Sketch => {
+        const s = new Sketch();
+        for (const [grow, dz, tone] of [[0.026, 0, INK], [0, 0.004, color]] as const) {
+          s.arc([-0.05, -0.1, dz], 0, 0.075 + grow, 0, Math.PI * 2, 14, tone, [1, 1], false);
+          s.leaf([-0.006 - grow, -0.1, dz], [0.026 + grow, -0.1, dz], [0.026 + grow, 0.16 + grow, dz], tone).leaf([-0.006 - grow, -0.1, dz], [0.026 + grow, 0.16 + grow, dz], [-0.006 - grow, 0.16 + grow, dz], tone);
+          s.leaf([0.01, 0.06 - grow * 1.4, dz], [0.14 + grow * 1.5, 0.03 - grow, dz], [0.01, 0.16 + grow, dz], tone);
+        }
+        return s;
+      };
+      const notes = [GOLD, PALE, AQUA, GOLD, PALE].map((color, i) => stage.add(note(color), undefined, 5 + i * 0.1));
+      const waves = [0, 1, 2].map(() => stage.add(new Sketch().arc([0, 0, 0], 0.24, 0.29, 0, Math.PI * 2, 26, PALE, [1, 1], false).arc([0, 0, -0.004], 0.2, 0.33, 0, Math.PI * 2, 26, DEEP, [0.6, 0.6], false), undefined, 1));
+      // What comes back: a heart over whoever was hurt the most
+      const drawn = new Sketch();
+      for (const [grow, dz, tone] of [[0.034, 0, INK], [0, 0.004, '#ff5f8f']] as const) {
+        for (const side of [-1, 1]) drawn.arc([side * 0.088, 0.05, dz], 0, 0.112 + grow, 0, Math.PI * 2, 18, tone, [1, 1], false);
+        drawn.leaf([-0.182 - grow, -0.004, dz], [0, -0.22 - grow * 1.4, dz], [0.182 + grow, -0.004, dz], tone);
+        drawn.leaf([-0.182 - grow, -0.006, dz], [0.182 + grow, -0.006, dz], [0, 0.08, dz], tone);
+      }
+      drawn.arc([-0.1, 0.085, 0.008], 0, 0.034, 0, Math.PI * 2, 10, '#ffe3ec', [1, 1], false);
+      const heart = stage.add(drawn, undefined, 7);
+      const tide = stage.add(fence(new Sketch(), stage.light ? 16 : 28, 0.6, 0.06, (n) => (n % 2 ? 0.3 : 0.44), [[AQUA, 1, 0, 0.6, 0.05], [PALE, 0.45, 0, 0.8, 0]]), undefined, 0);
+      const pool = stage.add(new Sketch().arc([0, FLOOR, 0], 0, 0.62, 0, Math.PI * 2, 30, AQUA, [0.2, 0.65]).arc([0, FLOOR + 0.002, 0], 0.62, 0.69, 0, Math.PI * 2, 30, PALE, [1, 1]), undefined, -2);
+      for (const mesh of [tide, pool]) mesh.position.set(x, 0, z);
+      return (k) => {
+        const sung = Math.round(rise(k, 0.28, 0.54) * STEPS) * 12;
+        for (const mesh of tune) {
+          mesh.visible = sung > 0;
+          mesh.geometry.setDrawRange(0, sung);
+          mesh.material.opacity = 1 - rise(k, 0.76, 0.92);
+        }
+        waves.forEach((mesh, i) => {
+          const f = rise(k, 0.26 + i * 0.13, 0.46 + i * 0.13);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(...from);
+          mesh.scale.setScalar(0.6 + f * 1.6);
+          mesh.material.opacity = 1 - f;
+        });
+        notes.forEach((mesh, i) => {
+          const f = rise(k, 0.3 + i * 0.05, 0.62 + i * 0.05);
+          const at = way.getPoint(f);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(at.x, at.y + Math.sin(f * 14 + i * 2) * 0.09 + 0.05, at.z + 0.04);
+          mesh.rotation.z = Math.sin(f * 10 + i) * 0.3;
+          mesh.scale.setScalar(Math.max(0.001, pop(f, 0, 0.2) * (1.1 - 0.5 * rise(f, 0.82, 1))));
+        });
+        const back = beat(k, 0.5, 0.58, 0.88, 0.99);
+        heart.visible = tide.visible = pool.visible = back > 0;
+        heart.position.set(x, 1.84 + rise(k, 0.5, 0.95) * 0.16, z + 0.36);
+        heart.scale.setScalar(Math.max(0.001, pop(k, 0.5, 0.62) * (1.2 + 0.12 * Math.sin(k * 50)) * (1 - rise(k, 0.9, 0.99))));
+        const spread = rise(k, 0.5, 0.7);
+        for (const mesh of [tide, pool]) {
+          mesh.material.opacity = back;
+          mesh.scale.set(0.5 + spread * 0.5, Math.max(0.001, pop(k, 0.5, 0.66)), 0.5 + spread * 0.5);
+        }
+        tide.rotation.y = k * 3;
+      };
+    },
+  },
+
+  // Curva de Eco: he listens, lets go, and the curve comes back; only the way home cracks what it meets
+  vico: {
+    pose(rig, k) {
+      const wind = beat(k, 0, 0.1, 0.14, 0.22);
+      const listen = beat(k, 0.18, 0.28, 0.62, 0.74);
+      const caught = hop01(k, 0.72, 0.9);
+      const [toy] = rig.hands ?? [];
+      if (toy) {
+        const [x, z] = ECHO(rise(k, 0.14, 0.76));
+        const out = beat(k, 0.14, 0.24, 0.66, 0.76);
+        toy.position.x += x;
+        toy.position.y += 0.62 * out;
+        toy.position.z += z;
+        toy.rotation.x -= 1.05 * out;
+        toy.rotation.z += rise(k, 0.14, 0.76) * Math.PI * 12;
+        toy.scale.multiplyScalar(1 + 0.75 * out);
+      }
+      rig.body.rotation.y += 0.55 * wind - 0.4 * hop01(k, 0.14, 0.3);
+      rig.body.rotation.x += 0.1 * wind - 0.16 * hop01(k, 0.14, 0.34);
+      rig.body.position.y += 0.14 * listen + 0.12 * caught;
+      const flap = Math.sin(k * 60) * 0.3 * listen + 0.5 * caught;
+      if (rig.leftWing) rig.leftWing.rotation.y += flap;
+      if (rig.rightWing) rig.rightWing.rotation.y -= flap;
+      if (rig.head) rig.head.rotation.z += 0.2 * listen;
+      rig.ears?.forEach((ear, i) => {
+        ear.rotation.z += (i ? 1 : -1) * 0.16 * listen;
+        ear.scale.setScalar(1 + 0.12 * listen);
+      });
+    },
+    build(stage) {
+      const [VIOLET, PINK, GOLD, PALE, INK] = ['#8a3df0', '#ff6ad5', '#ffcf14', '#fff6c8', '#2a0f52'];
+      // The curve in the air: violet on the way out, gold on the way back
+      const N = 28;
+      const half = (from: number): Point[] => Array.from({ length: N + 1 }, (_, i) => { const [x, z] = ECHO(from + (i / N) * 0.5); return [x, 0.9, z + 0.24]; });
+      const strip = (from: number, color: string, heart: string) => ([[0.24, 0, INK], [0.17, 0.006, color], [0.06, 0.012, heart]] as const).slice(stage.light ? 1 : 0, stage.light ? 2 : 3)
+        .map(([wide, up, tone]) => stage.add(new Sketch().ribbon(half(from).map(([x, y, z]): Point => [x, y + up, z]), (f) => wide * (0.25 + 0.75 * f), [0, 1, 0], tone, (f) => 0.25 + 0.75 * f), undefined, 1 + up * 50));
+      const [away, home] = [strip(0, VIOLET, '#e6c8ff'), strip(0.5, GOLD, PALE)];
+      // Wound to be read from above and from behind
+      for (const mesh of [...away, ...home]) mesh.material.side = THREE.DoubleSide;
+      // What he hears: rings that open at the far end of the curve and come to his ears
+      const echo = new Sketch().arc([0, 0, 0], 0.27, 0.33, 0, Math.PI * 2, 28, PINK, [1, 1], false).arc([0, 0, -0.004], 0.24, 0.36, 0, Math.PI * 2, 28, INK, [0.5, 0.5], false);
+      const rings = [0, 1, 2, 3].map(() => stage.add(echo, undefined, 3));
+      const crack = stage.add(star(star(star(new Sketch(), [0, 0, 0], 0.72, 0.24, 8, INK, 1, (i) => (i % 2 ? 0.7 : 1)), [0, 0, 0.004], 0.62, 0.18, 8, GOLD, 1, (i) => (i % 2 ? 0.7 : 1)), [0, 0, 0.008], 0.34, 0.1, 8, '#ffffff', 1, (i) => (i % 2 ? 0.7 : 1)), undefined, 6);
+      const shards = [0, 1, 2, 3, 4].map((i) => stage.add(new Sketch().leaf([-0.09, 0, 0], [0.09, 0.03, 0], [0.01, 0.17, 0], INK).leaf([-0.06, 0.016, 0.004], [0.062, 0.04, 0.004], [0.008, 0.135, 0.004], i % 2 ? PINK : PALE), undefined, 7));
+      const floor = stage.add(new Sketch().arc([0, FLOOR, 0], 0.4, 0.78, 0, Math.PI * 2, 30, VIOLET, [0, 0.55]).arc([0, FLOOR, 0], 0.78, 0.84, 0, Math.PI * 2, 30, PINK, [1, 1]), undefined, -2);
+      return (k) => {
+        const q = rise(k, 0.14, 0.76);
+        const show = (list: typeof away, from: number, gone: number): void => list.forEach((mesh) => {
+          const count = Math.round(THREE.MathUtils.clamp((q - from) * 2, 0, 1) * N) * 12;
+          mesh.visible = count > 0;
+          mesh.geometry.setDrawRange(0, count);
+          mesh.material.opacity = 1 - rise(k, gone, gone + 0.18);
+        });
+        show(away, 0, 0.56);
+        show(home, 0.5, 0.78);
+        rings.forEach((mesh, i) => {
+          const f = rise(k, 0.3 + i * 0.07, 0.62 + i * 0.07);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(0, 0.95 + f * 0.32, -1.9 + f * 2.2);
+          mesh.scale.setScalar(1.7 - f * 0.9);
+          mesh.material.opacity = Math.sin(f * Math.PI);
+        });
+        crack.visible = k > 0.44 && k < 0.78;
+        crack.position.set(-0.12, 1, -2.05);
+        crack.scale.setScalar(Math.max(0.001, pop(k, 0.44, 0.54)));
+        crack.rotation.z = k * 1.5;
+        crack.material.opacity = 1 - rise(k, 0.64, 0.8);
+        shards.forEach((mesh, i) => {
+          const f = rise(k, 0.46, 0.76);
+          const a = (i / 5) * Math.PI * 2 + 0.5;
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(-0.12 + Math.cos(a) * f * 0.85, 1 + Math.sin(a) * f * 0.7 - f * f * 0.3, -2.02);
+          mesh.rotation.z = a + f * 5;
+          mesh.material.opacity = 1 - rise(f, 0.6, 1);
+        });
+        floor.scale.setScalar(0.6 + rise(k, 0, 0.2) * 0.3 + rise(k, 0.72, 0.9) * 0.4);
+        floor.material.opacity = beat(k, 0, 0.08, 0.2, 0.34) + beat(k, 0.72, 0.77, 0.84, 0.98);
+      };
+    },
+  },
+
+  // Pedra de Tabela: she pulls back, the pebble strikes one, banks off it and strikes the other
+  tuca: {
+    pose(rig, k) {
+      const pull = beat(k, 0.02, 0.16, 0.24, 0.3);
+      const loose = hop01(k, 0.26, 0.48);
+      const proud = beat(k, 0.62, 0.7, 0.82, 0.96);
+      const [right, left] = rig.arms ?? [];
+      if (left) {
+        left.rotation.x -= 0.55 * pull + 0.3 * loose;
+        left.rotation.z += 0.25 * pull;
+      }
+      if (right) {
+        right.rotation.x += 0.7 * pull;
+        right.rotation.z -= 1.1 * loose + 1.2 * proud;
+      }
+      rig.body.rotation.y -= 0.35 * pull - 0.25 * loose;
+      rig.body.rotation.x += 0.14 * pull - 0.12 * loose;
+      rig.body.position.z += 0.12 * pull;
+      rig.body.position.y += 0.1 * loose + 0.14 * hop01(k, 0.62, 0.78);
+      rig.body.scale.y *= 1 - 0.07 * pull;
+      if (rig.head) rig.head.rotation.x -= 0.1 * pull + 0.16 * proud;
+      rig.ears?.forEach((ear) => (ear.rotation.x += 0.3 * pull - 0.4 * loose + Math.sin(k * 50) * 0.08 * loose));
+      rig.tails?.forEach((tail) => (tail.rotation.x -= 0.4 * loose));
+    },
+    build(stage) {
+      const [LIME, GOLD, PALE, INK] = ['#a6ec1e', '#ffc118', '#fbffe0', '#17351a'];
+      // Hand, first foe, second foe, and off it goes
+      const STOPS: readonly Point[] = [[0.32, 0.85, 0.2], [-0.3, 1, -2], [0.9, 1.02, -1.85], [1.1, 1.9, -1.1]];
+      const TIMES = [0.26, 0.42, 0.6, 0.78];
+      const legs = [0, 1, 2].map((leg) => {
+        const [a, b] = [STOPS[leg], STOPS[leg + 1]];
+        const line = (up: number): Point[] => Array.from({ length: 13 }, (_, i) => { const f = i / 12; return [lerp(a[0], b[0], f), lerp(a[1], b[1], f) + Math.sin(f * Math.PI) * (leg ? 0.3 : 0.16) + up, lerp(a[2], b[2], f)]; });
+        const layers = ([[0.13, 0, INK], [0.085, 0.004, leg === 1 ? GOLD : LIME], [0.03, 0.008, PALE]] as const).slice(stage.light ? 1 : 0, stage.light ? 2 : 3);
+        return layers.map(([wide, up, tone]) => { const mesh = stage.add(new Sketch().ribbon(line(up), (f) => wide * (0.2 + 0.8 * f), [0, 1, 0], tone, (f) => (leg === 2 ? 1 - f : 0.25 + 0.75 * f)), undefined, 1 + up * 50); mesh.material.side = THREE.DoubleSide; return mesh; });
+      });
+      const pebble = stage.add(new Sketch().arc([0, 0, 0], 0, 0.125, 0, Math.PI * 2, 18, INK, [1, 1], false).arc([0, 0, 0.004], 0, 0.1, 0, Math.PI * 2, 18, GOLD, [1, 1], false).arc([-0.03, 0.035, 0.008], 0, 0.034, 0, Math.PI * 2, 10, PALE, [1, 1], false), undefined, 6);
+      const burst = star(star(star(new Sketch(), [0, 0, 0], 0.56, 0.2, 7, INK, 1), [0, 0, 0.004], 0.47, 0.15, 7, LIME, 1), [0, 0, 0.008], 0.26, 0.09, 7, PALE, 1);
+      const hits = [1, 2].map((i) => { const mesh = stage.add(burst, undefined, 5); mesh.position.set(STOPS[i][0], STOPS[i][1], STOPS[i][2] + 0.1); return mesh; });
+      const leaves = [0, 1, 2, 3, 4, 5].map((i) => stage.add(broadLeaf(new Sketch(), [0, 0, 0], 0.26, 0.08, i % 2 ? 0.2 : -0.2, ['#17451a', i % 2 ? '#6cc81f' : LIME, '#dcff8a', '#3f8a1c']), undefined, 4));
+      const floor = stage.add(new Sketch().arc([0, FLOOR, 0], 0.4, 0.74, 0, Math.PI * 2, 30, LIME, [0, 0.6]).arc([0, FLOOR, 0], 0.74, 0.8, 0, Math.PI * 2, 30, GOLD, [1, 1]), undefined, -2);
+      return (k) => {
+        legs.forEach((list, i) => list.forEach((mesh) => {
+          const count = Math.round(THREE.MathUtils.clamp((k - TIMES[i]) / (TIMES[i + 1] - TIMES[i]), 0, 1) * 12) * 12;
+          mesh.visible = count > 0;
+          mesh.geometry.setDrawRange(0, count);
+          mesh.material.opacity = 1 - rise(k, TIMES[i + 1] + 0.06, TIMES[i + 1] + 0.2);
+        }));
+        const leg = k < TIMES[1] ? 0 : k < TIMES[2] ? 1 : 2;
+        const f = THREE.MathUtils.clamp((k - TIMES[leg]) / (TIMES[leg + 1] - TIMES[leg]), 0, 1);
+        const [a, b] = [STOPS[leg], STOPS[leg + 1]];
+        pebble.visible = k > TIMES[0] && k < TIMES[3];
+        pebble.position.set(lerp(a[0], b[0], f), lerp(a[1], b[1], f) + Math.sin(f * Math.PI) * (leg ? 0.3 : 0.16), lerp(a[2], b[2], f) + 0.03);
+        pebble.rotation.z = -k * 30;
+        pebble.material.opacity = 1 - rise(k, 0.7, 0.78);
+        hits.forEach((mesh, i) => {
+          const at = TIMES[i + 1];
+          mesh.visible = k > at - 0.01 && k < at + 0.24;
+          mesh.scale.setScalar(Math.max(0.001, pop(k, at - 0.01, at + 0.08) * (i ? 1.2 : 1)));
+          mesh.rotation.z = k * 2 + i;
+          mesh.material.opacity = 1 - rise(k, at + 0.1, at + 0.24);
+        });
+        leaves.forEach((mesh, i) => {
+          const at = TIMES[1 + (i % 2)];
+          const q = rise(k, at, at + 0.3);
+          const [x, y, z] = STOPS[1 + (i % 2)];
+          const angle = i * 1.05 + 0.4;
+          mesh.visible = q > 0 && q < 1;
+          mesh.position.set(x + Math.cos(angle) * q * 0.7, y + Math.sin(angle) * q * 0.5 - q * q * 0.35, z + 0.16);
+          mesh.rotation.z = angle + q * 4;
+          mesh.material.opacity = 1 - rise(q, 0.7, 1);
+        });
+        floor.scale.setScalar(0.6 + rise(k, 0, 0.22) * 0.5);
+        floor.material.opacity = beat(k, 0, 0.08, 0.3, 0.5);
+      };
+    },
+  },
+
+  // Polos Trocados: the magnet leaps on the nearest foe, bolts and nails fly to it, and it lets go with a jolt
+  fito: {
+    pose(rig, k) {
+      const wind = beat(k, 0, 0.1, 0.14, 0.2);
+      const pullBack = beat(k, 0.2, 0.32, 0.66, 0.78);
+      const caught = hop01(k, 0.78, 0.94);
+      const [toy] = rig.hands ?? [];
+      if (toy) {
+        const away = beat(k, 0.12, 0.24, 0.68, 0.8);
+        toy.position.y += 0.62 * away + 0.35 * Math.sin(away * Math.PI);
+        toy.position.z -= 2.1 * away;
+        toy.rotation.z += rise(k, 0.12, 0.26) * Math.PI * 2 + rise(k, 0.68, 0.82) * Math.PI * 2 + Math.sin(k * 90) * 0.12 * away;
+        toy.scale.multiplyScalar(1 + 0.8 * away);
+      }
+      rig.body.scale.y *= 1 - 0.12 * wind + 0.05 * pullBack;
+      rig.body.rotation.x += 0.16 * wind - 0.14 * pullBack;
+      // Leans back, digging the big feet in, as if on a rope
+      rig.body.position.z += 0.12 * pullBack + Math.sin(k * 80) * 0.012 * pullBack;
+      rig.body.position.y += 0.18 * hop01(k, 0.1, 0.24) + 0.12 * caught;
+      if (rig.arms?.[0]) rig.arms[0].rotation.x -= 0.9 * hop01(k, 0.08, 0.24) + 0.45 * pullBack;
+      if (rig.head) rig.head.rotation.x -= 0.1 * pullBack;
+      rig.ears?.forEach((ear, i) => {
+        ear.rotation.x += 0.3 * wind - 0.35 * pullBack;
+        ear.rotation.z += (i ? 1 : -1) * Math.sin(k * 70) * 0.06 * pullBack;
+      });
+      rig.tails?.forEach((tail) => (tail.rotation.z += 0.35 * pullBack));
+    },
+    build(stage) {
+      const [CYAN, GOLD, PALE, INK] = ['#38dcff', '#ffcf1f', '#f2feff', '#15245e'];
+      const FOE: Point = [0, 1.02, -1.95];
+      // Field lines bowing from pole to pole
+      const field = new Sketch();
+      for (const [r, wide] of [[0.34, 0.055], [0.52, 0.045], [0.7, 0.035]] as const) for (const side of [-1, 1]) {
+        const arc = (grow: number): Point[] => Array.from({ length: 15 }, (_, i) => { const a = -1.25 + (i / 14) * 2.5; return [side * Math.cos(a) * r * 0.9, Math.sin(a) * r, grow]; });
+        if (!stage.light) field.ribbon(arc(0), (f) => (wide + 0.035) * Math.sin(Math.PI * (0.08 + f * 0.84)), [side, 0.3, 0], INK, () => 0.8);
+        field.ribbon(arc(0.005), (f) => wide * Math.sin(Math.PI * (0.08 + f * 0.84)), [side, 0.3, 0], r > 0.5 ? CYAN : GOLD, () => 1);
+      }
+      const lines = stage.add(field, undefined, 2);
+      lines.material.side = THREE.DoubleSide;
+      lines.position.set(...FOE);
+      // A trail for the leap, there and back
+      const way = Array.from({ length: 17 }, (_, i): Point => { const f = i / 16; return [0, 0.45 + f * 0.6 + Math.sin(f * Math.PI) * 0.42, 0.2 - f * 2.1]; });
+      const cord = stage.add(new Sketch().ribbon(way, (f) => 0.15 * (0.3 + f * 0.7), [1, 0, 0], INK, (f) => 0.2 + f * 0.6).ribbon(way.map(([x, y, z]): Point => [x, y + 0.006, z + 0.006]), (f) => 0.09 * (0.3 + f * 0.7), [1, 0, 0], CYAN, (f) => 0.3 + f * 0.7), undefined, 1);
+      cord.material.side = THREE.DoubleSide;
+      // Scrap that comes flying: nuts, nails and washers
+      const scrap = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+        const s = new Sketch();
+        for (const [grow, z, tone] of [[0.022, 0, INK], [0, 0.004, i % 2 ? '#d7e4f5' : GOLD]] as const) {
+          if (i % 3 === 0) s.arc([0, 0, z], 0.045 - grow, 0.095 + grow, 0, Math.PI * 2, 6, tone, [1, 1], false);
+          else if (i % 3 === 1) s.leaf([-0.026 - grow, 0.1, z], [0, -0.15 - grow * 2, z], [0.026 + grow, 0.1, z], tone).leaf([-0.075 - grow, 0.1 - grow, z], [0.075 + grow, 0.1 - grow, z], [0, 0.15 + grow, z], tone);
+          else s.arc([0, 0, z], 0.035 - grow, 0.08 + grow, 0, Math.PI * 2, 16, tone, [1, 1], false);
+        }
+        return stage.add(s, undefined, 5);
+      });
+      // Three jolts, the last one the biggest
+      const jolt = star(star(star(new Sketch(), [0, 0, 0], 0.7, 0.24, 9, INK, 1, (i) => (i % 2 ? 0.72 : 1)), [0, 0, 0.004], 0.6, 0.18, 9, CYAN, 1, (i) => (i % 2 ? 0.72 : 1)), [0, 0, 0.008], 0.34, 0.12, 9, PALE, 1, (i) => (i % 2 ? 0.72 : 1));
+      const jolts = [0, 1, 2].map(() => stage.add(jolt, undefined, 4));
+      const bolts = [0, 1, 2, 3].map((i) => stage.add(lightning(new Sketch(), [[0, 0.22, 0], [0.1, 0.42, 0], [-0.06, 0.56, 0], [0.05, 0.86, 0]], 0.055, [1, 0, 0], { ink: INK, color: i % 2 ? GOLD : CYAN }), undefined, 6));
+      const pad = stage.add(new Sketch().arc([0, FLOOR, 0], 0.4, 0.74, 0, Math.PI * 2, 30, CYAN, [0, 0.6]).arc([0, FLOOR, 0], 0.74, 0.8, 0, Math.PI * 2, 30, GOLD, [1, 1]), undefined, -2);
+      return (k) => {
+        const held = beat(k, 0.22, 0.3, 0.64, 0.72);
+        lines.visible = held > 0;
+        lines.scale.setScalar(0.85 + 0.25 * Math.sin(k * 40) ** 2);
+        lines.material.opacity = held;
+        const run = Math.round(rise(k, 0.12, 0.26) * 16) * 24;
+        cord.visible = run > 0;
+        cord.material.opacity = 1 - rise(k, 0.3, 0.46) + beat(k, 0.66, 0.7, 0.76, 0.86);
+        scrap.forEach((mesh, i) => {
+          const f = rise(k, 0.24 + i * 0.035, 0.44 + i * 0.035);
+          const burst = rise(k, 0.66, 0.9);
+          const a = i * 2.4;
+          const far = f < 1 ? 1.5 * (1 - f) + 0.22 : 0.22 + burst * 1.1;
+          mesh.visible = f > 0 && burst < 1;
+          mesh.position.set(FOE[0] + Math.cos(a) * far, FOE[1] + Math.sin(a) * far * 0.75 - burst * burst * 0.5, FOE[2] + 0.12);
+          mesh.rotation.z = a + f * 4 + burst * 7;
+          mesh.material.opacity = Math.min(1, f * 4) * (1 - rise(burst, 0.6, 1));
+        });
+        jolts.forEach((mesh, i) => {
+          const at = [0.24, 0.46, 0.66][i];
+          mesh.visible = k > at && k < at + 0.22;
+          mesh.position.set(FOE[0], FOE[1], FOE[2] + 0.08 + i * 0.01);
+          mesh.scale.setScalar(Math.max(0.001, pop(k, at, at + 0.08) * [0.7, 0.8, 1.25][i]));
+          mesh.rotation.z = i * 0.6 + k;
+          mesh.material.opacity = 1 - rise(k, at + 0.1, at + 0.22);
+        });
+        bolts.forEach((mesh, i) => {
+          const at = 0.46 + (i % 2) * 0.2;
+          mesh.visible = k > at && k < at + 0.18;
+          mesh.position.set(FOE[0], FOE[1], FOE[2] + 0.14);
+          mesh.rotation.z = i * 1.57 + 0.6;
+          mesh.material.opacity = 1 - rise(k, at + 0.08, at + 0.18);
+        });
+        pad.scale.setScalar(0.6 + rise(k, 0, 0.18) * 0.5);
+        pad.material.opacity = beat(k, 0, 0.08, 0.2, 0.36) + beat(k, 0.76, 0.8, 0.86, 0.98);
       };
     },
   },
@@ -1814,6 +2357,61 @@ export const ARRIVAL = 1.5;
 
 /** The two guardians never cast: their moment is stepping out of the portal */
 const ARRIVALS: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
+  // Alba surfaces, the lamp comes on, and its beam goes once round the group. The light it leaves on the floor is the shield.
+  alba: {
+    pose(rig, k) {
+      const under = 1 - rise(k, 0, 0.26);
+      const settle = Math.sin(rise(k, 0.2, 0.62) * Math.PI * 2) * (1 - rise(k, 0.3, 0.7));
+      rig.body.position.y += -0.34 * under + 0.12 * settle + 0.1 * beat(k, 0.3, 0.42, 0.72, 0.95);
+      rig.body.rotation.x -= 0.42 * hop01(k, 0, 0.36) - 0.12 * hop01(k, 0.36, 0.56);
+      const open = beat(k, 0.14, 0.32, 0.7, 0.95);
+      rig.arms?.forEach((fin, i) => (fin.rotation.z += (i ? 1 : -1) * (0.62 * open + 0.16 * Math.sin(k * 26) * open)));
+      rig.tails?.forEach((tail) => (tail.rotation.x += 0.5 * hop01(k, 0.1, 0.32) - 0.4 * hop01(k, 0.32, 0.5)));
+    },
+    build(stage) {
+      const [PALE, AQUA, INK] = ['#fffbe0', '#35d8ff', '#0a2a7a'];
+      const LAMP = 1.27;
+      const beam = new Sketch();
+      // Two beams back to back, wide and fading, each a flat fan and an upright one so it is there from any side
+      for (const side of [1, -1]) for (const [wide, color, a] of [[0.5, '#ffe27a', 0.55], [0.24, PALE, 0.9]] as const) {
+        beam.leaf([side * 0.12, 0, 0], [side * 2.3, -0.62, wide], [side * 2.3, -0.62, -wide], color, [a, 0, 0]);
+        beam.leaf([side * 0.12, 0, 0], [side * 2.3, -0.62 + wide * 0.6, 0], [side * 2.3, -0.62 - wide * 0.6, 0], color, [a, 0, 0]);
+      }
+      const light = stage.add(beam, undefined, 3);
+      const halo = new Sketch().arc([0, 0, 0], 0, 0.62, 0, Math.PI * 2, 26, '#ffe27a', [0.95, 0], false);
+      star(halo, [0, 0, 0.004], 0.5, 0.1, 8, PALE, 0.9, (i) => (i % 2 ? 0.6 : 1));
+      const glow = stage.add(halo, undefined, 4);
+      // The wave she comes up with, and the pool of light that stays
+      const wave = stage.add(fence(new Sketch(), stage.light ? 20 : 32, 0.72, 0.5, (n) => (n % 2 ? 0.2 : 0.36), [['#1a6cf0', 1, 0, 0.85, 0.2], ['#d8f8ff', 0.5, 0, 0.8, 0]]), undefined, 1);
+      const pool = stage.add(new Sketch().arc([0, FLOOR, 0], 0, 1.1, 0, Math.PI * 2, 36, '#ffe89a', [0.75, 0.3]).arc([0, FLOOR + 0.002, 0], 1.1, 1.17, 0, Math.PI * 2, 36, AQUA, [1, 1]).arc([0, FLOOR + 0.001, 0], 1.17, 1.21, 0, Math.PI * 2, 36, INK, [0.7, 0.7]), undefined, -2);
+      const guard = stage.add(fence(new Sketch(), stage.light ? 20 : 32, 1.12, 0.08, (n) => (n % 2 ? 0.42 : 0.56), [[AQUA, 1, 0, 0.55, 0.06], [PALE, 0.45, 0, 0.7, 0]]), undefined, 0);
+      return (k) => {
+        const splash = rise(k, 0.02, 0.4);
+        wave.visible = splash < 1;
+        wave.scale.set(0.6 + splash * 1.2, Math.max(0.001, Math.sin(splash * Math.PI) * 1.3), 0.6 + splash * 1.2);
+        wave.material.opacity = 1 - rise(splash, 0.6, 1);
+        const lit = beat(k, 0.3, 0.4, 0.82, 0.97);
+        const float = 0.12 * beat(k, 0.3, 0.42, 0.72, 0.95) + 0.05;
+        for (const mesh of [light, glow]) {
+          mesh.visible = lit > 0;
+          mesh.material.opacity = lit;
+        }
+        light.position.set(0, LAMP + float, -0.08);
+        light.rotation.y = 0.5 - rise(k, 0.34, 0.86) * Math.PI * 1.5;
+        glow.position.set(0, LAMP + float, 0.1);
+        glow.scale.setScalar(0.7 + 0.4 * pop(k, 0.3, 0.42) + 0.06 * Math.sin(k * 40));
+        glow.rotation.z = k * 1.4;
+        const spread = rise(k, 0.4, 0.68);
+        const stay = beat(k, 0.4, 0.5, 0.84, 0.99);
+        for (const mesh of [pool, guard]) {
+          mesh.visible = stay > 0;
+          mesh.material.opacity = stay;
+          mesh.scale.set(0.5 + spread * 0.72, Math.max(0.001, pop(k, 0.42, 0.6)), 0.5 + spread * 0.72);
+        }
+      };
+    },
+  },
+
   // Kirion rears up, drives his hooves into the floor, and lightning branches out into a grove around the enemies.
   // What it takes from their guard comes back as a cold light around the team.
   kirion: {
@@ -2036,9 +2634,10 @@ export class SkillMove {
   private readonly move: Move;
   private readonly rig: AnimatedRig;
 
-  static for(id: CreatureVisualId | ComingHero, rig: AnimatedRig, light: boolean): SkillMove | null {
+  /** `ally` is the place in the world of whoever the technique is for */
+  static for(id: CreatureVisualId | ComingHero, rig: AnimatedRig, light: boolean, ally?: THREE.Vector3): SkillMove | null {
     const move = MOVES[id];
-    return move && rig.baked ? new SkillMove(move, rig, light) : null;
+    return move && rig.baked ? new SkillMove(move, rig, light, ally) : null;
   }
 
   /** A guardian stepping out of the portal, to be played along `ARRIVAL` */
@@ -2047,12 +2646,13 @@ export class SkillMove {
     return move && rig.baked ? new SkillMove(move, rig, light) : null;
   }
 
-  private constructor(move: Move, rig: AnimatedRig, light: boolean) {
+  private constructor(move: Move, rig: AnimatedRig, light: boolean, ally?: THREE.Vector3) {
     this.move = move;
     this.rig = rig;
-    const moving = [rig.body, rig.head, rig.leftWing, rig.rightWing, rig.halo, rig.orbiters, ...(rig.tails ?? []), ...(rig.ears ?? []), ...(rig.legs ?? []), ...(rig.arms ?? [])];
+    const moving = [rig.body, rig.head, rig.leftWing, rig.rightWing, rig.halo, rig.orbiters, ...(rig.tails ?? []), ...(rig.ears ?? []), ...(rig.legs ?? []), ...(rig.arms ?? []), ...(rig.hands ?? [])];
     this.home = moving.filter((node) => node !== undefined).map((node) => ({ node, position: node.position.clone(), rotation: node.rotation.clone(), scale: node.scale.clone() }));
-    this.stage = new Stage(light);
+    rig.root.updateMatrixWorld();
+    this.stage = new Stage(light, ally && rig.root.worldToLocal(ally.clone()).divide(rig.body.scale).setY(0));
     this.stage.root.scale.copy(rig.body.scale);
     rig.root.add(this.stage.root);
     this.show = move.build(this.stage, rig);
@@ -2069,7 +2669,8 @@ export class SkillMove {
 
   /** `k` runs from 0 to 1. Call after the resting motion of the same frame. */
   play(k: number, still: boolean): void {
-    if (!still) this.move.pose(this.rig, k);
+    if (still) this.stage.unfade();
+    else this.move.pose(this.rig, k);
     this.show(still ? HIGH_POINT : k);
     if (still) this.stage.fade(beat(k, 0, 0.12, 0.85, 1));
   }

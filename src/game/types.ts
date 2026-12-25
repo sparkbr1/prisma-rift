@@ -103,7 +103,11 @@ export type EnemyArchetype =
   | 'puffer_pearl'
   | 'boss_nauria'
   | 'bell_larva'
-  | 'boss_elia';
+  | 'boss_elia'
+  | 'letter_gull'
+  | 'cactus_sprout'
+  | 'mole_drill'
+  | 'boss_bruma';
 
 /** Variação de um mob padrão: mesmo modelo, outra cor e outro jeito de lutar. */
 export type MobVariant = 'veloz' | 'blindado' | 'explosivo' | 'gigante';
@@ -129,6 +133,10 @@ export interface StageRule {
   enemySpeedMult?: number;
   /** Área de perigo sobre um aliado a cada `every` segundos, sempre com aviso. */
   hazard?: { every: number; radius: number; warning: number; damage: number; color: string };
+  /** A cada tantos segundos: orbe com selo, flor com escudo, trem que um Elo desvia. */
+  letterEvery?: number;
+  bloomEvery?: number;
+  trainEvery?: number;
 }
 
 export interface StageDef {
@@ -259,7 +267,16 @@ export interface BattleEnemy {
   hitPower: number;
 }
 
-export type RiftOrbKind = 'prisma' | 'heal' | 'fury';
+export type RiftOrbKind = 'prisma' | 'heal' | 'fury' | 'letter';
+
+/** Flor do Jardim dos Sinais: dá escudo ao primeiro aliado que chegar nela. */
+export interface BloomPad {
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+}
 
 export interface RiftOrb {
   id: string;
@@ -317,6 +334,10 @@ export interface TelegraphZone {
   attackName?: string;
   /** Ao cair, quem atacou marca outro anel em outro lugar. */
   echo?: boolean;
+  /** Investida da Bitola: se não pegar ninguém, prende a broca. */
+  drill?: boolean;
+  /** Trem da fenda: um Elo desvia. */
+  train?: boolean;
 }
 
 export interface Projectile {

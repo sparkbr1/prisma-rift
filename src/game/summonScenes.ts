@@ -17,6 +17,15 @@ const put = (holder: THREE.Group, sketch: Sketch): THREE.Mesh<THREE.BufferGeomet
   return mesh;
 };
 
+/** The lit floor under the hero, which opens as it steps out */
+const floorRing = (holder: THREE.Group, inside: string, edge: string): ((emerged: number) => void) => {
+  const ring = put(holder, new Sketch().arc([0, 0.03, 0], 0, 1.06, 0, Math.PI * 2, 40, inside, [0.85, 0.5]).arc([0, 0.03, 0], 1.06, 1.13, 0, Math.PI * 2, 40, edge, [1, 1]));
+  return (emerged) => {
+    ring.scale.setScalar(0.8 + emerged * 0.3);
+    ring.material.opacity = 0.35 + emerged * 0.65;
+  };
+};
+
 export const SUMMON_SCENES: Partial<Record<CreatureVisualId | ComingHero, SummonScene>> = {
   // A grove of lightning grows behind Kirion, one tree at a time, under a cold storm ring
   kirion(holder) {
@@ -372,6 +381,405 @@ export const SUMMON_SCENES: Partial<Record<CreatureVisualId | ComingHero, Summon
         mesh.position.y = (y + total * fast) % 2.6;
         mesh.position.x = x + Math.sin(total * 1.8 + y * 5) * 0.06;
       }
+    };
+  },
+
+  // Lila's quilt: the night sky sewn patch by patch, with prisms hanging from it by a thread
+  lila(holder) {
+    const TONES = ['#5a2a9e', '#7a3fc4', '#4a2384', '#9358d6'] as const;
+    const quilt = new Sketch().arc([0, 1.6, -0.004], 0, 1.84, 0, Math.PI * 2, 48, '#ffd15a', [1, 1], false).arc([0, 1.6, 0], 0, 1.77, 0, Math.PI * 2, 48, '#2a1258', [1, 1], false);
+    const SIDE = 0.5;
+    for (let i = -3; i < 3; i++) for (let j = -3; j < 3; j++) {
+      const [x, y] = [(i + 0.5) * SIDE, (j + 0.5) * SIDE];
+      if (Math.hypot(x, y) > 1.38) continue;
+      const h = SIDE * 0.46;
+      const color = TONES[(((i * 3 + j * 5) % 4) + 4) % 4];
+      quilt.leaf([x - h, 1.6 + y - h, 0.004], [x + h, 1.6 + y - h, 0.004], [x + h, 1.6 + y + h, 0.004], color).leaf([x - h, 1.6 + y - h, 0.004], [x + h, 1.6 + y + h, 0.004], [x - h, 1.6 + y + h, 0.004], color);
+      if ((i + j) % 2 === 0) star(quilt, [x, 1.6 + y, 0.008], 0.12, 0.05, (i + 3) % 2 ? 4 : 5, '#ffe9a0', 0.95);
+    }
+    const back = put(holder, quilt);
+    back.position.z = -1.7;
+    // The seam all round, dash by dash, drawn as she arrives
+    const DASHES = 40;
+    const seam = new Sketch();
+    for (let i = 0; i < DASHES; i++) seam.arc([0, 1.6, 0], 1.62, 1.67, Math.PI / 2 - (i / DASHES) * Math.PI * 2, Math.PI / 2 - ((i + 0.6) / DASHES) * Math.PI * 2, 2, '#f0c8ff', [1, 1], false);
+    const stitches = put(holder, seam);
+    stitches.position.z = -1.68;
+    stitches.material.side = THREE.DoubleSide;
+    const pendants = ([[-1.15, 3.1, 0.95, 0], [1.15, 3.15, 1.2, 1], [-0.62, 3.35, 0.7, 2], [0.66, 3.35, 0.62, 3]] as const).map(([x, y, long, i]) => {
+      const s = new Sketch().leaf([-0.012, 0, 0], [0.012, 0, 0], [0.012, -long, 0], '#d88cff').leaf([-0.012, 0, 0], [0.012, -long, 0], [-0.012, -long, 0], '#d88cff');
+      star(s, [0, -long - 0.12, 0.002], 0.2, 0.11, 4, '#2a1258', 1);
+      star(s, [0, -long - 0.12, 0.006], 0.16, 0.085, 4, ['#ffcf2e', '#29d3ff', '#ff7ab8', '#7df0a8'][i], 1);
+      star(s, [0, -long - 0.09, 0.01], 0.07, 0.036, 4, '#fffbe8', 1);
+      const mesh = put(holder, s);
+      mesh.position.set(x, y, -1.2 - i * 0.05);
+      return mesh;
+    });
+    const ring = floorRing(holder, '#d8a0ff', '#ffd15a');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      back.material.opacity = here;
+      stitches.geometry.setDrawRange(0, Math.round((quiet ? 1 : Math.min(1, silhouette * 0.5 + emerged * 0.6)) * DASHES) * 12);
+      pendants.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.rotation.z = Math.sin(total * 1.1 + i * 1.4) * 0.12;
+      });
+      ring(emerged);
+    };
+  },
+
+  // Bule's tea house: seven drums in an arch, struck one after the other, and the steam going up between two lanterns
+  bule(holder) {
+    const back = put(holder, new Sketch().arc([0, 1.5, 0], 0, 1.86, 0, Math.PI * 2, 48, '#ffcf4a', [1, 1], false).arc([0, 1.5, 0.004], 0, 1.79, 0, Math.PI * 2, 48, '#7a1026', [1, 1], false).arc([0, 1.5, 0.008], 0, 1.3, 0, Math.PI * 2, 40, '#ff7a3a', [0.75, 0], false));
+    back.position.z = -1.75;
+    const skin = new Sketch().arc([0, 0, 0], 0, 0.27, 0, Math.PI * 2, 24, '#3a0d18', [1, 1], false).arc([0, 0, 0.004], 0, 0.245, 0, Math.PI * 2, 24, '#e01a3a', [1, 1], false).arc([0, 0, 0.008], 0, 0.185, 0, Math.PI * 2, 24, '#fff0cc', [1, 1], false);
+    for (let i = 0; i < 8; i++) skin.arc([Math.cos((i / 8) * Math.PI * 2) * 0.214, Math.sin((i / 8) * Math.PI * 2) * 0.214, 0.01], 0, 0.02, 0, Math.PI * 2, 8, '#ffcf4a', [1, 1], false);
+    // Three swirls, the mark painted on festival drums
+    for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; skin.arc([Math.cos(a) * 0.075, Math.sin(a) * 0.075, 0.012], 0, 0.056, 0, Math.PI * 2, 12, '#e01a3a', [1, 1], false); }
+    const ring0 = new Sketch().arc([0, 0, 0], 0.27, 0.32, 0, Math.PI * 2, 24, '#ffe27a', [1, 0], false);
+    const drums = Array.from({ length: 7 }, (_, i) => {
+      const a = Math.PI * (1.06 - (i / 6) * 1.12);
+      const at = [Math.cos(a) * 1.36, 1.32 + Math.sin(a) * 1.36] as const;
+      const [mesh, wave] = [put(holder, skin), put(holder, ring0)];
+      mesh.position.set(at[0], at[1], -1.5);
+      wave.position.set(at[0], at[1], -1.49);
+      return { mesh, wave };
+    });
+    const PUFF = [[-0.45, 0, 0.5], [0.45, 0.02, 0.52], [0, 0.34, 0.56]] as const;
+    const steam = Array.from({ length: 7 }, (_, i) => {
+      const mesh = put(holder, cloudlet(new Sketch(), [0, 0, 0], 0.17 + (i % 3) * 0.05, PUFF, ['', '#ffd9b0', '#fffaf0']));
+      mesh.position.set(-0.7 + ((i * 0.618) % 1) * 1.4, 1.7 + (i % 4) * 0.3, -1.05);
+      return mesh;
+    });
+    const ring = floorRing(holder, '#ffb04a', '#e01a3a');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      back.material.opacity = here;
+      drums.forEach(({ mesh, wave }, i) => {
+        // One beat each, left to right, for ever
+        const hit = quiet ? 1 : (total * 2.6 - i + 70) % 7;
+        const knock = quiet ? 0 : Math.max(0, 1 - hit * 1.6);
+        mesh.scale.setScalar((0.6 + 0.4 * Math.min(1, here * 1.4)) * (1 + knock * 0.16));
+        mesh.material.opacity = here;
+        wave.scale.setScalar(1 + (1 - knock) * 0.7);
+        wave.material.opacity = knock * here;
+      });
+      steam.forEach((mesh, i) => {
+        if (quiet) return void (mesh.material.opacity = 0.6);
+        const f = (total * 0.22 + i / 7) % 1;
+        mesh.position.set(-0.8 + ((i * 0.618) % 1) * 1.6 + Math.sin(total + i * 2) * 0.1, 1.2 + f * 2, -1.05);
+        mesh.scale.setScalar(0.6 + f * 0.8);
+        mesh.material.opacity = here * Math.sin(f * Math.PI) * 0.8;
+      });
+      ring(emerged);
+    };
+  },
+
+  // Alba's crossing: a night at sea, three small boats, and her beam finding them one after the other
+  alba(holder) {
+    const sky = new Sketch().arc([0, 1.6, -0.004], 0, 1.86, 0, Math.PI * 2, 48, '#7fe4ff', [1, 1], false).arc([0, 1.6, 0], 0, 1.79, 0, Math.PI * 2, 48, '#0d1f5e', [1, 1], false);
+    for (const [i, [x, y, r]] of ([[-1.15, 2.4, 0.08], [-0.72, 2.95, 0.1], [0.62, 3.05, 0.08], [1.2, 2.3, 0.09], [1.0, 2.75, 0.05], [-1.35, 1.95, 0.05], [-0.3, 3.2, 0.05]] as const).entries()) star(sky, [x, y, 0.004], r, r * 0.4, i % 2 ? 4 : 5, '#fff3c0', 1);
+    const back = put(holder, sky);
+    back.position.z = -1.8;
+    const beam = put(holder, new Sketch().leaf([0, 0, 0], [2.1, 0.42, 0], [2.1, -0.42, 0], '#ffe89a', [0.95, 0.1, 0.1]).leaf([0, 0, 0.002], [2.1, 0.2, 0.002], [2.1, -0.2, 0.002], '#fffbe0', [0.95, 0.1, 0.1]));
+    beam.position.set(0, 1.7, -1.6);
+    const boat = new Sketch();
+    for (const [grow, z, hull, sail] of [[0.022, 0, '#06123a', '#06123a'], [0, 0.004, '#ff8a4a', '#fff6e0']] as const) {
+      boat.leaf([-0.2 - grow, 0.04 + grow, z], [-0.12 - grow, -0.09 - grow, z], [0.12 + grow, -0.09 - grow, z], hull).leaf([-0.2 - grow, 0.04 + grow, z], [0.12 + grow, -0.09 - grow, z], [0.2 + grow, 0.04 + grow, z], hull);
+      boat.leaf([-0.02 - grow, 0.07 - grow, z], [0.17 + grow * 1.6, 0.07 - grow, z], [-0.02 - grow, 0.37 + grow * 2, z], sail).leaf([-0.05 + grow, 0.07 - grow, z], [-0.05 + grow, 0.3 + grow, z], [-0.15 - grow, 0.07 - grow, z], sail);
+    }
+    const BOATS = [[-1.12, 1.34], [1.18, 1.42], [-0.74, 1.72]] as const;
+    const boats = BOATS.map(([x, y], i) => {
+      const mesh = put(holder, boat);
+      mesh.position.set(x, y, -1.5 + i * 0.02);
+      mesh.scale.setScalar([1.05, 0.95, 0.72][i]);
+      return mesh;
+    });
+    const swells = ([['#1740a8', '#5fb8ff', 1.24, -1.45, 1.7], ['#1c5ae0', '#9fe4ff', 0.86, -1.2, 1.8], ['#2f7cf5', '#e0fbff', 0.46, -0.95, 1.7]] as const).map(([deep, foam, y, z, half]) => {
+      const s = new Sketch();
+      const N = 26;
+      const crest = (i: number): number => Math.abs(Math.sin((i / N) * Math.PI * 4)) * 0.13;
+      for (let i = 0; i < N; i++) {
+        const [a, b] = [-half + (i / N) * half * 2, -half + ((i + 1) / N) * half * 2];
+        // Narrow at the ends, so it sits inside the round sky
+        const fall = (x: number): number => -0.34 * (x / half) ** 4;
+        const [ya, yb] = [crest(i) + fall(a), crest(i + 1) + fall(b)];
+        s.leaf([a, -0.5, 0], [b, -0.5, 0], [b, yb, 0], deep, [0, 0, 1]).leaf([a, -0.5, 0], [b, yb, 0], [a, ya, 0], deep, [0, 1, 1]);
+        s.leaf([a, ya - 0.045, 0.004], [b, yb - 0.045, 0.004], [b, yb, 0.004], foam).leaf([a, ya - 0.045, 0.004], [b, yb, 0.004], [a, ya, 0.004], foam);
+      }
+      const mesh = put(holder, s);
+      mesh.position.set(0, y, z);
+      return mesh;
+    });
+    const ring = floorRing(holder, '#9fe4ff', '#ffd15a');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, ...swells]) mesh.material.opacity = here;
+      // The beam rests on each boat in turn
+      const aim = quiet ? 0 : Math.floor(total / 1.5) % 3;
+      const [bx, by] = BOATS[aim];
+      const angle = Math.atan2(by - 1.64, bx);
+      const from = beam.rotation.z;
+      beam.rotation.z = quiet ? angle : from + Math.atan2(Math.sin(angle - from), Math.cos(angle - from)) * 0.09;
+      beam.material.opacity = (quiet ? 1 : THREE.MathUtils.smoothstep(emerged, 0.1, 0.6)) * 0.85;
+      boats.forEach((mesh, i) => {
+        mesh.material.opacity = here * (i === aim ? 1 : 0.7);
+        if (!quiet) mesh.rotation.z = Math.sin(total * 1.5 + i * 2) * 0.1;
+      });
+      if (!quiet) swells.forEach((mesh, i) => mesh.position.set(Math.sin(total * 0.7 + i * 1.7) * 0.09, [1.24, 0.86, 0.46][i] + Math.sin(total * 1.2 + i) * 0.03, mesh.position.z));
+      ring(emerged);
+    };
+  },
+
+  // Giro's floor of the Tower: the tenth, above the clouds, with a pinwheel for each friend he left on the way
+  giro(holder) {
+    const sky = put(holder, new Sketch().arc([0, 1.6, -0.004], 0, 1.86, 0, Math.PI * 2, 48, '#ffcf3a', [1, 1], false).arc([0, 1.6, 0], 0, 1.79, 0, Math.PI * 2, 48, '#19a57c', [1, 1], false).arc([0, 1.6, 0.004], 0, 1.79, 0, Math.PI * 2, 48, '#c8ffe4', [0.95, 0], false));
+    sky.position.z = -1.8;
+    // The tower behind him: brick courses and a battlement
+    const stone = new Sketch();
+    const slab = (x0: number, y0: number, x1: number, y1: number, z: number, color: string): void => { stone.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], color).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], color); };
+    for (const [grow, z, color] of [[0.035, 0, '#0a4a3c'], [0, 0.004, '#e9f7dc']] as const) {
+      slab(-0.62 - grow, 0, 0.62 + grow, 2.42 + grow, z, color);
+      slab(-0.76 - grow, 2.36 - grow, 0.76 + grow, 2.62 + grow, z + 0.001, color);
+      for (const x of [-0.61, -0.2, 0.2, 0.61]) slab(x - 0.13 - grow, 2.6 - grow, x + 0.13 + grow, 2.82 + grow, z + 0.001, color);
+    }
+    for (let row = 0; row < 9; row++) for (const x of row % 2 ? [-0.4, 0.05, 0.46] : [-0.18, 0.28]) slab(x - 0.12, 0.34 + row * 0.23, x + 0.12, 0.42 + row * 0.23, 0.008, '#b9dcae');
+    const tower = put(holder, stone);
+    tower.position.z = -1.7;
+    const PUFFS = [[-0.5, 0, 0.42], [0.45, 0.04, 0.46], [0, 0.18, 0.5], [-0.95, -0.1, 0.32], [0.95, -0.1, 0.34]] as const;
+    const clouds = ([[-0.98, 0.72, 0.62], [1.0, 0.62, 0.62], [-1.0, 1.75, 0.36], [1.08, 1.95, 0.34]] as const).map(([x, y, size], i) => {
+      const mesh = put(holder, cloudlet(new Sketch(), [0, 0, 0], size, PUFFS, ['#5fc9a0', '#e8fff4', '#ffffff']));
+      mesh.position.set(x, y, -1.3 + i * 0.01);
+      return mesh;
+    });
+    const wheels = ([[-1.02, 1.36, 0.42, 0], [1.04, 1.28, 0.42, 1], [-0.8, 2.32, 0.3, 2], [0.84, 2.42, 0.3, 3]] as const).map(([x, y, r, i]) => {
+      const stick = put(holder, new Sketch().leaf([x - 0.03, y - r * 2.1, 0], [x + 0.03, y - r * 2.1, 0], [x + 0.03, y, 0], '#4a9a2e').leaf([x - 0.03, y - r * 2.1, 0], [x + 0.03, y, 0], [x - 0.03, y, 0], '#4a9a2e'));
+      stick.position.z = -1.14;
+      const s = new Sketch();
+      const tones = [['#8df5c0', '#0fa37a'], ['#ffe27a', '#f59a1a'], ['#ffb0a8', '#e8505a'], ['#a8e4ff', '#2f86e0']][i];
+      for (const [grow, z] of [[0.05, 0], [0, 0.004]] as const) for (let q = 0; q < 4; q++) {
+        const at = (deg: number, far: number): readonly [number, number, number] => { const a = ((deg + q * 90) * Math.PI) / 180; return [Math.cos(a) * r * far * (1 + grow), Math.sin(a) * r * far * (1 + grow), z]; };
+        s.leaf([0, 0, z], at(-grow * 80, 1), at(48, 0.95), grow ? '#0a4a3c' : tones[0]);
+        if (!grow) s.leaf([0, 0, 0.008], at(4, 0.62), at(46, 0.92), tones[1]);
+      }
+      s.arc([0, 0, 0.012], 0, r * 0.17, 0, Math.PI * 2, 14, '#ffc31a', [1, 1], false);
+      const mesh = put(holder, s);
+      mesh.position.set(x, y, -1.12);
+      return { mesh, stick };
+    });
+    const ring = floorRing(holder, '#a8ffd8', '#ffcf3a');
+    return (dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [sky, tower]) mesh.material.opacity = here;
+      clouds.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.position.x = [-0.98, 1.0, -1.0, 1.08][i] + Math.sin(total * 0.4 + i * 1.8) * 0.08;
+      });
+      wheels.forEach(({ mesh, stick }, i) => {
+        mesh.material.opacity = stick.material.opacity = here;
+        // They all race as he steps out, then settle
+        if (!quiet) mesh.rotation.z -= dt * (1.4 + i * 0.25 + beat(emerged, 0.05, 0.4, 0.7, 1) * 9);
+      });
+      ring(emerged);
+    };
+  },
+
+  // Nalu's lagoon: light coming down through the water, and the voices she keeps rising inside bubbles
+  nalu(holder) {
+    const back = put(holder, new Sketch().arc([0, 0, 0], 0, 1.52, 0, Math.PI * 2, 48, '#0b63c9', [1, 1], false).arc([0, 0.5, 0.002], 0, 1.0, 0, Math.PI * 2, 36, '#3fd6f5', [0.9, 0], false).arc([0, 0, 0.006], 1.5, 1.58, 0, Math.PI * 2, 48, '#ffd15a', [1, 1], false));
+    back.position.set(0, 1.42, -1.7);
+    const shafts = [-0.62, 0.05, 0.7].map((x, i) => {
+      const mesh = put(holder, new Sketch().leaf([-0.08, 0, 0], [-0.3 - i * 0.05, -1.9, 0], [0.2, -1.9, 0], '#d8fbff', [0.6, 0, 0]).leaf([-0.08, 0, 0], [0.2, -1.9, 0], [0.1, 0, 0], '#d8fbff', [0.6, 0, 0.6]));
+      mesh.position.set(x, 2.9 - Math.abs(x) * 0.32, -1.62 + i * 0.01);
+      return mesh;
+    });
+    // Sand and corals at the foot of the round window
+    const reef = new Sketch();
+    for (const [x, y, w, h, tone, top] of [[-0.86, 0.36, 0.3, 0.16, '#0a3f9a', '#1d6fd8'], [0.92, 0.38, 0.32, 0.18, '#0a3f9a', '#1d6fd8'], [-0.5, 0.24, 0.3, 0.1, '#e8b65a', '#ffe19a'], [0.52, 0.24, 0.34, 0.1, '#e8b65a', '#ffe19a']] as const) {
+      reef.arc([x, y, 0], 0, w, 0, Math.PI, 18, tone, [1, 1], false).arc([x, y + h * 0.2, 0.004], 0, w * 0.76, 0, Math.PI, 18, top, [1, 0.9], false);
+    }
+    const sand = put(holder, reef);
+    sand.position.z = -1.46;
+    const weeds = ([[-1.06, 0.42, 0.95, '#ff7a9a'], [-0.78, 0.36, 0.62, '#ffb04a'], [1.08, 0.42, 0.88, '#23c49a'], [0.82, 0.38, 0.58, '#ff7a9a']] as const).map(([x, y, high, tone]) => {
+      const s = new Sketch();
+      for (const [grow, dz, color] of [[0.024, 0, '#08265f'], [0, 0.004, tone]] as const) {
+        for (const [lean, size] of [[-0.34, 0.72], [0, 1], [0.32, 0.8]] as const) {
+          const stalk = Array.from({ length: 9 }, (_, i): [number, number, number] => { const f = i / 8; return [lean * f ** 1.4 * high + Math.sin(f * 5) * 0.03, f * high * size, dz]; });
+          s.ribbon(stalk, (f) => (0.062 * (1 - f * 0.55) + grow), [1, 0, 0], color, () => 1);
+          s.arc([stalk[8][0], stalk[8][1], dz], 0, 0.03 + grow, 0, Math.PI * 2, 10, color, [1, 1], false);
+        }
+      }
+      const mesh = put(holder, s);
+      mesh.position.set(x, y, -1.52);
+      return mesh;
+    });
+    const bubbles = Array.from({ length: 7 }, (_, i) => {
+      const r = [0.15, 0.1, 0.18, 0.08, 0.13, 0.17, 0.09][i];
+      const s = new Sketch().arc([0, 0, 0], 0, r, 0, Math.PI * 2, 20, '#bff4ff', [0.1, 0.5], false).arc([0, 0, 0.002], r, r + 0.016, 0, Math.PI * 2, 20, '#f2feff', [1, 1], false).arc([-r * 0.4, r * 0.42, 0.004], 0, r * 0.2, 0, Math.PI * 2, 8, '#ffffff', [1, 1], false);
+      if (r > 0.12) {
+        const [h, tone] = [r * 0.5, i % 2 ? '#0b2a7a' : '#ffd15a'];
+        s.arc([-h * 0.3, -h * 0.6, 0.006], 0, h * 0.42, 0, Math.PI * 2, 12, tone, [1, 1], false);
+        s.leaf([-h * 0.06, -h * 0.6, 0.006], [h * 0.14, -h * 0.6, 0.006], [h * 0.14, h * 0.9, 0.006], tone).leaf([-h * 0.06, -h * 0.6, 0.006], [h * 0.14, h * 0.9, 0.006], [-h * 0.06, h * 0.9, 0.006], tone);
+        s.leaf([h * 0.04, h * 0.3, 0.006], [h * 0.8, h * 0.1, 0.006], [h * 0.04, h * 0.9, 0.006], tone);
+      }
+      const mesh = put(holder, s);
+      mesh.position.z = -1.3 + i * 0.01;
+      return mesh;
+    });
+    const ring = floorRing(holder, '#8ff0ff', '#ffd15a');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, sand, ...weeds]) mesh.material.opacity = here;
+      shafts.forEach((mesh, i) => (mesh.material.opacity = here * (quiet ? 0.8 : 0.65 + 0.3 * Math.sin(total * 1.1 + i * 2))));
+      if (!quiet) weeds.forEach((mesh, i) => (mesh.rotation.z = Math.sin(total * 1.2 + i * 1.6) * 0.07));
+      bubbles.forEach((mesh, i) => {
+        const f = ((quiet ? 0 : total * (0.13 + (i % 3) * 0.02)) + i * 0.143) % 1;
+        const side = i % 2 ? 1 : -1;
+        mesh.position.x = side * (0.62 + ((i * 0.37) % 0.42)) * (1 - f * 0.25) + (quiet ? 0 : Math.sin(total * 1.6 + i) * 0.04);
+        mesh.position.y = 0.7 + f * 1.75;
+        mesh.material.opacity = here * Math.min(1, f * 8) * (1 - THREE.MathUtils.smoothstep(f, 0.88, 1));
+      });
+      ring(emerged);
+    };
+  },
+
+  // Vico's cave: the mouth of it open to a big moon, and his echo coming back from the crystals
+  vico(holder) {
+    const night = new Sketch().arc([0, 1.6, -0.004], 0, 1.86, 0, Math.PI * 2, 48, '#ffcf14', [1, 1], false).arc([0, 1.6, 0], 0, 1.79, 0, Math.PI * 2, 48, '#2b1263', [1, 1], false).arc([0, 1.62, 0.004], 0, 1.5, 0, Math.PI * 2, 48, '#8a3df0', [0.85, 0], false);
+    night.arc([0, 1.78, 0.008], 0, 0.98, 0, Math.PI * 2, 40, '#ffe9b0', [1, 1], false).arc([0, 1.78, 0.012], 0, 0.9, 0, Math.PI * 2, 40, '#fff8df', [1, 1], false);
+    for (const [x, y, r] of [[-0.48, 2.12, 0.14], [0.55, 1.5, 0.19], [0.36, 2.3, 0.09]] as const) night.arc([x, y, 0.016], 0, r, 0, Math.PI * 2, 18, '#ffe3a6', [1, 1], false);
+    const back = put(holder, night);
+    back.position.z = -1.8;
+    // Teeth of rock above, crystals below
+    const rock = new Sketch();
+    for (const [grow, z, tone] of [[0.03, 0, '#12062e'], [0, 0.004, '#43208a']] as const) {
+      for (const [x, y, w, h] of [[-1.28, 2.72, 0.22, 0.62], [-0.9, 3.06, 0.24, 0.85], [-0.44, 3.26, 0.2, 0.5], [0.42, 3.28, 0.2, 0.44], [0.86, 3.08, 0.24, 0.92], [1.27, 2.74, 0.22, 0.56]] as const) rock.leaf([x - w - grow, y + grow, z], [x + w + grow, y + grow, z], [x * 0.97, y - h - grow * 3, z], tone);
+    }
+    const teeth = put(holder, rock);
+    teeth.position.z = -1.66;
+    const gems = ([[-1.12, 0.42, 0.2, 0.86, '#ff6ad5', -0.2], [-0.82, 0.34, 0.16, 0.56, '#c08bff', 0.16], [1.12, 0.42, 0.2, 0.92, '#c08bff', 0.2], [0.8, 0.34, 0.16, 0.6, '#ff6ad5', -0.14]] as const).map(([x, y, w, h, tone, lean]) => {
+      const s = new Sketch();
+      for (const [grow, z, color] of [[0.026, 0, '#1c0a42'], [0, 0.004, tone]] as const) {
+        s.leaf([-w * 0.7 - grow, -0.1, z], [w * 0.7 + grow, -0.1, z], [w + grow, h * 0.62, z], color).leaf([-w * 0.7 - grow, -0.1, z], [w + grow, h * 0.62, z], [-w - grow, h * 0.62, z], color).leaf([-w - grow, h * 0.62, z], [w + grow, h * 0.62, z], [0, h + grow * 2, z], color);
+      }
+      s.leaf([-w * 0.5, 0, 0.008], [-w * 0.1, 0, 0.008], [-w * 0.2, h * 0.8, 0.008], '#fff0fb', [0.2, 0.2, 0.9]);
+      const mesh = put(holder, s);
+      mesh.position.set(x, y, -1.5);
+      mesh.rotation.z = -lean;
+      return mesh;
+    });
+    const waves = [0, 1, 2].map(() => { const mesh = put(holder, new Sketch().arc([0, 0, 0], 0.94, 1, 0, Math.PI * 2, 40, '#ff8fe0', [1, 1], false)); mesh.position.set(0, 1.5, -1.42); return mesh; });
+    const ring = floorRing(holder, '#d59bff', '#ffcf14');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, teeth]) mesh.material.opacity = here;
+      waves.forEach((mesh, i) => {
+        const f = quiet ? 0.45 + i * 0.22 : (total * 0.4 + i / 3) % 1;
+        mesh.scale.setScalar(0.35 + f * 1.3);
+        mesh.material.opacity = here * (1 - f) * 0.85;
+      });
+      // Each crystal answers as the echo gets to it
+      gems.forEach((mesh, i) => {
+        const knock = quiet ? 0 : Math.max(0, Math.sin(total * 2.5 + i * 1.6)) ** 4;
+        mesh.scale.setScalar(1 + knock * 0.1);
+        mesh.material.opacity = here;
+      });
+      ring(emerged);
+    };
+  },
+
+  // Tuca's canopy: the round sun between big leaves, and fruit hanging from the vines
+  tuca(holder) {
+    const back = put(holder, new Sketch().arc([0, 1.6, -0.004], 0, 1.86, 0, Math.PI * 2, 48, '#ffc118', [1, 1], false).arc([0, 1.6, 0], 0, 1.79, 0, Math.PI * 2, 48, '#0f7a52', [1, 1], false).arc([0, 1.6, 0.004], 0, 1.72, 0, Math.PI * 2, 48, '#7fdc3a', [0.95, 0], false).arc([0, 1.75, 0.008], 0, 1.05, 0, Math.PI * 2, 40, '#fff2a0', [1, 0.95], false));
+    back.position.z = -1.8;
+    const rays = new Sketch();
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; rays.leaf([Math.cos(a - 0.09) * 1.05, Math.sin(a - 0.09) * 1.05, 0], [Math.cos(a + 0.09) * 1.05, Math.sin(a + 0.09) * 1.05, 0], [Math.cos(a) * 1.42, Math.sin(a) * 1.42, 0], '#ffe04a', [0.9, 0.9, 0.4]); }
+    const sun = put(holder, rays);
+    sun.position.set(0, 1.75, -1.76);
+    const LEAVES = [[-1.5, 0.55, 1.15, 0.3, -0.62], [-1.2, 0.3, 0.9, 0.26, -0.2], [1.5, 0.55, 1.15, 0.3, 0.62], [1.2, 0.3, 0.9, 0.26, 0.2], [-1.25, 2.95, 0.95, 0.26, -2.3], [1.25, 2.95, 0.95, 0.26, 2.3], [-0.62, 3.3, 0.8, 0.22, -2.75], [0.66, 3.3, 0.8, 0.22, 2.75]] as const;
+    const leaves = LEAVES.map(([x, y, high, wide, angle], i) => {
+      const mesh = put(holder, broadLeaf(new Sketch(), [0, 0, 0], high, wide, 0.12, ['#0b3a2a', i % 2 ? '#2fae4a' : '#63c81f', '#b9f05a', '#0f6a3a']));
+      mesh.position.set(x, y, -1.5 + i * 0.015);
+      mesh.rotation.z = -angle;
+      return mesh;
+    });
+    const fruits = ([[-0.98, 3.0, 0.95, '#ff5d30'], [1.0, 3.0, 1.1, '#ffb01a'], [-0.6, 3.25, 0.62, '#c22a6a'], [0.62, 3.25, 0.6, '#ff5d30']] as const).map(([x, y, long, tone]) => {
+      const s = new Sketch().leaf([-0.022, 0, 0], [0.022, 0, 0], [0.022, -long, 0], '#0b3a2a').leaf([-0.022, 0, 0], [0.022, -long, 0], [-0.022, -long, 0], '#0b3a2a');
+      s.arc([0, -long - 0.12, 0.002], 0, 0.172, 0, Math.PI * 2, 22, '#0b3a2a', [1, 1], false).arc([0, -long - 0.12, 0.006], 0, 0.145, 0, Math.PI * 2, 22, tone, [1, 1], false).arc([-0.05, -long - 0.07, 0.01], 0, 0.04, 0, Math.PI * 2, 12, '#fff4d0', [1, 1], false);
+      s.leaf([0, -long + 0.03, 0.01], [0.15, -long + 0.1, 0.01], [0.05, -long + 0.13, 0.01], '#a6ec1e');
+      const mesh = put(holder, s);
+      mesh.position.set(x, y, -1.3);
+      return mesh;
+    });
+    const ring = floorRing(holder, '#c8f56a', '#ffc118');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, sun]) mesh.material.opacity = here;
+      if (!quiet) sun.rotation.z = total * 0.12;
+      leaves.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.rotation.z = -LEAVES[i][4] + Math.sin(total * 1.1 + i * 1.3) * 0.05;
+      });
+      // One fruit gets knocked every so often and swings until it settles
+      fruits.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        const since = (total + i * 0.9) % 3.6;
+        if (!quiet) mesh.rotation.z = Math.sin(since * 6) * 0.38 * Math.exp(-since * 1.1);
+      });
+      ring(emerged);
+    };
+  },
+
+  // Fito's scrapyard: the great magnet lit up behind him, with nuts and nails going round between its poles
+  fito(holder) {
+    const back = put(holder, new Sketch().arc([0, 1.6, -0.004], 0, 1.86, 0, Math.PI * 2, 48, '#ffcf1f', [1, 1], false).arc([0, 1.6, 0], 0, 1.79, 0, Math.PI * 2, 48, '#1b2670', [1, 1], false).arc([0, 1.7, 0.004], 0, 1.5, 0, Math.PI * 2, 48, '#2f7cf5', [0.9, 0], false));
+    back.position.z = -1.8;
+    const great = new Sketch();
+    const post = (x0: number, x1: number, y0: number, y1: number, z: number, tone: string): void => { great.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], tone).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], tone); };
+    for (const [grow, z, body, tip] of [[0.045, 0, '#0b1138', '#0b1138'], [0, 0.004, '#ffc41c', '#5ce2ff']] as const) {
+      great.arc([0, 1.42, z], 0.62 - grow, 1.1 + grow, Math.PI, Math.PI * 2, 36, body, [1, 1], false);
+      for (const side of [-1, 1]) {
+        const [a, b] = side < 0 ? [-1.1 - grow, -0.62 + grow] : [0.62 - grow, 1.1 + grow];
+        post(a, b, 1.42, 2.16, z, body);
+        post(a, b, 2.16 - grow, 2.6 + grow, z + 0.001, tip);
+      }
+    }
+    great.arc([0, 1.42, 0.008], 0.98, 1.03, Math.PI * 1.08, Math.PI * 1.45, 16, '#fff3b0', [1, 1], false);
+    const magnet = put(holder, great);
+    magnet.position.z = -1.6;
+    const sparks = [0, 1, 2].map((i) => {
+      const mesh = put(holder, lightning(new Sketch(), [[-0.6, 0, 0], [-0.3, 0.16 - i * 0.12, 0], [-0.08, -0.1 + i * 0.07, 0], [0.2, 0.14 - i * 0.1, 0], [0.6, 0, 0]], 0.06, [0, 1, 0], { ink: '#0b1138', color: i % 2 ? '#fff3b0' : '#8ff0ff' }));
+      mesh.position.set(0, 2.24 + i * 0.13, -1.55);
+      mesh.material.side = THREE.DoubleSide;
+      return mesh;
+    });
+    const scrap = Array.from({ length: 10 }, (_, i) => {
+      const s = new Sketch();
+      for (const [grow, z, tone] of [[0.024, 0, '#0b1138'], [0, 0.004, ['#d7e4f5', '#ffc41c', '#8ff0ff'][i % 3]]] as const) {
+        if (i % 3 === 0) s.arc([0, 0, z], 0.05 - grow, 0.11 + grow, 0, Math.PI * 2, 6, tone, [1, 1], false);
+        else if (i % 3 === 1) s.leaf([-0.03 - grow, 0.11, z], [0, -0.17 - grow * 2, z], [0.03 + grow, 0.11, z], tone).leaf([-0.085 - grow, 0.11 - grow, z], [0.085 + grow, 0.11 - grow, z], [0, 0.17 + grow, z], tone);
+        else s.arc([0, 0, z], 0.04 - grow, 0.095 + grow, 0, Math.PI * 2, 18, tone, [1, 1], false);
+      }
+      return put(holder, s);
+    });
+    const ring = floorRing(holder, '#8ff0ff', '#ffcf1f');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, magnet]) mesh.material.opacity = here;
+      sparks.forEach((mesh, i) => {
+        const on = quiet ? (i === 1 ? 1 : 0) : Math.sin(total * 11 + i * 2.1) > 0.2 ? 1 : 0;
+        mesh.material.opacity = here * on;
+        mesh.scale.y = i % 2 ? 1 : -1;
+      });
+      // Round and round the poles, falling in behind one another
+      scrap.forEach((mesh, i) => {
+        const a = (quiet ? 0 : total * 0.7) + (i / 10) * Math.PI * 2;
+        const r = 1.38 + (i % 2) * 0.16;
+        mesh.position.set(Math.cos(a) * r, 1.72 + Math.sin(a) * r * 0.82, -1.35 + i * 0.01);
+        mesh.rotation.z = a * 2 + i;
+        mesh.material.opacity = here;
+      });
+      ring(emerged);
     };
   },
 

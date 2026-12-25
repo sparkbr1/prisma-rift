@@ -322,7 +322,7 @@ import type { CreatureMesh } from './models3d';
 
 export const ${name.replace(/[A-Z]/g, '_$&').toUpperCase()}: CreatureMesh = {
   size: ${creature.size},
-  ink: '${creature.ink}',${creature.haloSway ? `\n  haloSway: ${creature.haloSway},` : ''}${creature.boss ? `\n  boss: true,` : ''}${creature.rooted ? `\n  rooted: true,` : ''}${creature.shield ? `\n  shield: true,` : ''}${creature.drape ? `\n  drape: true,` : ''}
+  ink: '${creature.ink}',${creature.haloSway ? `\n  haloSway: ${creature.haloSway},` : ''}${creature.boss ? `\n  boss: true,` : ''}${creature.rooted ? `\n  rooted: true,` : ''}${creature.gait ? `\n  gait: '${creature.gait}',` : ''}${creature.shield ? `\n  shield: true,` : ''}${creature.drape ? `\n  drape: true,` : ''}
   layers: {
 ${table(creature.layers)}
   },

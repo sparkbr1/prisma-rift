@@ -47,6 +47,8 @@ export interface AnimatedRig {
   pendant?: THREE.Object3D;
   /** Stands on the floor: the body never bobs or lunges, only the head strikes */
   rooted?: boolean;
+  /** Heroes without legs: gliding on one foot, hopping inside something that stands, or afloat */
+  gait?: 'glide' | 'nest' | 'float';
   /** The wings are one cloth with the hood: they only sway, or the cloth would tear at the seam */
   drape?: boolean;
   /** The second arm holds something as big as the head: it pushes it ahead instead of swinging it over the face */
@@ -409,6 +411,8 @@ type CreaturePart = {
   face?: HeroFace;
   /** Follows the head instead of the body */
   onHead?: boolean;
+  /** Follows this other part, listed before it: a pinwheel on its arm, a chick's head on the chick */
+  on?: string;
   /** Also placed mirrored, as a second moving part on the left */
   twin?: boolean;
   /** Modeled facing forward around its own origin, then set down here and turned (radians): a figure lying across its perch */
@@ -421,6 +425,7 @@ export interface CreatureMesh {
   haloSway?: number;
   boss?: boolean;
   rooted?: boolean;
+  gait?: 'glide' | 'nest' | 'float';
   drape?: boolean;
   /** The second arm holds something as big as the head: it pushes it ahead instead of swinging it over the face */
   shield?: boolean;
@@ -707,15 +712,18 @@ function buildSculptedCreature(mesh: CreatureMesh): AnimatedRig {
   const body = new THREE.Group();
   body.scale.setScalar(mesh.size);
   root.add(body);
-  const rig: AnimatedRig = { root, body, haloSway: mesh.haloSway, boss: mesh.boss, rooted: mesh.rooted, drape: mesh.drape, shield: mesh.shield, materials: [], baseColors: new Map(), emissiveMaterials: [], baked: true };
+  const rig: AnimatedRig = { root, body, haloSway: mesh.haloSway, boss: mesh.boss, rooted: mesh.rooted, gait: mesh.gait, drape: mesh.drape, shield: mesh.shield, materials: [], baseColors: new Map(), emissiveMaterials: [], baked: true };
 
   const geometries = getSculptedGeometries(mesh);
-  for (const [name, { pivot, role, twin, onHead, face, place, turn = 0 }] of Object.entries(mesh.parts)) {
+  const carriers = new Map<string, { group: THREE.Group; at: THREE.Vector3 }>();
+  for (const [name, { pivot, role, twin, onHead, on, face, place, turn = 0 }] of Object.entries(mesh.parts)) {
     if (face) continue;
-    const parent = rig.head && (onHead || (role && ON_HEAD.has(role))) ? rig.head : role === 'pendant' ? (rig.tails?.[0] ?? body) : body;
+    const carrier = on ? carriers.get(on) : undefined;
+    const parent = carrier ? carrier.group : rig.head && (onHead || (role && ON_HEAD.has(role))) ? rig.head : role === 'pendant' ? (rig.tails?.[0] ?? body) : body;
     for (const side of twin ? [-1, 1] : [1]) {
       const group = new THREE.Group();
-      group.position.set(side * pivot[0], pivot[1], pivot[2]).sub(parent.position);
+      group.position.set(side * pivot[0], pivot[1], pivot[2]).sub(carrier ? carrier.at : parent.position);
+      carriers.set(name, { group, at: new THREE.Vector3(side * pivot[0], pivot[1], pivot[2]) });
       group.scale.x = side; // three flips the winding of mirrored parts by itself
       const layers: PartGeometries = geometries.get(name) ?? new Map();
       for (const [layer, geo] of layers) {
@@ -1715,6 +1723,18 @@ export function animateRig3D(
   rig.body.position.z = isEnemy ? lunge : -lunge;
   rig.body.rotation.x = isEnemy ? lunge * 0.28 : -lunge * 0.28;
 
+  if (rig.gait) {
+    // The spool of the first one turns, the chick of the second one hops, the third one rides a slow swell
+    const part = rig.hands?.[0];
+    if (rig.gait === 'glide') {
+      rig.body.position.y = lunge * 0.12;
+      rig.body.scale.y = rig.body.scale.x * (1 + Math.sin(phase) * 0.018);
+      if (part) part.rotation.y = Math.sin(phase * 0.5) * 0.16 + lunge * 2;
+    } else if (rig.gait === 'nest') {
+      rig.body.position.y = 0;
+      if (part) part.position.y = (part.userData.y ??= part.position.y) + Math.max(0, Math.sin(phase * 1.7)) * 0.07 + lunge * 0.4;
+    } else rig.body.position.y = 0.05 + bob * 0.7 + lunge * 0.25;
+  }
   if (rig.head) {
     rig.head.rotation.z = Math.sin(phase * 0.7) * 0.06;
   }

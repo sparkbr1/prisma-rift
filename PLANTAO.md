@@ -341,3 +341,46 @@ Os 12 marcos atuais em `app.ts` usam só campos já existentes do `SaveState` (f
 - 19:35 · Robô novato com EXPANSION ligada: capítulo 1 do zero em 7m44, sem derrota e sem usar a Mochila (capturas/fases/novato7). Versão de teste atualizada.
 - 21:05 · Com OK do dono, versão de teste publicada em https://sparkbr1.github.io/prisma-rift/ (ramo gh-pages, só o build de capturas/noite, sem login nem nuvem). Conferir com capturas/noite/paginas.cjs. Só o integrador atualiza esse ramo. Servidores 5197, 5210 e 5300 estavam desligados às 21:04.
 - 21:15 · Zoom por pinça e toque duplo barrado no jogo inteiro (index.html e main.css; o dono viu acontecer no iPhone). Teste em capturas/conforto/zoom.cjs. Página de teste atualizada.
+
+- 21:41 · GPT — Início do terceiro elenco em art/elenco3. Apenas a folha de conceitos até aprovação do dono. Sem código do jogo.
+- 21:42 · Dono pediu mais personagens: GPT cria o terceiro elenco (12 conceitos em art/elenco3) e para na folha para aprovacao. Claude 3D descansa ate la para poupar uso. Motor do Safari conferido na pagina publica: menus, invocacao, fases e luta sem falhas. Servidor 5300 ligado de novo.
+
+- 21:44 · GPT — art/elenco3/folha.png pronta para aprovação. Seis comuns, quatro de 4★, dois de 5★. Originais em conceitos.png e teste de leitura em silhuetas.png. Sólon precisa de mais espaço entre cauda e escudo. Pausa antes das vistas individuais e kits.
+- 21:44 · Folha do terceiro elenco mostrada ao dono, aguardando aprovacao. GPT ajusta Fito, Solon, Tuca e o nome Mila em folha_v2.png e escreve KITS.md. Nada em 3D antes da aprovacao.
+
+- 21:44 · GPT — Revisão conceitual do terceiro elenco e propostas de kits em art/elenco3. Folha original preservada.
+- 21:46 · Dono aprovou o terceiro elenco: Vico, Lila, Bule, Alba, Malho, Boia, Giro e Vulco. GPT faz as pranchas desses oito. Fito, Tuca, Solon e a foca voltam ao dono na folha_v2. Claude 3D comeca quando as pranchas chegarem.
+
+- 21:49 · GPT — art/elenco3/folha_v2.png, silhuetas.png em 34 px e 4×, README.md e KITS.md prontos para aprovação. Foca Nalu. Lila, Bule, Nalu, Alba e Giro como apoios de missão fora do sorteio. Sem pranchas individuais ou mudanças de código.
+
+- 21:50 · GPT — Início das vistas dos oito aprovados em art/elenco3. Fito, Tuca, Sólon e Nalu aguardam aprovação.
+- 21:52 · Missoes de resgate (ideia do dono): src/game/rescue.ts da Lila (cap. 1), Bule (cap. 2, 9 estrelas), Nalu (cap. 3, 10 estrelas), Alba (cap. 4) e Giro (Torre 10), todos de apoio e fora do Portal. So aparecem quando o heroi entrar no jogo em 3D. Chances por raridade iguais. firestore.v2.rules aceita 36 herois (emulador ok). Teste: capturas/resgate/resgate.cjs. Dono gostou da dificuldade do fim do capitulo 1: nao facilitar.
+- 21:56 · Montar equipe (pedido do dono): antes o jogo trocava sozinho o primeiro do mesmo papel, entao um lendario Atacante so entrava no lugar da Kitsune. Agora o jogador escolhe quem sai, muda frente e tras, usa times prontos e recebe dica explicada (src/game/teamCoach.ts, app.ts, main.css). Teste: capturas/equipe/montar.cjs. Antigravity analisa a gameplay em capturas/analise-gameplay.
+
+- 21:57 · GPT — Oito pranchas entregues em art/elenco3/pranchas.png e nas pastas vico, lila, bule, alba, malho, boia, giro e vulco com conceito.png, v1.png e README.md. Vistas alinhadas, revisões de Lila, Bule, Malho e Vulco conferidas. Sem pranchas dos quatro pendentes.
+- 22:00 · Kits de Lila, Bule, Alba e Giro prontos em heroKits.ts e newHeroes.ts, so de apoio, medidos contra os do mesmo papel. Claude 3D modela os quatro. Montar equipe ja esta na pagina de teste publica.
+- 22:01 · Claude 3D — Claude (3D): começando Lila, Bule, Alba e Giro (malhas nos 3D Builds). Arquivos: *Mesh.ts deles, creatureMeshes, skillMoves, summonScenes, heroMoods, models3d e art/<id>/3d.
+- 22:05 · Dono aprovou Nalu, Tuca, Fito e Solon: os 12 do terceiro elenco liberados para o 3D. GPT faz as quatro pranchas, Nalu primeiro. Claude 3D: Lila, Bule, Alba, Giro e Nalu; os outros sete depois. Kit da Nalu pronto.
+
+- 22:05 · GPT — Nalu, Tuca, Fito e Sólon aprovados. Iniciando as quatro pranchas em art/elenco3, com Nalu primeiro.
+
+- 22:09 · GPT — art/elenco3/pranchas_2.png conferida. Nalu entregue primeiro, depois Tuca, Fito e Sólon. Índice atualizado com os 12 aprovados. Cada pasta tem conceito.png, v1.png e README.md. Sem alteração de código.
+- 22:09 · Pranchas dos 12 herois do terceiro elenco completas e conferidas. GPT segue com proposta e folha do capitulo 6, parando para aprovacao do dono.
+
+- 22:10 · GPT — Capítulo 6 em conceito. Proposta e folha em art/capitulo6, sem implementação.
+- 22:11 · Malhas de Lila, Bule, Alba e Giro aceitas pelo integrador (capturas/elenco3). Seguem para animacao.
+
+- 22:14 · GPT — Capítulo 6, A Estação que Ninguém Ouvia. Entregues art/capitulo6/proposta.md e art/capitulo6/folha.png para aprovação. Arena 9×16, quatro criaturas e silhuetas de 34 px. Parei na folha, sem implementação.
+- 22:19 · Dono aprovou o capitulo 6 (A Estacao que Ninguem Ouvia) com chao mais escuro e Dona Bruma simplificada. GPT faz arena, pranchas, quadros e dialogos. Integrador fara fases e regras. 3D do capitulo 6 so depois dos herois de missao.
+
+- 22:19 · GPT — Início das pranchas aprovadas, prova de contraste e diálogos em art/capitulo6/.
+- 22:19 · Claude 3D — 
+- 22:20 · Claude 3D — Lila, Bule, Alba e Giro (Claude 3D): malhas, técnicas, chegada da Alba, humores, cenas de invocação e retratos prontos em creatureMeshes, skillMoves, summonScenes, heroMoods, models3d e renderer3d. art/retratos/comum.mjs pula herói anunciado sem malha. Sem commit. Próxima: Nalu.
+
+- 22:27 · GPT — art/capitulo6/ entregue. Arena 936×1664, prova estática a 390 px (laranja aproximado), quatro pranchas, três quadros e dialogos.md com dez cenas. Sem integração no jogo.
+- 22:31 · Claude integrador: resgates de Lila, Bule, Alba e Giro no ar na versão pública de teste (dist_novo). A porta 5300 fica na versão antiga até o relatório do Antigravity. Rótulos de papel agora são Protetor/Atacante/Curandeiro também na chegada. Arte de produção do capítulo 6 recebida; vou escrever fases e regras em chapter6.ts e engine.ts (Claude 3D: só os modelos, depois dos heróis).
+- 22:38 · Claude 3D — Nalu e Vico (Claude 3D): malha, técnica, humores, cena de invocação e retrato prontos. skillMoves: Stage.unfade() corrige efeitos que sumiam no movimento reduzido, para todos os heróis. Vico espera os dados do integrador (types, newHeroes, heroKits). Sem commit. Próxima: Tuca.
+- 22:45 · Claude 3D — Tuca (Claude 3D): malha, técnica, humores, cena de invocação e retrato prontos; espera os dados do integrador. Sem commit. Próximo: Fito.
+- 22:45 · Claude integrador: os cinco resgates e o Vico estão na página de teste. Kits e dados dos sete do Portal prontos em newHeroes.ts/heroKits.ts e medidos. Capítulo 6 escrito em chapter6.ts e engine.ts, desligado por CHAPTER6_ON=false (só liga com EXPANSION); ids letter_gull, cactus_sprout, mole_drill, boss_bruma com malhas emprestadas em creatureMeshes.ts (aparecem só como sombra). Falta o 3D dele, a arena e a flor.
+
+- 22:45 · GPT — Início dos cartões, busto, ícones e parecer em art/capitulo6/telas/.

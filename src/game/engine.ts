@@ -4,6 +4,7 @@ import { music, themeForStage } from './music';
 import { HERO_ARRIVALS, HERO_SKILLS, HERO_TRAITS, type KitHost } from './heroKits';
 import { grantDrops } from './bag';
 import { recordBattle } from './progress';
+import { grantRescues } from './rescue';
 import { chapterOfStage, MOB_VARIANTS, CREATURES, ELEMENT_META, getCreatureStats, resolveCombo, rollRandomRelic, grantStageGifts, ownedGuardian, ownedSquad } from './data';
 import type { MobVariant,
   BattleEnemy,
@@ -20,6 +21,7 @@ import type { MobVariant,
   RelicId,
   ResonanceComboDef,
   RiftOrb,
+  BloomPad,
   RiftOrbKind,
   SaveState,
   SpellVfx,
@@ -164,6 +166,10 @@ const ENEMY_SPECS: Record<
   puffer_pearl: { name: 'Baiacu de Pérola', element: 'mare', hp: 1600, breakShield: 0, atk: 58, speed: 30, radius: 24 },
   boss_nauria: { name: 'Náuria', element: 'mare', hp: 23000, breakShield: 3000, atk: 112, speed: 20, radius: 50 },
   bell_larva: { name: 'Lagarta de Guizo', element: 'eter', hp: 1700, breakShield: 0, atk: 60, speed: 28, radius: 24 },
+  letter_gull: { name: 'Selinho', element: 'eter', hp: 1550, breakShield: 0, atk: 58, speed: 36, radius: 22 },
+  cactus_sprout: { name: 'Brotim', element: 'brisa', hp: 1850, breakShield: 0, atk: 60, speed: 24, radius: 25 },
+  mole_drill: { name: 'Bitola', element: 'faisca', hp: 2300, breakShield: 0, atk: 68, speed: 22, radius: 30 },
+  boss_bruma: { name: 'Dona Bruma', element: 'mare', hp: 25000, breakShield: 3200, atk: 118, speed: 20, radius: 54 },
   boss_elia: { name: 'Élia', element: 'eter', hp: 24500, breakShield: 3100, atk: 116, speed: 20, radius: 50 },
   crystal_totem: { name: 'Cristal Curativo', element: 'eter', hp: 1450, breakShield: 0, atk: 0, speed: 0, radius: 22 },
 };
@@ -264,6 +270,10 @@ export class BattleEngine {
   private victorySlowTimer = 0;
   private orbSpawnTimer = 3.0;
   private hazardTimer = 5;
+  private letterTimer = 5;
+  private bloomTimer = 4;
+  private trainTimer = 6;
+  public bloom: BloomPad | null = null;
   private firstOrbSpawned = false;
   private attackCounters = new Map<string, number>();
   private lastDodgeRewardAt = new Map<string, number>();
@@ -813,6 +823,7 @@ export class BattleEngine {
       },
       guard: (u, seconds, onHit) => void this.hitGuards.set(u.uid, { until: this.elapsed + seconds, onHit }),
       mark: (x, y, color) => this.spawnRing(x, y, color, 60),
+      strike: (e, damage, breakPower, color) => this.damageEnemy(e, damage, color, true, breakPower),
     });
   }
 
@@ -1160,6 +1171,7 @@ export class BattleEngine {
     const breakDamage = Math.round((isTriple ? 1150 : 620) * ELO_BREAK * blessingAmp * relicBreakMult);
 
     this.combosUsed += 1;
+    this.divertTrain();
     this.addPortalGems(isTriple ? 2 : 1);
     if (!this.save.discoveredCombos.includes(combo.id)) {
       this.save.discoveredCombos.push(combo.id);
@@ -1361,7 +1373,7 @@ export class BattleEngine {
         }
         this.addFloatingText(ARENA_W / 2, 340, '🍃 +40% PRISMA PARA TODOS!', '#10b981', 1.15);
       } else {
-        HERO_ARRIVALS[def.id]?.(this.kit(), x, y, shielded.filter((e) => e.breakShield <= 0).length);
+        HERO_ARRIVALS[def.id]?.(this.kit(), x, y, shielded.filter((e) => e.breakShield <= 0).length, stats.atk);
       }
 
       const gMaxHp = Math.round(stats.hp * 1.25);
@@ -1448,7 +1460,7 @@ export class BattleEngine {
       this.reactToHit(enemy, 1);
       // Quebrar o escudo interrompe o golpe que ele preparava.
       if (this.cancelAttacks(enemy)) {
-        this.bossAlert = { text: enemy.archetype === 'boss_nauria' ? '🌊 MARÉ INTERROMPIDA!' : '✦ GOLPE INTERROMPIDO!', timer: 1, maxTimer: 1, color: '#059669' };
+        this.bossAlert = { text: enemy.archetype === 'boss_nauria' ? '🌊 MARÉ INTERROMPIDA!' : enemy.archetype === 'boss_bruma' ? '🚂 APITO EM SILÊNCIO!' : '✦ GOLPE INTERROMPIDO!', timer: 1, maxTimer: 1, color: '#059669' };
       }
       enemy.atkCooldown = 2.0;
       this.addHitStop(0.11);
@@ -1635,6 +1647,8 @@ export class BattleEngine {
     const won = this.enemies.length === 0 && this.waveIndex + 1 >= this.stage.waves.length;
     if (!won) {
       this.updateHazard(dt);
+      this.updateTrain(dt);
+      this.updateBloom(dt);
       this.updateTelegraphs(dt);
       this.updateProjectiles(dt);
     }
@@ -1717,8 +1731,20 @@ export class BattleEngine {
   }
 
   private updateOrbs(dt: number): void {
+    const letterEvery = this.stage.rule?.letterEvery;
+    if (letterEvery && this.enemies.length > 0) {
+      this.letterTimer -= dt;
+      if (this.letterTimer <= 0 && !this.orbs.some((o) => o.kind === 'letter')) {
+        this.letterTimer = letterEvery;
+        const spot = this.freeSpot(90);
+        if (spot) {
+          this.orbs.push({ id: nextId('orb'), kind: 'letter', x: spot[0], y: spot[1], life: 9, maxLife: 9, bobPhase: 0 });
+          this.spawnRing(spot[0], spot[1], '#f43f5e', 56);
+        }
+      }
+    }
     this.orbSpawnTimer -= dt;
-    if (this.orbSpawnTimer <= 0 && this.orbs.length < 2 && this.enemies.length > 0) {
+    if (this.orbSpawnTimer <= 0 && this.orbs.filter((o) => o.kind !== 'letter').length < 2 && this.enemies.length > 0) {
       this.orbSpawnTimer = 7.5 / (this.stage.rule?.orbRateMult ?? 1);
       const kinds: RiftOrbKind[] = ['prisma', 'heal', 'fury'];
       const kind: RiftOrbKind = !this.firstOrbSpawned ? 'prisma' : kinds[Math.floor(Math.random() * kinds.length)];
@@ -1759,9 +1785,14 @@ export class BattleEngine {
         if (dist <= 46) {
           collected = true;
           this.orbsCollected += 1;
-          sound.playOrbCollect(orb.kind);
+          sound.playOrbCollect(orb.kind === 'letter' ? 'prisma' : orb.kind);
           this.vibrate(10);
-          if (orb.kind === 'prisma') {
+          if (orb.kind === 'letter') {
+            u.prisma = 100;
+            this.addFloatingText(orb.x, orb.y - 24, '✉ CARTA URGENTE: PRISMA CHEIO!', '#f43f5e', 1.15);
+            this.spawnRing(orb.x, orb.y, '#f43f5e', 74);
+            this.spawnBurst(orb.x, orb.y, '#fda4af', 10);
+          } else if (orb.kind === 'prisma') {
             for (const a of this.units) if (a.alive && !a.isGuardian) a.prisma = Math.min(100, a.prisma + 32);
             this.addFloatingText(orb.x, orb.y - 24, '⚡ ORBE: +32% PRISMA!', '#eab308', 1.15);
             this.spawnRing(orb.x, orb.y, '#eab308', 74);
@@ -2026,7 +2057,9 @@ export class BattleEngine {
                     ? 'puffer_pearl'
                     : e.archetype === 'boss_elia'
                       ? 'bell_larva'
-                      : 'wolf_ember';
+                      : e.archetype === 'boss_bruma'
+                        ? 'letter_gull'
+                        : 'wolf_ember';
         const spec = ENEMY_SPECS[minionType];
         const sides = e.archetype === 'boss_crystal_archon' ? [1] : [-1, 1];
         for (const side of sides) {
@@ -2192,6 +2225,8 @@ export class BattleEngine {
             });
           } else if (e.archetype === 'boss_nauria') {
             this.tideAttack(e, target);
+          } else if (e.archetype === 'boss_bruma') {
+            this.trainCharge(e, target);
           } else if (e.archetype === 'boss_elia') {
             this.pushEchoRing(e, target, '🔔 CANTIGA DE CASA', 1.8, e.enraged);
             this.bossAlert = { text: `⚠ ÉLIA: 🔔 CANTIGA DE CASA${e.enraged ? ' DUPLA' : ''}!`, timer: 1.85, maxTimer: 1.85, color: '#7c3aed' };
@@ -2239,8 +2274,8 @@ export class BattleEngine {
             this.pushEchoRing(e, target, undefined, 1.45);
             continue;
           }
-          // O Baiacu incha e solta um jato estreito; os outros mobs marcam um círculo.
-          const jet = e.archetype === 'puffer_pearl';
+          // O Baiacu solta um jato e o Selinho plana em linha reta; os outros mobs marcam um círculo.
+          const jet = e.archetype === 'puffer_pearl' || e.archetype === 'letter_gull';
           this.telegraphs.push({
             id: nextId('tel'),
             kind: jet ? 'line' : 'circle',
@@ -2292,6 +2327,86 @@ export class BattleEngine {
       });
     });
     this.bossAlert = { text: `⚠ NÁURIA: ${attackName}${e.enraged ? ' DUPLA' : ''}!`, timer: 1.85, maxTimer: 1.85, color: '#0284c7' };
+  }
+
+  /** Dona Bruma marca uma faixa para cada aliado, uma depois da outra: duas, ou três na fúria. Quebrar o escudo corta todas. */
+  private trainCharge(e: BattleEnemy, target: BattleUnit): void {
+    const attackName = '🚂 ÚLTIMA CHAMADA';
+    const lanes: number[] = [];
+    // Com o time junto, as faixas que sobram vão para o meio e as bordas.
+    for (const at of [target.x, ...this.units.filter((a) => a.alive && a !== target).map((a) => a.x), ARENA_W / 2, 0, ARENA_W]) {
+      const x = Math.max(58, Math.min(ARENA_W - 58, at));
+      if (lanes.length < (e.enraged ? 3 : 2) && lanes.every((l) => Math.abs(l - x) > 70)) lanes.push(x);
+    }
+    lanes.forEach((x, i) => {
+      this.telegraphs.push({
+        id: nextId('tel'), kind: 'line', x, y: 96, x2: x, y2: ARENA_H - 40, radius: 40, width: 74,
+        duration: 1.9 + i * 1.05, elapsed: 0, damage: Math.round(e.atk * 1.7), sourceUid: e.uid, color: '#f59e0b', attackName,
+      });
+    });
+    this.bossAlert = { text: `⚠ DONA BRUMA: ${attackName}!`, timer: 1.85, maxTimer: 1.85, color: '#b45309' };
+  }
+
+  /** Troca de Via: o trem cruza a plataforma por cima de um aliado. Um Elo antes disso o desvia. */
+  private updateTrain(dt: number): void {
+    const every = this.stage.rule?.trainEvery;
+    if (!every || this.enemies.length === 0) return;
+    this.trainTimer -= dt;
+    if (this.trainTimer > 0) return;
+    this.trainTimer = every;
+    const allies = this.units.filter((u) => u.alive && !u.isGuardian);
+    const target = allies[Math.floor(Math.random() * allies.length)];
+    if (!target) return;
+    const x = Math.max(58, Math.min(ARENA_W - 58, target.x));
+    const attackName = '🚂 TREM DA FENDA';
+    this.telegraphs.push({
+      id: nextId('tel'), kind: 'line', x, y: 96, x2: x, y2: ARENA_H - 40, radius: 40, width: 78,
+      duration: 2.6, elapsed: 0, damage: Math.round(95 * this.enemyAtkScale()), sourceUid: '', color: '#f59e0b', attackName, train: true,
+    });
+    if (!this.bossAlert) this.bossAlert = { text: `${attackName}! Faça um Elo para desviar`, timer: 2.2, maxTimer: 2.2, color: '#b45309' };
+  }
+
+  private divertTrain(): void {
+    if (!this.telegraphs.some((t) => t.train)) return;
+    this.telegraphs = this.telegraphs.filter((t) => !t.train);
+    this.bossAlert = { text: '🚂 TREM DESVIADO!', timer: 1.1, maxTimer: 1.1, color: '#059669' };
+    this.addShake(8);
+    for (const e of this.enemies) this.shredBreakShield(e, 500);
+  }
+
+  /** Um ponto da arena longe de todos os aliados: chegar nele pede um arraste. */
+  private freeSpot(gap: number): number[] | undefined {
+    const allies = this.units.filter((a) => a.alive && !a.isGuardian);
+    const spots = [[80, 290], [310, 290], [195, 300], [195, 380], [70, 440], [320, 440], [195, 460]]
+      .filter(([x, y]) => allies.every((a) => Math.hypot(a.x - x, a.y - y) > gap));
+    return spots[Math.floor(Math.random() * spots.length)];
+  }
+
+  /** Via Livre: a flor abre longe do time, espera alguns segundos e dá escudo ao primeiro que chegar. */
+  private updateBloom(dt: number): void {
+    const every = this.stage.rule?.bloomEvery;
+    if (!every) return;
+    if (this.bloom) {
+      const pad = this.bloom;
+      pad.life -= dt;
+      const u = this.units.find((a) => a.alive && !a.isGuardian && Math.hypot(a.x - pad.x, a.y - pad.y) <= pad.radius);
+      if (u) {
+        u.shield = Math.max(u.shield, Math.min(Math.round(u.maxHp * 0.55), u.shield + Math.round(u.maxHp * 0.35)));
+        this.addFloatingText(pad.x, pad.y - 28, '🌼 VIA LIVRE: ESCUDO!', '#10b981', 1.15);
+        this.spawnRing(pad.x, pad.y, '#fb923c', 80);
+        this.spawnBurst(pad.x, pad.y, '#fdba74', 12);
+        sound.playOrbCollect('heal');
+      }
+      if (u || pad.life <= 0) this.bloom = null;
+      return;
+    }
+    this.bloomTimer -= dt;
+    if (this.bloomTimer > 0 || this.enemies.length === 0) return;
+    this.bloomTimer = every;
+    const spot = this.freeSpot(70);
+    if (!spot) return;
+    this.bloom = { x: spot[0], y: spot[1], radius: 42, life: 6, maxLife: 6 };
+    this.spawnRing(spot[0], spot[1], '#fb923c', 60);
   }
 
   /** Anel de Eco: só a faixa machuca. O alvo começa sobre ela, a um passo curto do centro ou do lado de fora. */
@@ -2363,6 +2478,15 @@ export class BattleEngine {
       this.bossAlert = { text: `★ ${e.name.toUpperCase()}: ${attackName}!`, timer: 1.6, maxTimer: 1.6, color };
       return;
     }
+    if (e.archetype === 'mole_drill') {
+      const attackName = '⛏️ BROCA NO SAL';
+      this.telegraphs.push({
+        id: nextId('tel'), kind: 'line', x: e.x, y: e.y, x2: target.x, y2: ARENA_H - 60, radius: 40, width: 62,
+        duration: 1.75, elapsed: 0, damage: Math.round(e.atk * 1.75), sourceUid: e.uid, color, attackName, drill: true,
+      });
+      this.bossAlert = { text: `★ ${e.name.toUpperCase()}: ${attackName}!`, timer: 1.6, maxTimer: 1.6, color };
+      return;
+    }
     const others = this.units.filter((u) => u.alive && u.uid !== target.uid);
     const base = { elapsed: 0, sourceUid: e.uid, color, damage: Math.round(e.atk * 1.6) };
     let attackName: string;
@@ -2425,14 +2549,24 @@ export class BattleEngine {
       if (t.elapsed >= t.duration) {
         this.addShake(6);
         this.spawnRing(t.x, t.y, t.color, t.radius + 16);
-        for (const u of this.units) {
-          if (!u.alive) continue;
-          if (telegraphCovers(t, u.x, u.y)) this.damageUnit(u, t.damage, t.sourceUid);
-        }
+        const caught = this.units.filter((u) => u.alive && telegraphCovers(t, u.x, u.y));
+        for (const u of caught) this.damageUnit(u, t.damage, t.sourceUid);
         this.telegraphs.splice(i, 1);
+        if (t.drill && caught.length === 0) this.jamDrill(t.sourceUid);
         if (t.echo) this.echoAgain(t);
       }
     }
+  }
+
+  /** A broca que não pegou ninguém prende no sal: Bitola para e leva muito mais dano. */
+  private jamDrill(uid: string): void {
+    const e = this.enemies.find((x) => x.uid === uid && x.hp > 0);
+    if (!e) return;
+    e.staggerTimer = Math.max(e.staggerTimer, 3.2);
+    e.atkCooldown = Math.max(e.atkCooldown, 3.2);
+    this.reactToHit(e, 1);
+    this.spawnBurst(e.x, e.y, '#e2e8f0', 16);
+    this.bossAlert = { text: '⛏️ BROCA PRESA! ATAQUE AGORA!', timer: 1.4, maxTimer: 1.4, color: '#059669' };
   }
 
   private updateProjectiles(dt: number): void {
@@ -2687,6 +2821,7 @@ export class BattleEngine {
       drops,
     };
     summary.newStars = recordBattle(this.save, summary);
+    if (victory) gifts.push(...grantRescues(this.save));
     this.onFinish(summary);
   }
 }

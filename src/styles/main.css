@@ -9196,3 +9196,38 @@ a {
 .bag-item .cel-btn { flex:none; display:grid; min-height:48px; padding:5px 10px; line-height:1.25 }
 /* Azul e roxo das relíquias somem no fundo escuro */
 .relic-drop-name span { filter:brightness(1.35) saturate(.85) }
+
+/* Missão de resgate */
+.rescue-card { display:flex; align-items:center; gap:10px; width:100%; min-height:64px; padding:6px 10px; text-align:left; color:var(--cream); background:linear-gradient(90deg,#1d4a5c,#161c47); border:1.5px solid #5eead4; border-radius:12px; cursor:pointer }
+.rescue-card .rescue-frame { width:52px; height:52px; flex:none }
+.rescue-copy { display:flex; flex-direction:column; flex:1; min-width:0; line-height:1.25 }
+.rescue-copy strong { font-family:var(--font-display); font-size:15px }
+.rescue-kicker { font-size:11px; font-weight:800; color:#5eead4 }
+.rescue-goal { font-size:12.5px }
+.rescue-count { flex:none; font-size:16px; font-weight:800; color:var(--gold-rim) }
+.rescue-card.is-done { background:#161c47; border-color:rgba(94,234,212,.4) }
+
+/* Montar equipe */
+.edit-field { position:sticky; top:0; z-index:4; display:flex; flex-direction:column; gap:6px; padding:8px; background:#11163b; border:1.5px solid #526099; border-radius:14px }
+.edit-line { display:grid; grid-template-columns:46px 78px 78px; justify-content:center; gap:8px; align-items:center }
+.edit-line-label { font-size:12px; font-weight:800; color:var(--gold-rim) }
+.edit-note { font-size:13px; line-height:1.35; min-height:36px; display:grid; place-content:center; text-align:center; color:var(--cream) }
+.edit-note strong { color:var(--gold-rim) }
+.edit-styles { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:10px }
+.edit-styles span { grid-column:1/-1; font-size:12px; font-weight:800; color:var(--cream) }
+.edit-styles button { min-height:44px; padding:4px; font-size:13px; font-weight:800; color:var(--cream); background:#1b2354; border:1.5px solid #526099; border-radius:10px }
+.edit-styles button[aria-pressed="true"] { border-color:#34d399; background:#0d3b33 }
+.edit-group { display:flex; align-items:center; gap:6px; margin:12px 0 6px; font-size:14px; color:var(--gold-rim) }
+.edit-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px }
+.edit-card .slot-name { white-space:normal; line-height:1.1 }
+.edit-tag { display:block; margin:2px auto 0; font-size:11px; font-weight:800; color:#6ee7b7 }
+#btn-edit-team { min-height:44px; margin:0 auto }
+
+.edit-advice { margin-top:10px; padding:10px 12px; font-size:13.5px; line-height:1.4; color:var(--cream); background:#0d3b33; border:1.5px solid #34d399; border-radius:12px }
+.edit-advice p { margin:3px 0 0 }
+.edit-advice .edit-tip { margin-top:8px }
+.edit-advice .cel-btn { width:100%; min-height:44px; margin-top:8px }
+.edit-help { margin-top:8px; font-size:13.5px; line-height:1.4; color:var(--cream); border:1.5px solid #526099; border-radius:12px }
+.edit-help summary { min-height:44px; padding:11px 12px; font-weight:800; cursor:pointer }
+.edit-help ul { margin:0; padding:0 14px 12px 28px }
+.edit-help li + li { margin-top:6px }

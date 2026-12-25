@@ -1,6 +1,8 @@
-import { EXPANSION, releaseRoster } from './release';
+import { EXPANSION, releaseRoster, CHAPTER6_ON } from './release';
 import { NEW_HEROES } from './newHeroes';
+import { isRescueHero } from './rescue';
 import { CHAPTER5, CHAPTER5_STAGES } from './chapter5';
+import { CHAPTER6, CHAPTER6_STAGES } from './chapter6';
 import type {
   CreatureDef,
   CreatureVisualId,
@@ -29,9 +31,9 @@ export const ELEMENT_META: Record<
 };
 
 export const ROLE_META: Record<RoleType, { label: string; badge: string }> = {
-  bastiao: { label: 'Bastião', badge: '🛡️ Tanque' },
-  cacador: { label: 'Caçador', badge: '⚔️ Atacante' },
-  tecelao: { label: 'Tecelão', badge: '✨ Suporte' },
+  bastiao: { label: 'Protetor', badge: '🛡️ Tanque' },
+  cacador: { label: 'Atacante', badge: '⚔️ Atacante' },
+  tecelao: { label: 'Curandeiro', badge: '✨ Suporte' },
   guardiao: { label: 'Guardião', badge: '🌀 Portal' },
 };
 
@@ -1430,7 +1432,7 @@ const BASE_STAGES: StageDef[] = [
   },
 ];
 
-export const STAGES = EXPANSION ? [...BASE_STAGES, ...CHAPTER5_STAGES] : BASE_STAGES;
+export const STAGES = EXPANSION ? [...BASE_STAGES, ...CHAPTER5_STAGES, ...(CHAPTER6_ON ? CHAPTER6_STAGES : [])] : BASE_STAGES;
 
 /** Regras da Torre: giram a cada andar a partir do 3. Só as das 20 primeiras fases, para fase nova não mudar os andares. Os andares múltiplos de 5 são especiais. */
 const TOWER_RULES: StageRule[] = BASE_STAGES.flatMap((s) => (s.rule ? [s.rule] : []));
@@ -1441,6 +1443,7 @@ export const CHAPTERS: { id: number; name: string; stageIds: number[] }[] = [
   { id: 3, name: 'A Voz na Torre', stageIds: [7, 14, 8, 15, 9] },
   { id: 4, name: 'A Coroa das Marés', stageIds: [16, 17, 18, 19, 20] },
   ...(EXPANSION ? [CHAPTER5] : []),
+  ...(EXPANSION && CHAPTER6_ON ? [CHAPTER6] : []),
 ];
 
 const STAGE_ORDER = CHAPTERS.flatMap((ch) => ch.stageIds);
@@ -1587,7 +1590,7 @@ export function grantStageGifts(save: SaveState, stageId: number): CreatureVisua
   const mine = () => CREATURE_LIST.filter((c) => c.role !== 'guardiao' && save.owned[c.id]);
   while (mine().length < (STAGE_GIFTS[stageId] ?? 0)) {
     // O quarto aliado é sempre 4★: ninguém começa a história sem um herói mais forte.
-    const missing = CREATURE_LIST.filter(
+    const missing = portalHeroes().filter(
       (c) => c.role !== 'guardiao' && (c.rarity === 4 || (c.rarity === 3 && stageId !== 10)) && !save.owned[c.id]
     );
     // Um escudo na equipe corta quase um terço do tempo da campanha, então ele nunca falta. Depois, um elemento
@@ -1729,13 +1732,17 @@ export const SUMMON_RATES: Record<Rarity, number> = { 5: 0.055, 4: 0.185, 3: 0.7
 /** Essência por uma repetida que já está com todas as estrelas. */
 export const MAXED_DUPLICATE_ESSENCE: Record<Rarity, number> = { 3: 60, 4: 200, 5: 800 };
 
+/** Quem sai no Portal. Herói de resgate só vem pela missão dele. */
+export const portalHeroes = (rarity?: Rarity): CreatureDef[] =>
+  CREATURE_LIST.filter((c) => !isRescueHero(c.id) && (!rarity || c.rarity === rarity));
+
 /** Chance de cada criatura, da mais rara à mais comum. A tela mostra estes números, que são os do sorteio. */
 export function getSummonOdds(): { creature: CreatureDef; chance: number }[] {
-  return [...CREATURE_LIST]
+  return portalHeroes()
     .sort((a, b) => b.rarity - a.rarity)
     .map((creature) => ({
       creature,
-      chance: SUMMON_RATES[creature.rarity] / CREATURE_LIST.filter((c) => c.rarity === creature.rarity).length,
+      chance: SUMMON_RATES[creature.rarity] / portalHeroes(creature.rarity).length,
     }));
 }
 
@@ -1749,9 +1756,9 @@ export interface SummonResult {
 
 export function rollGacha(save: SaveState, count: 1 | 10): SummonResult[] {
   const results: SummonResult[] = [];
-  const pool3 = CREATURE_LIST.filter((c) => c.rarity === 3);
-  const pool4 = CREATURE_LIST.filter((c) => c.rarity === 4);
-  const pool5 = CREATURE_LIST.filter((c) => c.rarity === 5);
+  const pool3 = portalHeroes(3);
+  const pool4 = portalHeroes(4);
+  const pool5 = portalHeroes(5);
 
   for (let i = 0; i < count; i++) {
     save.pityEpic += 1;

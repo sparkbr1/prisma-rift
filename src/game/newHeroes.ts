@@ -5,6 +5,11 @@ import type { CreatureDef } from './types';
  * 1) o 3D dele estiver aprovado; 2) o dono tiver publicado firestore.v2.rules, porque as regras antigas recusam o id;
  * 3) o id passar para CreatureVisualId (types.ts). As técnicas estão em heroKits.ts.
  */
+/** Terceiro elenco: os de missão, em rescue.ts. Todos de apoio, com pouco dano próprio (pedido do dono). */
+export type RescueHeroId = 'lila' | 'bule' | 'nalu' | 'alba' | 'giro';
+/** Terceiro elenco: os que saem no Portal. */
+export type ThirdCastId = 'vico' | 'tuca' | 'fito' | 'malho' | 'boia' | 'vulco' | 'solon';
+
 export type NewHeroId =
   | 'folhito'
   | 'nimbus'
@@ -17,7 +22,9 @@ export type NewHeroId =
   | 'kuro'
   | 'salamira'
   | 'mochi'
-  | 'noctis';
+  | 'noctis'
+  | RescueHeroId
+  | ThirdCastId;
 
 export type NewHeroDef = Omit<CreatureDef, 'id'> & { id: NewHeroId; skillText: string };
 
@@ -154,6 +161,138 @@ export const NEW_HEROES: { [Id in NewHeroId]: NewHeroDef & { id: Id } } = {
     expression: 'cool', passiveName: 'Lente de Longa Vista', passiveDesc: 'Os ataques atravessam os inimigos.',
     primaryColor: '#312e81', secondaryColor: '#fef3c7', accentColor: '#fbbf24',
   },
+  lila: {
+    id: 'lila', name: 'Lila', title: 'A Costureira do Prisma', element: 'eter', role: 'tecelao', rarity: 3,
+    hp: 720, atk: 40, range: 245, atkSpeed: 0.95, prismaGain: 22,
+    skillName: 'Ponto de União',
+    skillText: 'Completa o Prisma do aliado mais perto de encher. O fio que sobra passa para o seguinte. Cura o grupo e fortalece os ataques.',
+    battleShout: 'Faltou Prisma? Guardei um fio pra você!',
+    summonQuote: 'Vim devagar, mas vim amarrando tudo pelo caminho.',
+    lobbyQuote: 'Amigo é igual linha: junto, não arrebenta.',
+    expression: 'cheerful', passiveName: 'Sobra de Fio', passiveDesc: 'Começa a luta com mais Prisma.',
+    primaryColor: '#7c3aed', secondaryColor: '#f3e8ff', accentColor: '#fbbf24',
+  },
+  bule: {
+    id: 'bule', name: 'Bule', title: 'O Chá dos Sete Tambores', element: 'chama', role: 'tecelao', rarity: 3,
+    hp: 760, atk: 42, range: 235, atkSpeed: 1, prismaGain: 21,
+    skillName: 'Chá dos Sete Tambores',
+    skillText: 'Adianta a técnica do aliado que mais ia demorar, e um pouco a dos outros. Cura o grupo e fortalece os ataques.',
+    battleShout: 'No sétimo toque, sua técnica volta!',
+    summonQuote: 'Piu! Cheguei fervendo. Quem quer chá?',
+    lobbyQuote: 'Sopra antes de beber. E antes de lutar também.',
+    expression: 'cheerful', passiveName: 'Casca de Ferro', passiveDesc: 'Sofre 15% menos dano.',
+    primaryColor: '#dc2626', secondaryColor: '#fef3c7', accentColor: '#fbbf24',
+  },
+  nalu: {
+    id: 'nalu', name: 'Nalu', title: 'A Voz na Concha', element: 'mare', role: 'tecelao', rarity: 3,
+    hp: 780, atk: 40, range: 245, atkSpeed: 0.95, prismaGain: 21,
+    skillName: 'Voz de Antes',
+    skillText: 'Devolve parte da vida que o aliado mais ferido perdeu. Também cura um pouco o grupo e fortalece os ataques.',
+    battleShout: 'Doeu? Escute a sua voz de antes!',
+    summonQuote: 'Guardei a sua voz na concha. Quer ouvir?',
+    lobbyQuote: 'Encosta o ouvido. Dá para ouvir o mar rindo.',
+    expression: 'serene', passiveName: 'Pele de Maré', passiveDesc: 'Sofre 15% menos dano.',
+    primaryColor: '#2563eb', secondaryColor: '#eff6ff', accentColor: '#67e8f9',
+  },
+  alba: {
+    id: 'alba', name: 'Alba', title: 'O Farol de Náuria', element: 'mare', role: 'guardiao', rarity: 4,
+    hp: 2200, atk: 120, range: 250, atkSpeed: 1, prismaGain: 0,
+    skillName: 'Farol de Náuria',
+    skillText: 'Ao chegar, a luz protege e cura o grupo. Quem está com menos vida recebe escudo em dobro.',
+    battleShout: 'Sigam a luz de Náuria. Eu cubro vocês!',
+    summonQuote: 'Vi você perdido no escuro. Por isso acendi.',
+    lobbyQuote: 'O mar está calmo hoje. Aproveite para respirar.',
+    expression: 'serene', passiveName: 'Porto de Volta', passiveDesc: 'O aliado mais ferido recebe o dobro da proteção na chegada.',
+    primaryColor: '#2563eb', secondaryColor: '#fef3c7', accentColor: '#67e8f9',
+  },
+  giro: {
+    id: 'giro', name: 'Giro', title: 'O Catavento da Torre', element: 'brisa', role: 'bastiao', rarity: 4,
+    hp: 1120, atk: 44, range: 140, atkSpeed: 0.88, prismaGain: 18,
+    skillName: 'Corredor de Vento',
+    skillText: 'Atrai os golpes, protege o grupo, fortalece os ataques e racha o escudo inimigo mais forte.',
+    battleShout: 'Mirem na minha ventania!',
+    summonQuote: 'Subi dez andares só para te conhecer. Deu uma canseira!',
+    lobbyQuote: 'Se o vento parar, eu sopro.',
+    expression: 'cheerful', passiveName: 'Vento de Frente', passiveDesc: 'Sofre 20% menos dano.',
+    primaryColor: '#16a34a', secondaryColor: '#dcfce7', accentColor: '#fbbf24',
+  },
+  vico: {
+    id: 'vico', name: 'Vico', title: 'O Eco Apressado', element: 'eter', role: 'cacador', rarity: 3,
+    hp: 640, atk: 80, range: 245, atkSpeed: 1.18, prismaGain: 17,
+    skillName: 'Curva de Eco',
+    skillText: 'O bumerangue acerta o inimigo mais próximo e volta até Vico. Na volta, racha o escudo de todos no caminho.',
+    battleShout: 'Já ouvi o que você vai dizer!',
+    summonQuote: 'Eu sabia que você ia chamar. Ouvi antes!',
+    lobbyQuote: 'Anda, anda! O eco não espera ninguém.',
+    expression: 'cheerful', passiveName: 'Ouvido Fino', passiveDesc: 'Começa a luta com 20 de Prisma a mais.',
+    primaryColor: '#7c3aed', secondaryColor: '#f5d0fe', accentColor: '#fbbf24',
+  },
+  tuca: {
+    id: 'tuca', name: 'Tuca', title: 'O Estilingue Certeiro', element: 'brisa', role: 'cacador', rarity: 3,
+    hp: 660, atk: 84, range: 265, atkSpeed: 1.1, prismaGain: 17,
+    skillName: 'Pedra de Tabela',
+    skillText: 'A pedra bate em até três inimigos diferentes. Mira primeiro nos cristais que curam e acerta neles em dobro.',
+    battleShout: 'Era naquela lasquinha mesmo!',
+    summonQuote: 'Viu essa mira? Mirei em você e acertei!',
+    lobbyQuote: 'Eu nunca erro. Às vezes o alvo sai do lugar.',
+    expression: 'cheerful', passiveName: 'Bico Certeiro', passiveDesc: 'Os ataques atravessam os inimigos.',
+    primaryColor: '#16a34a', secondaryColor: '#fef3c7', accentColor: '#fb923c',
+  },
+  fito: {
+    id: 'fito', name: 'Fito', title: 'O Catador de Pregos', element: 'faisca', role: 'cacador', rarity: 3,
+    hp: 620, atk: 80, range: 235, atkSpeed: 1.2, prismaGain: 17,
+    skillName: 'Polos Trocados',
+    skillText: 'Gruda o ímã no inimigo mais próximo: dois choques e uma descarga forte. Se ele cair, o ímã pula para outro.',
+    battleShout: 'Ainda falta um prego. Eu volto já!',
+    summonQuote: 'Achei um prego, uma mola e... você!',
+    lobbyQuote: 'Não joga fora! Isso ainda vira ponte.',
+    expression: 'cheerful', passiveName: 'Sucata Útil', passiveDesc: 'Começa a luta com 20 de Prisma a mais.',
+    primaryColor: '#eab308', secondaryColor: '#fef3c7', accentColor: '#22d3ee',
+  },
+  malho: {
+    id: 'malho', name: 'Malho', title: 'O Ferreiro Paciente', element: 'chama', role: 'bastiao', rarity: 4,
+    hp: 1230, atk: 74, range: 140, atkSpeed: 0.88, prismaGain: 18,
+    skillName: 'Têmpera',
+    skillText: 'Atrai os golpes e protege o grupo. Se quebrarem o escudo dele, a bigorna revida com força. Se não, o ferro protege o aliado mais ferido.',
+    battleShout: 'Devagar. Tem uma vida nessa trinca!',
+    summonQuote: 'Você trouxe algo quebrado? Então vim ao lugar certo.',
+    lobbyQuote: 'Ferro bom se bate quente. Amigo, nunca.',
+    expression: 'serene', passiveName: 'Couro de Forja', passiveDesc: 'Sofre 20% menos dano.',
+    primaryColor: '#dc2626', secondaryColor: '#292524', accentColor: '#fb923c',
+  },
+  boia: {
+    id: 'boia', name: 'Boia', title: 'O Salva-Vidas do Cais', element: 'mare', role: 'bastiao', rarity: 4,
+    hp: 1260, atk: 66, range: 140, atkSpeed: 0.86, prismaGain: 18,
+    skillName: 'Morsa ao Mar',
+    skillText: 'Atrai os golpes, protege o grupo e joga a boia para o aliado mais ferido. Cada golpe que Boia segura cura esse aliado, até três vezes.',
+    battleShout: 'Falta alguém? Então eu fico!',
+    summonQuote: 'Um, dois, três... e agora você. Tripulação completa!',
+    lobbyQuote: 'Conto todo mundo antes de dormir. Todo dia.',
+    expression: 'cheerful', passiveName: 'Pele Grossa', passiveDesc: 'Sofre 20% menos dano.',
+    primaryColor: '#2563eb', secondaryColor: '#ecfeff', accentColor: '#2dd4bf',
+  },
+  vulco: {
+    id: 'vulco', name: 'Vulco', title: 'A Brasa da Noite Partida', element: 'chama', role: 'guardiao', rarity: 5,
+    hp: 2400, atk: 190, range: 250, atkSpeed: 1.15, prismaGain: 0,
+    skillName: 'Fornalha da Noite Partida',
+    skillText: 'Ao chegar, junta o fogo dos inimigos em chamas e explode no que tiver mais vida. O calor protege e acelera o grupo.',
+    battleShout: 'Ainda sinto o calor daquela noite!',
+    summonQuote: 'Guardei esta brasa por mil noites. Ela acendeu quando você chamou.',
+    lobbyQuote: 'Chegue perto. Aqui ninguém passa frio.',
+    expression: 'imperial', passiveName: 'Brasa Antiga', passiveDesc: 'Cada inimigo em chamas deixa a explosão mais forte, até quatro. Depois, todos queimam.',
+    primaryColor: '#dc2626', secondaryColor: '#292524', accentColor: '#fbbf24',
+  },
+  solon: {
+    id: 'solon', name: 'Sólon', title: 'O Guardião das Horas', element: 'eter', role: 'bastiao', rarity: 5,
+    hp: 1470, atk: 98, range: 150, atkSpeed: 0.95, prismaGain: 20,
+    skillName: 'Hora Suspensa',
+    skillText: 'Os inimigos ficam bem lentos, e Sólon atrai os golpes e protege o grupo. No fim, cada golpe que segurou vira cura e dano, até quatro.',
+    battleShout: 'Esta hora é nossa!',
+    summonQuote: 'Foi nesta hora que você chamou. Vou guardar.',
+    lobbyQuote: 'Guardo as horas pequenas. São as que mais fazem falta.',
+    expression: 'imperial', passiveName: 'Sombra Curta', passiveDesc: 'Sofre 10% menos dano.',
+    primaryColor: '#5b21b6', secondaryColor: '#fef3c7', accentColor: '#22d3ee',
+  },
 };
 
 export const NEW_HERO_STORY: Record<NewHeroId, { wish: string; secret: string }> = {
@@ -169,4 +308,16 @@ export const NEW_HERO_STORY: Record<NewHeroId, { wish: string; secret: string }>
   salamira: { wish: 'Quer um caderno sem nenhum nome riscado.', secret: 'Há um nome riscado. Ela refaz aquela receita toda noite.' },
   mochi: { wish: 'Quer que todo mundo acorde sorrindo.', secret: 'Quem come pesadelos sonha com eles. Por isso os soluços.' },
   noctis: { wish: 'Quer reencontrar quem deu nome à primeira estrela do mapa.', secret: 'Há uma estrela sem nome. Ele sabe qual é, só não quer escrever.' },
+  lila: { wish: 'Quer amarrar de volta tudo o que a Fenda separou.', secret: 'A primeira ponta do carretel está presa na porta de casa.' },
+  bule: { wish: 'Quer servir chá para os sete tambores tocando juntos.', secret: 'Não gosta de chá. Gosta de quem fica para beber.' },
+  nalu: { wish: 'Quer devolver cada voz ao dono dela.', secret: 'Uma das vozes da concha é a dela mesma, pequena, chamando a mãe.' },
+  alba: { wish: 'Quer que nenhum barco volte para casa no escuro.', secret: 'Apaga a luz por um segundo toda noite, para ver as estrelas.' },
+  vico: { wish: 'Quer ouvir uma frase nova, que ele não consiga adivinhar.', secret: 'Termina a frase dos outros porque ninguém esperava a dele.' },
+  tuca: { wish: 'Quer acertar a lua. Só de raspão.', secret: 'Errou uma vez. Guarda a pedra até hoje, embaixo do travesseiro.' },
+  fito: { wish: 'Quer refazer todas as pontes que a Fenda partiu.', secret: 'O primeiro prego que achou era da ponte da casa dele.' },
+  malho: { wish: 'Quer consertar o Prisma sem apagar ninguém.', secret: 'Nunca terminou a primeira peça. Era um presente.' },
+  boia: { wish: 'Quer contar a tripulação e não faltar ninguém.', secret: 'Não sabe nadar. Por isso nunca tira a boia.' },
+  vulco: { wish: 'Quer entregar a última brasa a quem cuide dela.', secret: 'A brasa apagou uma vez. Ele a reacendeu e nunca contou.' },
+  solon: { wish: 'Quer guardar uma hora feliz de cada pessoa.', secret: 'Adianta o relógio cinco minutos, para chegar antes da saudade.' },
+  giro: { wish: 'Quer levar vento até o último andar da Torre.', secret: 'Tem medo de altura. Sobe olhando só para o catavento.' },
 };

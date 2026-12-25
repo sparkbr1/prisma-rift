@@ -10,9 +10,9 @@ rules_version = '2';
 //   pityEpic: int (required, 0..10)
 //   pityLegend: int (required, 0..60)
 //   totalSummons: int (required, 0..1000000)
-//   owned: map (required, size 1..24, keys subset of valid creature IDs)
+//   owned: map (required, size 1..36, keys subset of valid creature IDs)
 //   relics: map (required, size 0..6, keys subset of valid relic IDs)
-//   equippedRelics: map (required, size 0..24, keys subset of valid creature IDs)
+//   equippedRelics: map (required, size 0..36, keys subset of valid creature IDs)
 //   squad: list (required, exact size 4, unique entries, all valid creature IDs)
 //   guardian: string (required, valid creature ID)
 //   clearedStages: list (required, size <= 100, unique entries)
@@ -125,7 +125,19 @@ service cloud.firestore {
         'pinguito',
         'folhito',
         'nimbus',
-        'zizi'
+        'zizi',
+        'vico',
+        'lila',
+        'bule',
+        'nalu',
+        'tuca',
+        'fito',
+        'alba',
+        'malho',
+        'boia',
+        'giro',
+        'vulco',
+        'solon'
       ];
       let validRelics = [
         'ruby_solar',
@@ -169,13 +181,13 @@ service cloud.firestore {
         && data.totalSummons <= 1000000
         && data.owned is map
         && data.owned.size() >= 1
-        && data.owned.size() <= 24
+        && data.owned.size() <= 36
         && data.owned.keys().hasOnly(validCreatures)
         && data.relics is map
         && data.relics.size() <= 6
         && data.relics.keys().hasOnly(validRelics)
         && data.equippedRelics is map
-        && data.equippedRelics.size() <= 24
+        && data.equippedRelics.size() <= 36
         && data.equippedRelics.keys().hasOnly(validCreatures)
         && data.squad is list
         && data.squad.size() == 4

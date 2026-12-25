@@ -90,6 +90,7 @@ export function themeForStage(stage: StageDef): MusicTheme {
   if (chapter === 3) return 'echo';
   if (chapter === 4) return 'sea';
   if (chapter === 5) return 'stars';
+  if (chapter === 6) return stage.id === 29 ? 'sea' : 'storm';
   return stage.theme;
 }
 

@@ -27,7 +27,7 @@ const BELLY_DROP = 0.29;
 /** A mantle sewn to its hood turns less than a wing before the seam shows */
 const CLOTH = 0.3;
 /** Where the dizzy stars go round, for heads whose antlers reach much higher than the skull */
-const STARS_AT: Partial<Record<CreatureVisualId | ComingHero, number>> = { kirion: 1.24, nerissa: 1.34, noctis: 1.3, mochi: 1.12, rokuro: 1.32, kaze: 1.42, salamira: 1.6, kuro: 1.5, pinguito: 1.6, folhito: 1.62, nimbus: 1.25, zizi: 1.45 };
+const STARS_AT: Partial<Record<CreatureVisualId | ComingHero, number>> = { kirion: 1.24, nerissa: 1.34, noctis: 1.3, mochi: 1.12, rokuro: 1.32, kaze: 1.42, salamira: 1.6, kuro: 1.5, pinguito: 1.6, folhito: 1.62, nimbus: 1.25, zizi: 1.45, lila: 1.42, bule: 1.6, alba: 1.58, giro: 1.5, nalu: 1.5, vico: 1.5, tuca: 1.5, fito: 1.5 };
 
 /** What a sitting hero has in the right flipper would go through the floor: that arm opens this much and is not bent with the legs */
 const ARM_ASIDE: Partial<Record<CreatureVisualId | ComingHero, number>> = { pinguito: 0.95 };
@@ -50,6 +50,113 @@ const nod = (rig: AnimatedRig, down: number): void => {
 };
 
 const CHEERS: Record<CreatureVisualId | ComingHero, Cheer> = {
+  // Ties a bow with herself: the spool races, both antennas wave, and she bounces twice on her one foot
+  lila(rig, k, n) {
+    const glad = beat(k, 0, 0.12, 0.84, 1);
+    const jump = hop(k, 0.12, 0.42) + hop(k, 0.46, 0.76);
+    if (rig.hands) rig.hands[0].rotation.y += rise(k, 0.04, 0.9) * Math.PI * 4;
+    rig.body.position.y += jump * 0.17 * n;
+    rig.body.scale.y *= 1 + (0.08 * jump - 0.08 * hop(k, 0.38, 0.5)) * n;
+    rig.body.rotation.z += Math.sin(k * Math.PI * 4) * 0.1 * glad * n;
+    rig.ears?.forEach((ear, i) => (ear.rotation.z += (i ? -1 : 1) * Math.sin(k * 26) * 0.35 * glad));
+    nod(rig, -0.16 * glad);
+  },
+  // Three hops, each higher, wings going, and the kettle rocks with the last one
+  bule(rig, k, n) {
+    const jump = hop(k, 0.02, 0.24) * 0.6 + hop(k, 0.26, 0.5) * 0.8 + hop(k, 0.52, 0.84);
+    if (rig.hands) {
+      rig.hands[0].position.y += jump * 0.24 * n;
+      rig.hands[0].rotation.y += Math.sin(k * Math.PI * 4) * 0.35 * beat(k, 0, 0.1, 0.8, 1);
+    }
+    rig.body.rotation.z += Math.sin(k * Math.PI * 6) * 0.07 * beat(k, 0.04, 0.2, 0.8, 1) * n;
+    open(rig, 0.55 * jump);
+    nod(rig, -0.18 * jump);
+  },
+  // Breaches: up with the nose high, one slow turn in the air, and a slap of the tail as she comes down
+  alba(rig, k, n) {
+    const leap = hop(k, 0.1, 0.72);
+    rig.body.position.y += leap * 0.42 * n;
+    rig.body.rotation.x -= Math.sin(rise(k, 0.08, 0.74) * Math.PI * 2) * 0.36 * n;
+    rig.body.rotation.y += rise(k, 0.14, 0.7) * Math.PI * 2;
+    arms(rig, 0.7 * leap + 0.2 * Math.sin(k * 30) * beat(k, 0.7, 0.8, 0.9, 1));
+    rig.tails?.forEach((tail) => (tail.rotation.x += 0.45 * leap - 0.6 * hop(k, 0.72, 0.92)));
+  },
+  // Lifts the pinwheel as high as he can, lets it race, and jumps to feel the wind
+  giro(rig, k, n) {
+    const up = beat(k, 0, 0.16, 0.8, 1);
+    const jump = hop(k, 0.2, 0.48) + hop(k, 0.5, 0.78);
+    rig.body.position.y += jump * 0.22 * n;
+    rig.body.rotation.y += Math.sin(k * Math.PI * 4) * 0.2 * up;
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 0.35 : -1.1) * up));
+    if (rig.halo) rig.halo.rotation.z -= rise(k, 0.02, 0.98) * Math.PI * 10;
+    ears(rig, 0.3 * jump);
+    nod(rig, -0.2 * up);
+  },
+  // Tosses the shell up, balances it spinning on her head, and claps both flippers on the floor
+  nalu(rig, k, n) {
+    const up = beat(k, 0.06, 0.24, 0.8, 0.96);
+    const clap = Math.abs(Math.sin(k * Math.PI * 7)) * beat(k, 0.2, 0.3, 0.78, 0.9);
+    const [shell] = rig.hands ?? [];
+    if (shell) {
+      shell.position.y += (1.36 + 0.14 * hop(k, 0.06, 0.4)) * up;
+      shell.position.z -= 0.42 * up;
+      shell.rotation.y += rise(k, 0.08, 0.92) * Math.PI * 6;
+    }
+    nod(rig, -0.16 * up);
+    rig.body.position.y += hop(k, 0.02, 0.16) * 0.1 * n;
+    rig.body.rotation.z += Math.sin(k * Math.PI * 4) * 0.05 * up * n;
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 1 : -1) * 0.5 * clap));
+    rig.tails?.forEach((tail) => (tail.rotation.y += Math.sin(k * 26) * 0.3 * up));
+  },
+  // Tosses the boomerang up spinning, loops the loop under it, and catches it on the way down
+  vico(rig, k, n) {
+    const glad = beat(k, 0, 0.12, 0.86, 1);
+    const loop = rise(k, 0.2, 0.62);
+    const [toy] = rig.hands ?? [];
+    if (toy) {
+      const up = hop(k, 0.06, 0.8);
+      toy.position.y += up * 1.15 * n;
+      toy.position.z += up * 0.1;
+      toy.rotation.z += rise(k, 0.06, 0.8) * Math.PI * 8;
+    }
+    rig.body.position.y += (hop(k, 0.16, 0.7) * 0.3 + hop(k, 0.76, 0.96) * 0.12) * n;
+    rig.body.rotation.y += loop * Math.PI * 2;
+    rig.body.rotation.z += Math.sin(k * Math.PI * 4) * 0.12 * glad * n;
+    open(rig, (0.2 + Math.sin(k * 54) * 0.35) * glad);
+    ears(rig, 0.2 * glad);
+    nod(rig, -0.18 * glad);
+  },
+  // Beats time with one foot and then the other, flapping the free wing, and ends with a whirl
+  tuca(rig, k, n) {
+    const glad = beat(k, 0, 0.1, 0.86, 1);
+    const step = Math.sin(k * Math.PI * 8);
+    const jump = hop(k, 0.56, 0.84);
+    rig.body.rotation.z += step * 0.13 * glad * (1 - jump) * n;
+    rig.body.position.y += (Math.abs(step) * 0.05 * glad + jump * 0.3) * n;
+    rig.body.rotation.y += rise(k, 0.54, 0.86) * Math.PI * 2;
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += i ? 0.35 * glad : -(1.1 + Math.sin(k * 40) * 0.4) * glad));
+    rig.ears?.forEach((ear) => (ear.rotation.z += Math.sin(k * 24) * 0.16 * glad));
+    rig.tails?.forEach((tail) => (tail.rotation.x -= 0.35 * glad));
+    nod(rig, -0.14 * glad);
+  },
+  // The magnet finds something up there: it lifts him off his big feet, lets go, and he bounces with both ears
+  fito(rig, k, n) {
+    const lift = beat(k, 0.08, 0.3, 0.46, 0.6);
+    const land = hop(k, 0.62, 0.8) + hop(k, 0.8, 0.94) * 0.5;
+    const glad = beat(k, 0, 0.1, 0.88, 1);
+    const [toy] = rig.hands ?? [];
+    if (toy) {
+      toy.position.y += 0.2 * lift;
+      toy.rotation.z += Math.sin(k * 60) * 0.14 * lift;
+    }
+    if (rig.arms?.[0]) rig.arms[0].rotation.x -= 1.15 * lift + 0.3 * land;
+    rig.body.position.y += (lift * 0.42 + land * 0.2) * n;
+    rig.body.rotation.z += Math.sin(k * 26) * 0.14 * lift * n;
+    rig.body.scale.y *= 1 + (0.08 * lift - 0.12 * hop(k, 0.56, 0.68)) * n;
+    ears(rig, -0.25 * lift + 0.4 * land);
+    rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * 34) * 0.3 * glad));
+    nod(rig, -0.16 * glad);
+  },
   // Still asleep: the moon rocks wide twice, the dream swells with it and floats off as she smiles
   mochi(rig, k, n) {
     const glad = beat(k, 0, 0.14, 0.8, 1);
@@ -407,7 +514,7 @@ export class HeroMood {
     const skull = new THREE.Box3();
     for (const piece of rig.head?.children ?? []) if (piece instanceof THREE.Mesh) skull.expandByObject(piece);
     this.headTop = STARS_AT[id] ?? (skull.isEmpty() ? 1.4 : (skull.max.y - rig.root.position.y) / rig.root.scale.y);
-    const moving = [rig.body, rig.head, rig.leftWing, rig.rightWing, rig.halo, ...(rig.tails ?? []), ...(rig.ears ?? []), ...(rig.legs ?? []), ...(rig.arms ?? []), rig.bubble];
+    const moving = [rig.body, rig.head, rig.leftWing, rig.rightWing, rig.halo, ...(rig.tails ?? []), ...(rig.ears ?? []), ...(rig.legs ?? []), ...(rig.arms ?? []), ...(rig.hands ?? []), rig.bubble];
     this.home = moving.filter((node) => node !== undefined).map((node) => ({ node, position: node.position.clone(), rotation: node.rotation.clone(), scale: node.scale.clone() }));
   }
 
@@ -453,6 +560,19 @@ export class HeroMood {
       ears(rig, 0.6 * much);
       return;
     }
+    if (rig.gait) {
+      // No knees to give way: they sag where they are, and the chick sinks into its kettle
+      const [part] = rig.hands ?? [];
+      rig.body.rotation.z += 0.05 * much;
+      rig.body.scale.y *= 1 - (0.08 - 0.035 * breath) * much;
+      if (rig.gait === 'nest') part.position.y -= (0.1 - 0.02 * breath) * much;
+      if (rig.gait === 'float') rig.body.position.y -= 0.05 * much;
+      nod(rig, 0.1 * much);
+      ears(rig, 0.6 * much);
+      arms(rig, -0.25 * much);
+      open(rig, -0.35 * much);
+      return;
+    }
     if (rig.legs) {
       // On four legs: they give way to the sides, the back sinks and the antlers grow heavy
       rig.body.position.y -= 0.045 * much;
@@ -489,7 +609,7 @@ export class HeroMood {
   private sit({ dt, still, light }: HeroState): void {
     const { rig } = this;
     const aside = ARM_ASIDE[this.id];
-    this.seat ??= rig.bubble ? { pieces: [], drop: 0 } : rig.legs ? { pieces: [], drop: BELLY_DROP } : ROBED.has(this.id) ? { pieces: [], drop: ROBE_DROP } : bendLegs(rig, this.home[0].node.scale.y, aside ? rig.arms?.[0] : undefined);
+    this.seat ??= rig.bubble ? { pieces: [], drop: 0 } : rig.gait ? { pieces: [], drop: rig.gait === 'float' ? 0.2 : 0 } : rig.legs ? { pieces: [], drop: BELLY_DROP } : ROBED.has(this.id) ? { pieces: [], drop: ROBE_DROP } : bendLegs(rig, this.home[0].node.scale.y, aside ? rig.arms?.[0] : undefined);
     this.sat = still ? SIT_S : Math.min(SIT_S, this.sat + dt);
     const k = this.sat / SIT_S;
     const down = rise(k, 0.1, 0.6);
@@ -514,6 +634,7 @@ export class HeroMood {
       leg.rotation.y += side * (i < 2 ? 0.22 : 0.75) * down;
       leg.rotation.x -= 1.42 * down;
     });
+    if (rig.gait === 'nest' && rig.hands) rig.hands[0].position.y -= 0.12 * down;
     if (rig.legs && rig.head) rig.head.position.y -= 0.06 * down;
     if (rig.head) {
       rig.head.rotation.x += (0.14 + Math.cos(spin) * 0.08) * down;
@@ -524,7 +645,7 @@ export class HeroMood {
     if (aside && rig.arms) rig.arms[0].rotation.z -= aside * down;
     // A long tail lies along the floor instead of going through it
     // What hangs from a tail has to come down beside the figure, not over its head
-    if (rig.drape && !aside) rig.tails?.forEach((tail) => (tail.rotation.z += (rig.pendant ? -0.42 : 1.05) * down));
+    if (rig.drape && !aside && !rig.gait) rig.tails?.forEach((tail) => (tail.rotation.z += (rig.pendant ? -0.42 : 1.05) * down));
     if (rig.pendant) rig.pendant.rotation.z += 0.42 * down;
     open(rig, -0.4 * down);
     if (k < 0.6) return;

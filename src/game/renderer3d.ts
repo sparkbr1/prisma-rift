@@ -231,6 +231,17 @@ function enemySpot(e: ActiveEnemy): { x: number; z: number } {
   return spot;
 }
 
+/** The ally a technique has just marked with a ring in the color of `caster`, or else the nearest one: where a thread or some steam goes */
+function helped(engine: BattleEngine, caster: ActiveUnit): THREE.Vector3 | undefined {
+  const allies = engine.units.filter((a) => a !== caster && a.alive && !a.isGuardian);
+  const marked = allies.find((a) => engine.particles.some((p) => p.kind === 'ring' && p.color === caster.def.accentColor && Math.hypot(a.x - p.x, a.y - p.y) < 1));
+  const far = (a: ActiveUnit): number => Math.hypot(a.x - caster.x, a.y - caster.y);
+  const mark = marked ?? allies.sort((a, b) => far(a) - far(b))[0];
+  if (!mark) return undefined;
+  const { x, z } = arenaToWorld(mark.x, mark.y);
+  return new THREE.Vector3(x, 0, z);
+}
+
 /** Arena distance within which a mob ends up hidden behind the guardian */
 const GUARDIAN_COVERS = { side: 62, behind: 105 };
 const GUARDIAN_BACKSTEP_MAX = 3;
@@ -880,7 +891,7 @@ export class Arena3DRenderer {
       const casting = played < 1;
       // First, so a technique starts from the figure at rest
       node.mood.rest();
-      if (casting && node.move === undefined) node.move = u.isGuardian ? SkillMove.arriving(u.def.id, node.rig, this.light) : SkillMove.for(u.def.id, node.rig, this.light);
+      if (casting && node.move === undefined) node.move = u.isGuardian ? SkillMove.arriving(u.def.id, node.rig, this.light) : SkillMove.for(u.def.id, node.rig, this.light, helped(engine, u));
       node.move?.rest();
       if (!casting && node.move !== undefined) {
         node.move?.dispose();
@@ -1390,10 +1401,23 @@ export class Arena3DRenderer {
       this.dynamicGroup.add(portalDisc, portalRing);
     }
 
+    // Via Livre (capítulo 6): marca provisória da flor aberta, até o modelo dela chegar
+    if (engine.bloom) {
+      const wp = arenaToWorld(engine.bloom.x, engine.bloom.y);
+      const pulse = 1.05 + Math.sin(t * 5) * 0.07;
+      for (const [scale, color] of [[pulse, 0xfb923c], [pulse * 0.6, 0xfde047]] as const) {
+        const ring = new THREE.Mesh(this.ringGeo, this.fxPaint({ color, transparent: true, opacity: Math.min(0.9, engine.bloom.life), side: THREE.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(wp.x, 0.07, wp.z);
+        ring.scale.setScalar(scale);
+        this.dynamicGroup.add(ring);
+      }
+    }
+
     // 3D Collectible Rift Orbs (spin & bob on arena floor!)
     for (const orb of engine.orbs) {
       const wp = arenaToWorld(orb.x, orb.y);
-      const col = orb.kind === 'prisma' ? 0xeab308 : orb.kind === 'heal' ? 0x10b981 : 0xf97316;
+      const col = orb.kind === 'prisma' ? 0xeab308 : orb.kind === 'heal' ? 0x10b981 : orb.kind === 'letter' ? 0xf43f5e : 0xf97316;
       const crystal = new THREE.Mesh(
         this.octaGeo,
         this.orbPaint(col)
@@ -1709,12 +1733,21 @@ export class Arena3DRenderer {
       bodies.push([feet.x - half, head.y, feet.x + half, feet.y + below]);
     };
 
+    if (engine.bloom) {
+      const wp = arenaToWorld(engine.bloom.x, engine.bloom.y);
+      const sp = this.projectToHud(wp.x, 0.9, wp.z);
+      ctx.globalAlpha = this.labelsShown;
+      ctx.font = `800 10px ${HUD_FONT}`;
+      outlinedText(ctx, '🌼 VIA LIVRE', sp.x, sp.y, '#fdba74', 3);
+      ctx.globalAlpha = 1;
+    }
+
     // Project Collectible Rift Orb labels
     for (const orb of engine.orbs) {
       const wp = arenaToWorld(orb.x, orb.y);
       const sp = this.projectToHud(wp.x, 1.4, wp.z);
-      const label = orb.kind === 'prisma' ? '⚡ PRISMA' : orb.kind === 'heal' ? '💚 CURA' : '🔥 FÚRIA';
-      const col = orb.kind === 'prisma' ? HUD.gold : orb.kind === 'heal' ? '#6ee7b7' : '#fdba74';
+      const label = orb.kind === 'prisma' ? '⚡ PRISMA' : orb.kind === 'heal' ? '💚 CURA' : orb.kind === 'letter' ? '✉ CARTA' : '🔥 FÚRIA';
+      const col = orb.kind === 'prisma' ? HUD.gold : orb.kind === 'heal' ? '#6ee7b7' : orb.kind === 'letter' ? '#fda4af' : '#fdba74';
       ctx.globalAlpha = this.labelsShown;
       ctx.font = `800 10px ${HUD_FONT}`;
       outlinedText(ctx, label, sp.x, sp.y, col, 3);

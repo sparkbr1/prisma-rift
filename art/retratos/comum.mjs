@@ -34,8 +34,10 @@ export async function fingerprints(vite) {
     return found[0];
   }).join('\n');
   const three = JSON.parse(read('node_modules/three/package.json')).version;
+  // Herói anunciado cuja malha ainda está sendo feita não tem o que fotografar; um já lançado sem malha é erro
+  const ready = ({ id }) => id in CREATURES || fs.existsSync(path.join(ROOT, `src/game/${meshName(id)}Mesh.ts`));
   return Object.fromEntries(
-    Object.values({ ...NEW_HEROES, ...CREATURES }).map(({ id, rarity, element, primaryColor, accentColor }) => {
+    Object.values({ ...NEW_HEROES, ...CREATURES }).filter(ready).map(({ id, rarity, element, primaryColor, accentColor }) => {
       const parts = [drawing, three, read(`src/game/${meshName(id)}Mesh.ts`), rarity, primaryColor, accentColor, ELEMENT_META[element]];
       return [id, createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16)];
     })

@@ -1,6 +1,8 @@
 // Publicar as regras v2 antes de ligar. Depois de lançada, não desligue: quem já tem herói ou fase nova
 // deixaria de conseguir salvar na conta (as regras recusam apagar). Corrija e lance por cima.
 export const EXPANSION = false;
+/** Capítulo 6: só liga junto com EXPANSION, quando o 3D dele estiver pronto. */
+export const CHAPTER6_ON = false;
 export const SEASON_START: string | null = null;
 export const EXPANSION_HEROES = ['kirion', 'nerissa', 'noctis'] as const;
 export type ExpansionHero = (typeof EXPANSION_HEROES)[number];
