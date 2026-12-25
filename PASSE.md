@@ -26,7 +26,8 @@ Prêmios pelas estrelas das fases. Cada fase tem 3: vencer; ninguém cair; cumpr
 Motivo legal: a Lei 15.211/2025 (ECA Digital, em vigor desde 17/03/2026) veda caixa de recompensa em jogo voltado a crianças e adolescentes ou de provável acesso por eles. O nosso visual atrai esse público. Antes de vender qualquer coisa: advogado, classificação indicativa e verificação de idade.
 
 ### Preço (dono, 25/12)
-Em definição: US$ 1 ou US$ 3 por temporada. O dono também sugeriu um kit de US$ 1; se existir, é de conteúdo fixo (Essência, lascas, Núcleos), nunca de invocação ou cristais. A venda só liga depois do que está na seção 4.
+Passe premium: US$ 3 por temporada. Kit Despertar: US$ 1, de conteúdo fixo e visível antes da compra, nunca com invocação, cristais ou equipamento. A venda só liga depois do que está na seção 4.
+Conteúdo sugerido do kit (falta o dono aprovar): 20 lascas de um elemento à escolha, 3 Núcleos e 2.000 de Essência; 1 por temporada, para não virar vantagem de quem paga.
 
 ### Ajuda a mais para quem pegar o premium (pedido do dono em 25/12; entra só quando houver venda)
 Tudo fixo e visível antes da compra, sem sorteio, e tudo também se consegue jogando de graça:

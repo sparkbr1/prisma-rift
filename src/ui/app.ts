@@ -210,6 +210,7 @@ type TabId = 'battle' | 'summon' | 'team';
 type BattleMode = 'campaign' | 'tower';
 type BgKey =
   | 'kitsune_natal'
+  | 'kitsune_presente'
   | 'lobby'
   | 'portal'
   | 'equipe'
@@ -1412,6 +1413,7 @@ function getStageVariants(stage: StageDef): MobVariant[] {
 const BG_LOADERS: Record<BgKey, () => Promise<{ default: string }>> = {
   lobby: () => christmasYear() ? import('../assets/ui/fundos/lobby_natal.webp') : import('../assets/ui/fundos/lobby.webp'),
   kitsune_natal: () => import('../assets/ui/natal/kitsune_natal.webp'),
+  kitsune_presente: () => import('../assets/ui/presente/kitsune_presente.webp'),
   portal: () => import('../assets/ui/fundos/portal.webp'),
   equipe: () => import('../assets/ui/fundos/equipe.webp'),
   torre: () => import('../assets/ui/historia/torre.webp'),
@@ -3379,7 +3381,7 @@ export class PrismaRiftApp {
   private user: User | null = null;
   private authReady = false;
   private syncStatus: 'idle' | 'saving' | 'saved' | 'error' = 'idle';
-  private authNotice: { message: string; showExternalLink: boolean; good?: boolean } | null = null;
+  private authNotice: { message: string; showExternalLink: boolean } | null = null;
   private saveUnsub: Unsubscribe | null = null;
   /** Nada é gravado antes da primeira leitura da conta, para não apagar o progresso dela. */
   private cloudReady = false;
@@ -3393,6 +3395,9 @@ export class PrismaRiftApp {
   private showTitleScreen = !hasSeenTitle();
   private settingsOpen = false;
   private christmasOpen = false;
+  /** Presente de conta nova à espera de ser visto. `giftSince` marca quando a tela apareceu, para um redesenho não recomeçar a animação. */
+  private giftPending = false;
+  private giftSince = 0;
   private eloAlbumOpen = false;
   private bagTab: 'Amigos' | 'Itens' | 'Peças' | null = null;
   private gearSlot: GearSlot | 'reliquia' = 'arma';
@@ -3872,6 +3877,7 @@ export class PrismaRiftApp {
 
   private hasInterceptableBackState(): boolean {
     return Boolean(
+      this.giftOpen() ||
       this.saveConflict ||
         this.pendingBattleWait ||
         this.settingsOpen ||
@@ -3913,6 +3919,11 @@ export class PrismaRiftApp {
       return;
     }
     // 2. Open modal layers (topmost first)
+    if (this.giftOpen()) {
+      this.closeGift();
+      this.syncBackGuard();
+      return;
+    }
     if (this.christmasOpen) {
       this.christmasOpen = false;
       this.render(true);
@@ -4156,11 +4167,8 @@ export class PrismaRiftApp {
         } else {
           // Conta nova: leva o progresso deste aparelho e ganha o presente. Só acontece enquanto a conta não tem nada salvo.
           this.save.crystals += NEW_ACCOUNT_CRYSTALS;
-          this.authNotice = {
-            message: `Conta criada! Presente de boas-vindas: 1 invocação (${NEW_ACCOUNT_CRYSTALS} cristais).`,
-            showExternalLink: false,
-            good: true,
-          };
+          this.giftPending = true;
+          this.giftSince = 0;
           void this.syncToCloud();
         }
         if (this.engine || this.isRitualAnimating()) {
@@ -4444,6 +4452,7 @@ export class PrismaRiftApp {
         this.saveConflict ||
         this.settingsOpen ||
         this.christmasOpen ||
+        this.giftOpen() ||
         this.eloAlbumOpen ||
         this.milestonesOpen ||
         this.summonOddsOpen ||
@@ -4608,7 +4617,7 @@ export class PrismaRiftApp {
     const authBannerHtml =
       this.authNotice && !inArena
         ? `
-        <div class="auth-alert${this.authNotice.good ? ' is-good' : ''}" role="${this.authNotice.good ? 'status' : 'alert'}">
+        <div class="auth-alert" role="alert">
           <div style="flex:1;">
             <div>${this.authNotice.message}</div>
             ${
@@ -4725,6 +4734,7 @@ export class PrismaRiftApp {
         ${this.saveConflict ? this.renderSaveConflictModal(this.saveConflict) : ''}
         ${this.settingsOpen ? this.renderSettingsModal() : ''}
         ${this.christmasOpen ? this.renderChristmasCard() : ''}
+        ${this.giftOpen() ? this.renderGiftModal() : ''}
         ${this.eloAlbumOpen ? this.renderEloAlbumModal() : ''}
         ${this.milestonesOpen ? this.renderMilestonesModal() : ''}
         ${this.summonOddsOpen ? this.renderSummonOddsModal() : ''}
@@ -4760,6 +4770,11 @@ export class PrismaRiftApp {
     if (this.pendingBattleWait) this.bindBattleMeshWaitEvents();
     if (this.saveConflict) this.bindSaveConflictEvents();
     if (this.settingsOpen) this.bindSettingsModalEvents();
+    if (this.giftOpen()) {
+      const ok = this.root.querySelector<HTMLButtonElement>('#btn-gift-ok');
+      ok?.addEventListener('click', () => this.closeGift());
+      ok?.focus({ preventScroll: true });
+    }
     if (this.christmasOpen) {
       const ok = this.root.querySelector<HTMLButtonElement>('#btn-christmas-ok');
       ok?.addEventListener('click', () => {
@@ -8207,6 +8222,55 @@ export class PrismaRiftApp {
       ${chapters || '<p>Vença a primeira fase para rever as cenas aqui.</p>'}</details>`;
   }
 
+  /** O presente espera a luta, a cena ou a invocação acabar. */
+  private giftOpen(): boolean {
+    return (
+      this.giftPending && Boolean(this.user) && !this.engine && !this.battleSummary && !this.story &&
+      !this.saveConflict && !this.showTitleScreen && this.ritualPhase === 'idle'
+    );
+  }
+
+  private closeGift(): void {
+    this.giftPending = false;
+    hushVoice();
+    sound.playOrbCollect('prisma');
+    this.render(true);
+  }
+
+  private renderGiftModal(): string {
+    const quiet = prefersReducedMotion();
+    if (!this.giftSince) {
+      this.giftSince = performance.now();
+      sound.playVictory();
+      window.setTimeout(() => {
+        if (this.giftOpen()) void speak('kitsune_sol', 'chegada', true);
+      }, 450);
+    }
+    const past = ((this.giftSince - performance.now()) / 1000).toFixed(2);
+    const art = bgUrlCache.kitsune_presente;
+    // Posição, atraso, duração e tamanho de cada cristal que cai.
+    const rain = quiet ? '' : Array.from({ length: 14 }, (_, i) =>
+      `<img src="${icoCristal}" alt="" style="--x:${(i * 37 + 6) % 96}%;--d:${((i * 0.43) % 3).toFixed(2)}s;--s:${(2.6 + (i % 4) * 0.45).toFixed(2)}s;--w:${14 + (i % 3) * 8}px" />`
+    ).join('');
+    return `<div class="overlay-modal gift-overlay" style="--past:${past}s" role="dialog" aria-modal="true" aria-labelledby="gift-title">
+      <div class="gift-rays" aria-hidden="true"></div>
+      <div class="gift-rain" aria-hidden="true">${rain}</div>
+      <div class="gift-card">
+        <img class="gift-kitsune" data-img-key="kitsune_presente" ${art ? `src="${art}"` : ''} alt="Kitsune Sol com as três caudas acesas" />
+        <div class="gift-panel">
+          <div class="gift-kicker">Presente para você</div>
+          <h2 id="gift-title" class="gift-title">Boas-vindas à Fenda!</h2>
+          <p class="gift-quote">“${CREATURES.kitsune_sol.summonQuote}”</p>
+          <div class="gift-prize">
+            ${uiIcon(icoCristal, 'gift-crystal')}
+            <div><strong>1 invocação grátis</strong><span class="num-tabular">+${NEW_ACCOUNT_CRYSTALS} cristais</span></div>
+          </div>
+          <button id="btn-gift-ok" class="cel-btn primary full-btn" type="button">Receber presente</button>
+          <p class="gift-note">${isPortalOpen(this.save) ? 'Use no Portal quando quiser.' : 'Vença as duas primeiras fendas para abrir o Portal e usar.'}</p>
+        </div>
+      </div></div>`;
+  }
+
   /** Uma vez por Natal, só no lobby livre e depois da primeira vitória. */
   private maybeOpenChristmasCard(): void {
     const year = christmasYear();
@@ -8341,7 +8405,7 @@ export class PrismaRiftApp {
       <a href="./privacidade.html" target="_blank" rel="noopener">Ler a política de privacidade</a>
       ${this.wipeError ? `<p class="privacy-error" role="alert">${this.wipeError}</p>` : ''}
       ${this.wipe
-        ? `<div class="privacy-confirm" role="alert"><strong>Apagar ${what}?</strong><p>Heróis, cristais e fases somem para sempre. Não dá para desfazer.${account ? ' O Google vai pedir para você confirmar.' : ''}</p>
+        ? `<div class="privacy-confirm" role="alert"><strong>Apagar ${what}?</strong><p>Heróis, cristais e fases somem para sempre. Não dá para desfazer.${account ? ' O Google vai pedir para você confirmar.' : ' Isto limpa só este aparelho: para apagar uma conta, entre com ela antes.'}</p>
           <button type="button" id="btn-wipe-no" class="cel-btn primary compact-btn" ${this.wipe === 'busy' ? 'disabled' : ''}>Não, voltar</button>
           <button type="button" id="btn-wipe-yes" class="cel-btn ghost compact-btn" ${this.wipe === 'busy' ? 'disabled' : ''}>${this.wipe === 'busy' ? 'Apagando…' : 'Sim, apagar'}</button></div>`
         : `<button type="button" id="btn-wipe" class="privacy-wipe">Apagar ${what}</button>`}
@@ -8373,7 +8437,15 @@ export class PrismaRiftApp {
           // Recarrega por fora do jogo, para nada ser gravado de novo na saída.
           window.location.replace(window.location.pathname);
         },
-        () => show(null, 'Não deu para apagar agora. Confira a internet e a janela do Google, e tente de novo.', '#btn-wipe')
+        (err: unknown) => {
+          const code = String((err as { code?: unknown } | null)?.code ?? '');
+          const why = /popup|cancelled/.test(code)
+            ? 'A janela do Google fechou antes de confirmar. Toque em apagar de novo e escolha sua conta nela.'
+            : code === 'auth/user-mismatch'
+              ? 'Você escolheu outra conta no Google. Escolha a mesma com que entrou no jogo.'
+              : `Não deu para apagar agora. Confira a internet e tente de novo.${code ? ` (${code})` : ''}`;
+          show(null, `${why} Sua conta continua guardada.`, '#btn-wipe');
+        }
       );
     });
   }
