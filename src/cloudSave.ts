@@ -67,6 +67,12 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
     if (relic) equippedRelics[id] = relic;
   }
 
+  const gear: Record<string, string> = {};
+  for (const id of uniqueKeys(remote.gear ?? {}, mine.gear ?? {})) {
+    const pair = pick<string | undefined>(base.gear?.[id], mine.gear?.[id], remote.gear?.[id]);
+    if (pair) gear[id] = pair;
+  }
+
   // Se os dois venceram a mesma fase pela primeira vez, uma das vitórias vale como repetição.
   const doubleFirstWins = STAGES.filter(
     ({ id }) => !base.clearedStages.includes(id) && mine.clearedStages.includes(id) && remote.clearedStages.includes(id)
@@ -93,6 +99,7 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
     muted: pick(base.muted, mine.muted, remote.muted),
     progress,
     bag: mergeBag(base.bag, mine.bag, remote.bag),
+    gear,
   });
 }
 

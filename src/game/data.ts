@@ -21,6 +21,7 @@ import type {
   MobVariant, StageRule, StageDef,
 } from './types';
 import { isBagId, sanitizeBag } from './bag';
+import { sanitizeGear, type GearBonus } from './gear';
 import { sanitizeProgress } from './progress';
 
 export const ELEMENT_META: Record<
@@ -380,15 +381,15 @@ export function getLevelUpCost(currentLevel: number): number {
   return Math.round(70 + (currentLevel - 1) * 45);
 }
 
-export function getCreatureStats(id: CreatureVisualId, stars: number, level: number, relicId?: string) {
+export function getCreatureStats(id: CreatureVisualId, stars: number, level: number, relicId?: string, gear: GearBonus = { atk: 1, hp: 1 }) {
   const def = CREATURES[id];
   const levelMult = 1 + (Math.max(1, level) - 1) * 0.085;
   const starMult = 1 + Math.max(0, stars) * 0.12;
   const hpRelic = relicId === 'emerald_vital' ? 1.3 : 1.0;
   const atkRelic = relicId === 'ruby_solar' ? 1.25 : 1.0;
   return {
-    hp: Math.round(def.hp * levelMult * starMult * hpRelic),
-    atk: Math.round(def.atk * levelMult * starMult * atkRelic),
+    hp: Math.round(def.hp * levelMult * starMult * hpRelic * gear.hp),
+    atk: Math.round(def.atk * levelMult * starMult * atkRelic * gear.atk),
   };
 }
 
@@ -1712,6 +1713,8 @@ export function sanitizeSaveData(raw: unknown): SaveState {
     ...withProgress(r.progress),
     ...withBag(r.bag),
   };
+  const gear = sanitizeGear(r.gear, clean);
+  if (gear) clean.gear = gear;
   fillTeam(clean);
   return clean;
 }
@@ -1731,6 +1734,7 @@ export function keepUnknownSaveData(raw: unknown, clean: SaveState): SaveState {
     ...clean,
     owned: { ...clean.owned, ...Object.fromEntries(owned) },
     clearedStages: [...new Set([...clean.clearedStages, ...stages])],
+    ...(old.gear && !clean.gear ? { gear: old.gear } : {}),
     ...(old.progress && !clean.progress ? { progress: old.progress } : {}),
     ...(items.length > 0 ? { bag: { ...clean.bag, ...Object.fromEntries(items) } } : {}),
   };

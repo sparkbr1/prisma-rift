@@ -114,6 +114,10 @@ import {
 } from '../game/progress';
 import { TEAM_STYLES, adviseTeam, buildTeam } from '../game/teamCoach';
 import { activeRescues, isRescueHero, rescueCount, rescueText } from '../game/rescue';
+import {
+  GEAR_ENABLED, GEAR_IDS, GEAR_SETS, GEAR_SLOTS, MAX_GEAR_LEVEL, bestPair, freeCopies, gearBonus, gearLevel, gearName, gearPercent, gearSet,
+  gearSetOf, gearUpgrade, stageGearSet, upgradeGear, wear, wearBest, wearers, wornPiece, type GearId, type GearSlot,
+} from '../game/gear';
 import { FRIENDS, ITEMS, awaken, awakenCost, bagCount, dropsCore, homeEssence, planTraining, sendHome, spareRelicEssence, spareRelics, stageFriends, tradeSpareRelics, trainWithFriends, type ItemDef } from '../game/bag';
 import type {
   BlessingDef,
@@ -314,8 +318,9 @@ function renderPullDuplicateGainHtml(pull: PullResult, save: SaveState, compact 
   const prevStars = typeof pull.prevStars === 'number' ? pull.prevStars : Math.max(0, pull.newStars - 1);
   const lv = pull.levelAtPull ?? save.owned[def.id]?.level ?? 1;
   const relicId = pull.relicIdAtPull ?? (save.equippedRelics[def.id] as RelicId | undefined);
-  const before = getCreatureStats(def.id, prevStars, lv, relicId);
-  const after = getCreatureStats(def.id, pull.newStars, lv, relicId);
+  const worn = gearBonus(save, def.id);
+  const before = getCreatureStats(def.id, prevStars, lv, relicId, worn);
+  const after = getCreatureStats(def.id, pull.newStars, lv, relicId, worn);
   return `
     <div class="summon-dup-gain is-upgrade ${compact ? 'is-compact' : ''}">
       <div class="summon-dup-head">
@@ -698,10 +703,21 @@ const ITEM_IMAGES: Record<ItemDef['id'], string> = {
 
 const itemIcon = (item: ItemDef): string => `<img class="bag-item-ico" src="${ITEM_IMAGES[item.id]}" alt="" decoding="async" />`;
 
-const bagName = (id: string): string => FRIENDS.find((f) => f.id === id)?.name ?? ITEMS().find((i) => i.id === id)?.name ?? '';
+const GEAR_IMAGES = Object.fromEntries(
+  Object.entries(import.meta.glob<string>('../assets/ui/equipamentos/*.webp', { eager: true, query: '?url', import: 'default' }))
+    .map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1, -5), url]));
+const gearIcon = (id: string, css = 'bag-item-ico'): string =>
+  GEAR_IMAGES[id] ? `<img class="${css}" src="${GEAR_IMAGES[id]}" alt="" decoding="async" />` : `<span class="${css} gear-blank" aria-hidden="true">${id.startsWith('arma') ? '⚔' : '🧥'}</span>`;
+const SLOT_LABEL: Record<GearSlot, string> = { arma: 'Arma', roupa: 'Roupa' };
+const SLOT_STAT: Record<GearSlot, string> = { arma: 'Ataque', roupa: 'Vida' };
+const slotOf = (id: GearId): GearSlot => (id.startsWith('arma') ? 'arma' : 'roupa');
+const percent = (n: number): string => `+${String(n).replace('.', ',')}%`;
+
+const bagName = (id: string): string => gearName(id) || FRIENDS.find((f) => f.id === id)?.name || ITEMS().find((i) => i.id === id)?.name || '';
 
 /** Imagem de qualquer coisa da mochila, para o resultado da luta e os detalhes da fase. */
 function bagIcon(id: string): string {
+  if (gearName(id)) return gearIcon(id);
   const image = FRIEND_IMAGES[id];
   if (image) return `<img class="bag-thumb" src="${image}" alt="" decoding="async" />`;
   const item = ITEMS().find((i) => i.id === id);
@@ -3366,7 +3382,8 @@ export class PrismaRiftApp {
   private settingsOpen = false;
   private christmasOpen = false;
   private eloAlbumOpen = false;
-  private bagTab: 'Amigos' | 'Itens' | null = null;
+  private bagTab: 'Amigos' | 'Itens' | 'Peças' | null = null;
+  private gearSlot: GearSlot = 'arma';
   /** Montar equipe: a vaga e o herói já tocados. */
   private teamEdit: { slot: number | null; hero: CreatureVisualId | null } | null = null;
   private bagPick: Record<string, number> = {};
@@ -5139,7 +5156,7 @@ export class PrismaRiftApp {
               </div>
               ${enemyStripHtml}
               ${progressOn ? `<div class="briefing-enemies"><div class="briefing-variants-title">Pode vir com você:</div>
-                <div class="bag-loot">${stageFriends(st).map((f) => `<span class="bag-loot-chip">${bagIcon(f.id)}${f.name}</span>`).join('')}${dropsCore(st) ? `<span class="bag-loot-chip is-item">${bagIcon('nucleo')}Núcleo de Fenda</span>` : ''}</div></div>` : ''}
+                <div class="bag-loot">${stageFriends(st).map((f) => `<span class="bag-loot-chip">${bagIcon(f.id)}${f.name}</span>`).join('')}${dropsCore(st) ? `<span class="bag-loot-chip is-item">${bagIcon('nucleo')}Núcleo de Fenda</span>` : ''}${GEAR_SLOTS.map((slot) => (stageGearSet(st) ? `<span class="bag-loot-chip is-item">${bagIcon(`${slot}_${stageGearSet(st)!.id}`)}${stageGearSet(st)![slot]}</span>` : '')).join('')}</div></div>` : ''}
               <div class="briefing-variants">
                 <div class="briefing-variants-title">Variações nesta fenda:</div>
                 ${
@@ -5596,9 +5613,9 @@ export class PrismaRiftApp {
     const inspLevel = inspOwned?.level ?? 1;
     const inspStars = inspOwned?.stars ?? 0;
     const equippedRelicId = this.save.equippedRelics[insp.id] as RelicId | undefined;
-    const liveStats = getCreatureStats(insp.id, inspStars, inspLevel, equippedRelicId);
+    const liveStats = getCreatureStats(insp.id, inspStars, inspLevel, equippedRelicId, gearBonus(this.save, insp.id));
     const nextStats =
-      inspLevel < 30 ? getCreatureStats(insp.id, inspStars, inspLevel + 1, equippedRelicId) : null;
+      inspLevel < 30 ? getCreatureStats(insp.id, inspStars, inspLevel + 1, equippedRelicId, gearBonus(this.save, insp.id)) : null;
     const lvCost = getLevelUpCost(inspLevel);
     const blockedByCloud = this.isAccountLoading();
     const canLevelUp = !blockedByCloud && Boolean(inspOwned) && inspLevel < 30 && this.save.essence >= lvCost;
@@ -5780,7 +5797,7 @@ export class PrismaRiftApp {
       insp.name,
       `<button data-step="-1" aria-label="Anterior">‹</button><button data-step="1" aria-label="Seguinte">›</button>`,
       ['Resumo', 'Técnica', 'Relíquia', 'História'].map(label =>
-        `<button data-hero-tab="${label}" aria-pressed="${tab === label}">${label}</button>`).join(''),
+        `<button data-hero-tab="${label}" aria-pressed="${tab === label}">${GEAR_ENABLED && label === 'Relíquia' ? 'Equipar' : label}</button>`).join(''),
       tab === 'Resumo' ? `${stage}<div class="inspector-card">          <div class="inspector-top">
             <div class="element-diamond" style="--el-color:${ELEMENT_META[insp.element].color};" aria-hidden="true">
               ${uiIcon(ELEMENT_ICONS[insp.element], 'diamond-el-ico')}
@@ -5854,6 +5871,7 @@ export class PrismaRiftApp {
           ${renderCreatureBestCombosHtml(this.save, insp)}
 
 </div>`
+        : tab === 'Relíquia' && GEAR_ENABLED && inspOwned ? this.renderGear(insp.id) + relicStripHtml
         : `<div class="hero-portrait ${tab === 'Relíquia' ? 'relic-art' : ''}" data-bg-key="equipe">
             ${renderFramedPortrait(insp.id, 'hero-art')}
             <strong>${insp.title}</strong>
@@ -6073,12 +6091,78 @@ export class PrismaRiftApp {
     });
   }
 
+  // ---------------- EQUIPAMENTOS ----------------
+  private renderGear(hero: CreatureVisualId): string {
+    const blocked = this.isAccountLoading();
+    const own = this.save.owned[hero];
+    const relic = this.save.equippedRelics[hero];
+    const stats = (swap?: GearId) => getCreatureStats(hero, own.stars, own.level, relic, gearBonus(this.save, hero, swap));
+    const now = stats();
+    const slots = GEAR_SLOTS.map((slot) => {
+      const id = wornPiece(this.save, hero, slot);
+      return `<button type="button" class="gear-slot ${id ? '' : 'is-empty'}" data-gear-slot="${slot}" aria-pressed="${this.gearSlot === slot}">
+        ${gearIcon(id ?? slot, 'gear-slot-ico')}
+        <span><em>${SLOT_LABEL[slot]}</em><strong>${id ? gearName(id) : 'Vazio'}</strong>${id ? `<b class="num-tabular">${percent(gearPercent(this.save, id))} ${SLOT_STAT[slot]}</b>` : ''}</span>
+      </button>`;
+    }).join('');
+    const on = GEAR_SETS.find((s) => s.id === gearSet(this.save, hero));
+    const pieces = GEAR_IDS.filter((id) => slotOf(id) === this.gearSlot)
+      .sort((a, b) => Number(bagCount(this.save, b) > 0) - Number(bagCount(this.save, a) > 0))
+      .map((id) => {
+        const set = gearSetOf(id);
+        if (!bagCount(this.save, id)) return `<div class="bag-item gear-row is-empty">${gearIcon(id)}<div class="bag-item-copy"><strong>${gearName(id)}</strong><span>Cai no capítulo ${set.chapter}</span></div></div>`;
+        const worn = wornPiece(this.save, hero, this.gearSlot) === id;
+        const free = freeCopies(this.save, id);
+        const from = worn || free ? undefined : wearers(this.save, id)[0];
+        const next = stats(id);
+        const [was, will] = this.gearSlot === 'arma' ? [now.atk, next.atk] : [now.hp, next.hp];
+        const change = worn ? 'Vestida agora' : `${SLOT_STAT[this.gearSlot]} ${was} → <b class="${will > was ? 'is-up' : will < was ? 'is-down' : ''}">${will}</b>`;
+        return `<div class="bag-item gear-row ${worn ? 'is-worn' : ''}">
+          ${gearIcon(id)}
+          <div class="bag-item-copy"><strong>${gearName(id)}</strong><span class="num-tabular">Nível ${gearLevel(this.save, id)} · ${change}</span><span>Conjunto ${set.name}: ${set.effect}</span></div>
+          <button type="button" class="cel-btn ${worn ? 'ghost' : 'emerald'} compact-btn" data-gear-wear="${id}" ${from ? `data-gear-from="${from}"` : ''} ${blocked ? 'disabled' : ''}>${worn ? 'Tirar' : from ? `Trazer de ${CREATURES[from as CreatureVisualId].name.split(' ')[0]}` : 'Vestir'}</button>
+        </div>`;
+      }).join('');
+    const best = bestPair(this.save, hero);
+    const already = best.every((id) => wornPiece(this.save, hero, slotOf(id)) === id);
+    return `<div class="gear-panel">
+      <div class="gear-hero">${renderFramedPortrait(hero, 'bag-hero-frame', '', true)}<div class="num-tabular"><strong>Vida ${now.hp} · Ataque ${now.atk}</strong>
+        <span class="gear-effect ${on ? 'is-on' : ''}">${on ? `✦ ${on.effect}` : 'Arma e roupa do mesmo conjunto ligam um efeito'}</span></div></div>
+      <div class="gear-slots">${slots}</div>
+      <button type="button" id="btn-gear-best" class="cel-btn sky compact-btn" ${already || blocked ? 'disabled' : ''}>${best.length === 0 ? 'Nenhuma peça livre' : already ? '✓ Já está com o melhor' : 'Equipar o melhor'}</button>
+      ${pieces}
+    </div>`;
+  }
+
+  /** Peças da Mochila: ver tudo e melhorar com as repetidas. */
+  private renderGearBag(): string {
+    const blocked = this.isAccountLoading();
+    return GEAR_SETS.map((set) => `
+      <div class="gear-set"><h4>${set.name} <span>Capítulo ${set.chapter}</span></h4><p>✦ ${set.effect}</p>
+      ${GEAR_SLOTS.map((slot) => {
+        const id = `${slot}_${set.id}` as GearId;
+        const have = bagCount(this.save, id);
+        const up = gearUpgrade(this.save, id);
+        const line = !have ? `Cai no capítulo ${set.chapter}`
+          : up ? `Melhorar para ${percent(up.next)}: <b class="${up.haveCopies >= up.copies ? 'is-up' : 'is-down'}">${up.haveCopies}/${up.copies} repetida${up.copies > 1 ? 's' : ''}</b> · <b class="${up.haveShards >= up.shards ? 'is-up' : 'is-down'}">${up.haveShards}/${up.shards} ${bagName(up.shard)}</b>`
+          : 'No máximo';
+        return `<div class="bag-item gear-row ${have ? '' : 'is-empty'}">
+          ${gearIcon(id)}
+          <div class="bag-item-copy"><strong>${gearName(id)}${have ? ` ×${have}` : ''}</strong>
+            ${have ? `<span class="num-tabular">Nível ${gearLevel(this.save, id)}/${MAX_GEAR_LEVEL} · ${percent(gearPercent(this.save, id))} ${SLOT_STAT[slot]}</span>` : ''}
+            <span class="num-tabular">${line}</span></div>
+          ${have && up ? `<button type="button" class="cel-btn emerald compact-btn" data-gear-up="${id}" ${up.ready && !blocked ? '' : 'disabled'}>Melhorar</button>` : ''}
+        </div>`;
+      }).join('')}</div>`).join('');
+  }
+
   // ---------------- MOCHILA: AMIGOS DA FENDA E ITENS ----------------
   private renderBagSheet(): string {
     const tab = this.bagTab ?? 'Amigos';
-    const tabs = (['Amigos', 'Itens'] as const)
-      .map((t) => `<button data-bag-tab="${t}" aria-pressed="${tab === t}">${t === 'Amigos' ? 'Amigos da Fenda' : 'Itens'}</button>`)
+    const tabs = (GEAR_ENABLED ? (['Amigos', 'Itens', 'Peças'] as const) : (['Amigos', 'Itens'] as const))
+      .map((t) => `<button data-bag-tab="${t}" aria-pressed="${tab === t}">${t === 'Amigos' ? 'Amigos da Fenda' : t}</button>`)
       .join('');
+    if (tab === 'Peças') return this.renderDetailSheet('Mochila', '', tabs, `<p class="bag-lead">Vista as peças na aba <strong>Equipar</strong> da ficha do herói. As repetidas livres melhoram a peça para todos que a usam.</p>${this.renderGearBag()}`, '');
     if (tab === 'Itens') {
       const cards = ITEMS()
         .map((item) => `
@@ -6186,7 +6270,7 @@ export class PrismaRiftApp {
       this.persistProgress();
       this.render(true);
     });
-    if (!this.bagTab) return;
+    if (!this.bagTab && !this.heroTab) return;
     /** Redesenha sem perder a rolagem nem o foco. */
     const refresh = (focus = '') => {
       const top = this.root.querySelector('.detail-body')?.scrollTop ?? 0;
@@ -6196,13 +6280,29 @@ export class PrismaRiftApp {
       if (body) body.scrollTop = top;
       if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
     };
+    const gearDone = (focus: string) => {
+      sound.playLinkNode(2);
+      this.persistProgress();
+      refresh(focus);
+    };
+    on('[data-gear-slot]', (el) => { this.gearSlot = el.dataset.gearSlot as GearSlot; sound.playSelect(); refresh(`[data-gear-slot="${this.gearSlot}"]`); });
+    on('[data-gear-wear]', (el) => {
+      const id = el.dataset.gearWear as GearId;
+      if (!this.isAccountLoading() && wear(this.save, this.inspectedId, id, el.dataset.gearFrom)) gearDone(`[data-gear-wear="${id}"]`);
+    });
+    on('#btn-gear-best', () => { if (!this.isAccountLoading() && wearBest(this.save, this.inspectedId)) gearDone('[data-gear-slot]'); });
+    on('[data-gear-up]', (el) => {
+      const id = el.dataset.gearUp as GearId;
+      if (!this.isAccountLoading() && upgradeGear(this.save, id)) gearDone(`[data-gear-up="${id}"]`);
+    });
+    if (!this.bagTab) return;
     const setPick = (id: string, n: number) => {
       const next = Math.max(0, Math.min(bagCount(this.save, id), n));
       if (next) this.bagPick[id] = next;
       else delete this.bagPick[id];
       this.bagNote = '';
     };
-    on('[data-bag-tab]', (el) => { this.bagTab = el.dataset.bagTab as 'Amigos' | 'Itens'; this.bagNote = ''; refresh(`[data-bag-tab="${this.bagTab}"]`); });
+    on('[data-bag-tab]', (el) => { this.bagTab = el.dataset.bagTab as 'Amigos' | 'Itens' | 'Peças'; this.bagNote = ''; refresh(`[data-bag-tab="${this.bagTab}"]`); });
     on('[data-bag-add]', (el) => { const id = el.dataset.bagAdd!; setPick(id, (this.bagPick[id] ?? 0) + 1); sound.playSelect(); refresh(`[data-bag-add="${id}"]`); });
     on('[data-bag-less]', (el) => { const id = el.dataset.bagLess!; setPick(id, (this.bagPick[id] ?? 0) - 1); refresh(`[data-bag-less="${id}"]`); });
     on('#btn-bag-relics', () => {
@@ -6415,7 +6515,7 @@ export class PrismaRiftApp {
     const def = CREATURES[id];
     const el = ELEMENT_META[def.element];
     const owned = this.save.owned[id];
-    const stats = getCreatureStats(id, owned?.stars ?? 0, owned?.level ?? 1, this.save.equippedRelics[id]);
+    const stats = getCreatureStats(id, owned?.stars ?? 0, owned?.level ?? 1, this.save.equippedRelics[id], gearBonus(this.save, id));
     return `
       <div class="overlay-modal" role="dialog" aria-modal="true" aria-label="Visualizador 3D de ${def.name}">
         <div class="ritual-box viewer-modal-box">

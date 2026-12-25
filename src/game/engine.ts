@@ -3,6 +3,7 @@ import { canVibrate, reducedMotion, settings } from './settings';
 import { music, themeForStage } from './music';
 import { HERO_ARRIVALS, HERO_SKILLS, HERO_TRAITS, type KitHost } from './heroKits';
 import { grantDrops } from './bag';
+import { gearBonus, gearSet } from './gear';
 import { recordBattle } from './progress';
 import { grantRescues } from './rescue';
 import { chapterOfStage, MOB_VARIANTS, CREATURES, ELEMENT_META, getCreatureStats, resolveCombo, rollRandomRelic, grantStageGifts, ownedGuardian, ownedSquad } from './data';
@@ -170,6 +171,9 @@ export function cutLines(units: { x: number; y: number }[]): [number, number, nu
 
 export const cutsEnemy = (lines: [number, number, number, number][], e: { x: number; y: number; radius: number }): boolean =>
   lines.some((l) => pointToSegmentDist(e.x, e.y, l[0], l[1], l[2], l[3]) <= 12 + e.radius * 0.7);
+
+/** Quem veste o conjunto da Grande Árvore recebe mais. */
+const healed = (u: BattleUnit, amount: number): number => Math.round(amount * (u.set === 'arvore' ? 1.1 : 1));
 
 function telegraphCovers(t: TelegraphZone, x: number, y: number): boolean {
   const dist = Math.hypot(x - t.x, y - t.y);
@@ -617,19 +621,21 @@ export class BattleEngine {
       const stars = owned?.stars ?? 0;
       const level = owned?.level ?? 1;
       const relicId = this.save.equippedRelics[id] as RelicId | undefined;
-      const stats = getCreatureStats(id, stars, level, relicId);
+      const stats = getCreatureStats(id, stars, level, relicId, gearBonus(this.save, id));
       const maxHp = Math.round(stats.hp * 1.4);
       const atk = stats.atk;
       const pos = startPositions[idx] ?? { x: 195, y: 430 };
       const shieldRatio = relicId === 'emerald_vital' ? 0.36 : 0.3;
       const initialShield = def.role === 'bastiao' ? Math.round(maxHp * shieldRatio) : 0;
-      const skillMaxCooldown = relicId === 'amethyst_tactic' ? 4.68 : 6.5;
+      const set = gearSet(this.save, id);
+      const skillMaxCooldown = (relicId === 'amethyst_tactic' ? 4.68 : 6.5) * (set === 'grafica' ? 0.92 : 1);
       return {
         uid: nextId('unit'),
         def,
         stars,
         level,
         relicId,
+        set,
         x: pos.x,
         y: pos.y,
         targetX: pos.x,
@@ -685,11 +691,12 @@ export class BattleEngine {
     if (!wave) return;
     const scale = (this.stage.statScale ?? 1) * (1 - this.insistenceHelp);
 
+    if (index === 0) for (const u of this.units) if (u.set === 'estacao') u.prisma = Math.min(100, u.prisma + 20);
     // Inter-wave recovery for longer 5-wave tactical battles
     if (index > 0) {
       for (const u of this.units) {
         if (!u.alive || u.isGuardian) continue;
-        const heal = Math.round(u.maxHp * 0.12);
+        const heal = healed(u, u.maxHp * 0.12);
         u.hp = Math.min(u.maxHp, u.hp + heal);
       }
     }
@@ -771,7 +778,7 @@ export class BattleEngine {
       for (const u of this.units) {
         if (!u.alive || u.isGuardian) continue;
         u.maxHp = Math.round(u.maxHp * 1.2);
-        u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.35));
+        u.hp = Math.min(u.maxHp, u.hp + healed(u, u.maxHp * 0.35));
         u.shield = Math.min(Math.round(u.maxHp * 0.5), u.shield + Math.round(u.maxHp * 0.25));
       }
       this.addFloatingText(ARENA_W / 2, 340, '🛡️ MURALHA CELESTE ATIVA!', '#0ea5e9', 1.2);
@@ -780,7 +787,7 @@ export class BattleEngine {
       this.addFloatingText(ARENA_W / 2, 340, '🌀 +1 GEMA DE ELO!', '#f59e0b', 1.2);
     } else if (blessingId === 'skill_mastery') {
       for (const u of this.units) {
-        u.skillMaxCooldown = u.relicId === 'amethyst_tactic' ? 3.2 : 4.2;
+        u.skillMaxCooldown = (u.relicId === 'amethyst_tactic' ? 3.2 : 4.2) * (u.set === 'grafica' ? 0.92 : 1);
         u.skillCooldown = Math.min(u.skillCooldown, 1.0);
       }
       this.addFloatingText(ARENA_W / 2, 340, '✨ TÉCNICAS ACELERADAS!', '#10b981', 1.2);
@@ -890,7 +897,7 @@ export class BattleEngine {
         this.damageEnemy(e, damage, ELEMENT_META[u.def.element].color, true, Math.round((damage * 1.45 + extraBreak) * (u.relicId === 'topaz_breaker' ? 1.5 : 1)));
       },
       heal: (u, amount) => {
-        const actual = Math.min(u.maxHp - u.hp, amount);
+        const actual = Math.min(u.maxHp - u.hp, healed(u, amount));
         if (!u.alive || actual <= 0) return;
         u.hp += actual;
         this.score('heal', actual);
@@ -1191,7 +1198,7 @@ export class BattleEngine {
       this.addFloatingText(unit.x, unit.y - 54, '⏳ CÂMERA LENTA!', '#ec4899', 1.1);
     }
     const hasFrost = this.activeBlessings.has('frost_dodge');
-    const bonusPrisma = isClutch ? (hasFrost ? 46 : 30) : hasFrost ? 40 : 20;
+    const bonusPrisma = (isClutch ? (hasFrost ? 46 : 30) : hasFrost ? 40 : 20) + (unit.set === 'teatro' ? 10 : 0);
     unit.prisma = Math.min(100, unit.prisma + bonusPrisma);
     unit.skillCooldown = Math.max(0, unit.skillCooldown - (isClutch ? 2.2 : 1.0));
     sound.playPerfectDodge(isClutch);
@@ -1319,11 +1326,12 @@ export class BattleEngine {
 
     const blessingAmp = this.activeBlessings.has('combo_amp') ? 1.4 : 1.0;
     const relicComboMult = hasDiamondTitan ? 1.35 : 1.0;
+    const setComboMult = chain.some((u) => u.set === 'vidraria') ? 1.08 : 1;
     const relicBreakMult = hasTopazBreaker ? 1.5 : 1.0;
     const relicVitalMult = hasEmeraldVital ? 1.25 : 1.0;
 
     const avgAtk = totalAtk / chain.length;
-    const baseDamage = Math.round(avgAtk * combo.powerMult * (hasVoltlynx ? 1.25 : 1) * blessingAmp * relicComboMult);
+    const baseDamage = Math.round(avgAtk * combo.powerMult * (hasVoltlynx ? 1.25 : 1) * blessingAmp * relicComboMult * setComboMult);
     const breakDamage = Math.round((isTriple ? 1150 : 620) * ELO_BREAK * blessingAmp * relicBreakMult);
 
     this.combosUsed += 1;
@@ -1487,7 +1495,7 @@ export class BattleEngine {
     const stars = owned?.stars ?? 0;
     const level = owned?.level ?? 1;
     const relicId = this.save.equippedRelics[def.id] as RelicId | undefined;
-    const stats = getCreatureStats(def.id, stars, level, relicId);
+    const stats = getCreatureStats(def.id, stars, level, relicId, gearBonus(this.save, def.id));
 
     this.portalGems = 0;
     this.overSummons += 1;
@@ -1611,7 +1619,7 @@ export class BattleEngine {
     for (const u of this.units) {
       if (!u.alive || u.isGuardian) continue;
       if (healAmount > 0) {
-        const actual = Math.min(u.maxHp - u.hp, healAmount);
+        const actual = Math.min(u.maxHp - u.hp, healed(u, healAmount));
         u.hp += actual;
         this.score('heal', actual);
         if (actual > 0) this.addFloatingText(u.x, u.y - 24, `+${actual}`, '#10b981', 0.95);
@@ -2101,7 +2109,7 @@ export class BattleEngine {
                 .filter((a) => a.alive && !a.isGuardian)
                 .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
               if (lowest) {
-                const heal = Math.round(u.atk * 1.4 * (u.relicId === 'emerald_vital' ? 1.25 : 1));
+                const heal = healed(lowest, u.atk * 1.4 * (u.relicId === 'emerald_vital' ? 1.25 : 1));
                 lowest.hp = Math.min(lowest.maxHp, lowest.hp + heal);
                 this.addFloatingText(lowest.x, lowest.y - 24, `+${heal}`, '#10b981', 0.9);
               }
@@ -2661,7 +2669,7 @@ export class BattleEngine {
           const m = this.floor.find((f) => (f.kind === 'ink' || f.kind === 'cure') && Math.hypot(u.x - f.x, u.y - f.y) <= f.radius);
           if (m?.kind === 'ink') this.damageUnit(u, Math.round(17 * this.enemyAtkScale()));
           else if (m) {
-            const heal = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * 0.05));
+            const heal = Math.min(u.maxHp - u.hp, healed(u, u.maxHp * 0.05));
             u.hp += heal;
             if (heal > 0) this.addFloatingText(u.x, u.y - 24, `+${heal}`, '#10b981', 0.95);
           }
@@ -2771,7 +2779,7 @@ export class BattleEngine {
       if (!allies.some((u) => Math.hypot(u.x - m.x, u.y - m.y) <= m.radius)) return;
       this.spawnRing(m.x, m.y, '#fbbf24', 90);
       for (const u of allies) {
-        const heal = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * 0.035));
+        const heal = Math.min(u.maxHp - u.hp, healed(u, u.maxHp * 0.035));
         u.hp += heal;
         if (heal > 0) this.addFloatingText(u.x, u.y - 24, `+${heal}`, '#10b981', 0.95);
       }
@@ -3559,7 +3567,7 @@ export class BattleEngine {
 
       droppedRelic = rollRandomRelic();
       this.save.relics[droppedRelic.id] = (this.save.relics[droppedRelic.id] ?? 0) + 1;
-      drops = grantDrops(this.save, this.stage);
+      drops = grantDrops(this.save, this.stage, Math.random, firstClear);
     } else {
       sound.playDefeat();
       essenceReward = Math.round((this.stage.essenceReward * DEFEAT_ESSENCE * this.waveIndex) / this.stage.waves.length);

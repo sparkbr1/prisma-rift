@@ -228,6 +228,8 @@ export interface SaveState {
   progress?: ProgressState;
   /** Mochila: amigos da fenda e itens, id -> quantidade. Entra junto com `progress`. */
   bag?: Record<string, number>;
+  /** Herói -> 'arma.roupa', pelos conjuntos (`teatro.vidraria`). Só existe com os equipamentos ligados. */
+  gear?: Record<string, string>;
 }
 
 export interface ProgressState {
@@ -249,6 +251,8 @@ export interface BattleUnit {
   stars: number;
   level: number;
   relicId?: RelicId;
+  /** Conjunto completo de equipamento, que liga o efeito dele. */
+  set?: string | null;
   x: number;
   y: number;
   targetX: number;

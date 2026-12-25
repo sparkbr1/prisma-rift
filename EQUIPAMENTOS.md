@@ -13,7 +13,7 @@ O nível para em 30 na fase 25. Da 26 à 50, o herói só cresce por estrelas e 
 
 | Conjunto | Efeito com as duas peças |
 |---|---|
-| Estação (6) | Começa cada onda com +15 de Prisma |
+| Estação (6) | Começa a luta com +20 de Prisma |
 | Gráfica (7) | Técnica recarrega 8% mais rápido |
 | Grande Árvore (8) | Recebe 10% mais cura |
 | Teatro (9) | Esquiva Perfeita dá +10 de Prisma |
@@ -34,7 +34,20 @@ Simulação, nível 30, 2 estrelas, sem relíquia, 70 lutas por linha (margem de
 | +15% | 99% | 84% |
 | +25% | 99% | 94% |
 
-Por isso o teto é +4% de ataque e +4% de vida. Os efeitos dos conjuntos ainda não foram medidos: medir antes de ligar, com a meta de a 50 não passar de uns 65% com tudo no máximo.
+Por isso o teto é +4% de ataque e +4% de vida.
+
+Conjuntos medidos na fase 50, com o time inteiro e o Guardião no mesmo conjunto, tudo no nível 5 (robô de reação variável, 110 lutas por rodada):
+
+| Conjunto | Vitórias |
+|---|---|
+| Sem peça | 44% (220 lutas) |
+| Estação | 57% (220) |
+| Gráfica | 57% (110) |
+| Grande Árvore | 58% (110) |
+| Teatro | 53% (110) |
+| Vidraria | 56% (110) |
+
+Prisma extra é sensível: +10 no começo deu 69%, mais que +20, porque alinha os quatro heróis para um Elo triplo cedo. Medir de novo se o Prisma inicial mudar.
 
 ## Telas
 - Ficha do herói: três espaços; tocar abre um modal com as peças e a comparação "antes e depois".

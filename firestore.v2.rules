@@ -23,6 +23,7 @@ rules_version = '2';
 //             counts map 0..80, claimed list 0..52; ids and values checked). Once saved, it cannot be
 //             removed by an old client, and its season never goes back.
 //   bag: map (optional, 0..60 items, id -> 1..9999; ids are free text so a new item needs no new rules)
+//   gear: map (optional, 0..42 heroes -> 'weapon.outfit' set names, either side may be empty)
 //   recent: list (optional, 0..40 tokens of previous writes, used to recognize a write whose reply was lost)
 //
 // Access Matrix:
@@ -154,11 +155,14 @@ service cloud.firestore {
         'diamond_titan'
       ];
       return hasRequiredFields(data, allowedFields)
-        && hasOnlyAllowedFields(data, allowedFields.concat(['progress', 'bag', 'recent']))
+        && hasOnlyAllowedFields(data, allowedFields.concat(['progress', 'bag', 'gear', 'recent']))
         && (!('progress' in data) || isValidProgress(data.progress))
         && (!('bag' in data) || (data.bag is map && data.bag.size() <= 60
           && (data.bag.size() == 0 || (data.bag.keys().join(',').matches('([a-z][a-z_]{1,23}(,|$))+')
             && data.bag.values().join(',').matches('([1-9][0-9]{0,3}(,|$))+')))))
+        && (!('gear' in data) || (data.gear is map && data.gear.size() <= 42
+          && data.gear.keys().hasOnly(validCreatures)
+          && (data.gear.size() == 0 || data.gear.values().join(',').matches('([a-z]{0,12}[.][a-z]{0,12}(,|$))+'))))
         && (!('recent' in data) || (data.recent is list && data.recent.size() <= 40
           && (data.recent.size() == 0 || data.recent.join(',').matches('([0-9TZ:.#a-z-]{0,40}(,|$))+'))))
         && data.ownerId is string

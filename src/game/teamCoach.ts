@@ -1,4 +1,5 @@
 import { CREATURE_LIST, CREATURES, getCreatureStats, ownedSquad } from './data';
+import { gearBonus } from './gear';
 import type { CreatureVisualId, RelicId, RoleType, SaveState } from './types';
 
 /** Times prontos. A ordem é a da arena: dois na frente, dois atrás. */
@@ -10,7 +11,7 @@ export const TEAM_STYLES: { id: string; name: string; roles: RoleType[] }[] = [
 
 const power = (save: SaveState, id: CreatureVisualId): number => {
   const own = save.owned[id];
-  const s = getCreatureStats(id, own.stars, own.level, save.equippedRelics[id] as RelicId | undefined);
+  const s = getCreatureStats(id, own.stars, own.level, save.equippedRelics[id] as RelicId | undefined, gearBonus(save, id));
   return s.hp * s.atk;
 };
 

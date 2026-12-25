@@ -1,4 +1,5 @@
 import { CHAPTERS, CREATURES, ELEMENT_META, getLevelUpCost } from './data';
+import { GEAR_BAG_IDS, grantGear } from './gear';
 import { progressConfig } from './progress';
 import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON, CHAPTER10_ON } from './release';
 import type { CreatureVisualId, ElementType, EnemyArchetype, SaveState, StageDef } from './types';
@@ -68,7 +69,7 @@ const MAX_EACH = 9999;
 const MAX_LEVEL = 30;
 const MAX_STARS = 5;
 
-const KNOWN = new Set<string>([...FRIENDS.map((f) => f.id), ...ELEMENTS.map(lasca), 'nucleo']);
+const KNOWN = new Set<string>([...FRIENDS.map((f) => f.id), ...ELEMENTS.map(lasca), 'nucleo', ...GEAR_BAG_IDS]);
 export const isBagId = (id: string): boolean => KNOWN.has(id);
 
 export function sanitizeBag(raw: unknown): Record<string, number> | undefined {
@@ -112,7 +113,7 @@ const isChapterEnd = (stage: StageDef): boolean => !stage.isTower && CHAPTERS.so
 export const dropsCore = (stage: StageDef): boolean => (stage.isTower ? (stage.towerFloor ?? 0) % 5 === 0 : isChapterEnd(stage));
 
 /** Sorteia e guarda o que caiu. Devolve id -> quantidade para a tela de resultado. */
-export function grantDrops(save: SaveState, stage: StageDef, random: () => number = Math.random): Record<string, number> {
+export function grantDrops(save: SaveState, stage: StageDef, random: () => number = Math.random, firstClear = false): Record<string, number> {
   if (!progressConfig.enabled) return {};
   const drops: Record<string, number> = {};
   const drop = (id: string, n = 1) => {
@@ -134,6 +135,8 @@ export function grantDrops(save: SaveState, stage: StageDef, random: () => numbe
   if (stage.isTower) drop('lasca_eter', 2);
   else drop(lasca(pick(ELEMENTS)));
   if (dropsCore(stage)) drop('nucleo');
+  const piece = grantGear(save, stage, firstClear, random);
+  if (piece) drops[piece] = 1;
   return drops;
 }
 
