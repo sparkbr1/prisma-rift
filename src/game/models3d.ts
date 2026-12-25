@@ -28,6 +28,8 @@ export interface AnimatedRig {
   /** Eyes in battle, and the ones that replace them after the rescue */
   gaze?: THREE.Object3D;
   calm?: THREE.Object3D;
+  /** An open hand on the right arm, shown and waved once its boss is free */
+  palm?: THREE.Group;
   /** Pieces of a hero's head that change with the face shown */
   faces?: { mesh: THREE.Mesh; by: Record<HeroFace, THREE.BufferGeometry> }[];
   /** Extra branches of the crack, shown in the fury phase */
@@ -406,7 +408,7 @@ function collectRigMaterials(rig: AnimatedRig): void {
 type CreatureLayer = { color: string } & ({ flat: true; core?: readonly [string, string] } | { shade: number; shadeSteps: number; glow: number });
 type CreaturePart = {
   pivot: readonly [number, number, number];
-  role?: 'head' | 'ear' | 'wing' | 'tail' | 'halo' | 'orbiters' | 'crack' | 'armor' | 'embers' | 'gaze' | 'calm' | 'deepCrack' | 'lights' | 'drifter' | 'hand' | 'arm' | 'leg' | 'bubble' | 'pendant';
+  role?: 'head' | 'ear' | 'wing' | 'tail' | 'halo' | 'orbiters' | 'crack' | 'armor' | 'embers' | 'gaze' | 'calm' | 'deepCrack' | 'lights' | 'drifter' | 'hand' | 'arm' | 'leg' | 'bubble' | 'pendant' | 'palm';
   /** Drawn as part of the head, only while it shows this face: no extra draw calls. Shares the pivot of the head */
   face?: HeroFace;
   /** Follows the head instead of the body */
@@ -749,7 +751,7 @@ function buildSculptedCreature(mesh: CreatureMesh): AnimatedRig {
       else if (role === 'wing') rig[side < 0 ? 'leftWing' : 'rightWing'] = group;
       else if (role) rig[role] = group;
       // Orbiters show once animateRig3D sets them in motion; armor and embers only on their mob variant
-      if (role === 'orbiters' || role === 'armor' || role === 'embers' || role === 'calm' || role === 'deepCrack') group.visible = false;
+      if (role === 'orbiters' || role === 'armor' || role === 'embers' || role === 'calm' || role === 'deepCrack' || role === 'palm') group.visible = false;
     }
   }
   collectRigMaterials(rig);
@@ -1905,6 +1907,13 @@ export function animateRescue3D(rig: AnimatedRig, t: number, still: boolean): vo
   const free = t > (still ? 0.1 : 0.34);
   if (rig.gaze) rig.gaze.visible = !free;
   if (rig.calm) rig.calm.visible = free;
+  // The arm that holds the open hand goes up and waves it
+  const waving = rig.palm && rig.arms?.[1];
+  if (rig.palm && waving) {
+    const up = still ? Number(free) : THREE.MathUtils.smoothstep(t, 0.34, 0.95);
+    rig.palm.visible = up > 0.15;
+    waving.rotation.set(0, 0, up * 2.2 + (still ? 0 : Math.sin(t * 6.5) * 0.17 * up));
+  }
   // A short jolt, then the figure settles
   const jolt = still ? 0 : Math.max(0, 1 - t / 0.34);
   rig.body.position.set(Math.sin(t * 70) * 0.05 * jolt, 0, 0);

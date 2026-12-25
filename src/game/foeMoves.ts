@@ -458,6 +458,50 @@ const GESTURES: Partial<Record<EnemyArchetype, FoeGesture>> = {
       };
     },
   },
+  // One heavy arm for the hammer, both of them high for the blow that two allies can hold
+  boss_bras: {
+    wide: 0.95,
+    pose(rig, b) {
+      const { up, blow, side } = b;
+      sides(rig.arms, (arm, s) => {
+        const mine = side === 0 || s === side ? 1 : 0.16;
+        arm.rotation.x -= (1.85 * up + 0.95 * blow) * mine + tremble(b) * mine;
+        arm.rotation.z += s * (0.34 * up - 0.2 * blow) * mine;
+        arm.position.y += 0.08 * up * mine;
+        arm.scale.multiplyScalar(1 + (0.06 * up + 0.1 * blow) * mine);
+      });
+      rig.body.position.y += 0.06 * up - 0.04 * blow;
+      rig.body.position.z += 0.24 * blow - 0.12 * up;
+      rig.body.rotation.x += 0.3 * blow - 0.1 * up;
+      rig.body.rotation.y -= side * (0.14 * up - 0.2 * blow);
+      rig.body.scale.y *= 1 + 0.05 * up - 0.07 * blow;
+      if (rig.head) rig.head.rotation.x -= 0.12 * up + 0.16 * blow;
+    },
+    build(stage) {
+      // Molten glass: a hot glow over each raised fist, then sparks and a ring where it lands
+      const heat = star(new Sketch().arc([0, 0, 0], 0.06, 0.34, 0, Math.PI * 2, 22, '#ff8a1c', [0.85, 0], false), [0, 0, 0.01], 0.26, 0.07, 6, '#ffd24a', 0.95);
+      const crash = star(star(new Sketch(), [0, 0, 0], 0.62, 0.2, 9, '#ff7a14', 1), [0, 0, 0.012], 0.42, 0.14, 9, '#ffe27a', 1);
+      const wave = new Sketch().arc([0, 0.014, 0], 0.3, 0.52, 0, Math.PI * 2, 26, '#ff7a14', [0, 0.85]).arc([0, 0.016, 0], 0.52, 0.62, 0, Math.PI * 2, 26, '#ffe9a0', [0.95, 0.1]);
+      const both = [-1, 1].map((s) => ({ s, heat: stage.add(heat, undefined, 3), crash: stage.add(crash, undefined, 4), wave: stage.add(wave, undefined, 1) }));
+      return ({ up, blow, t, side }) => {
+        for (const { s, heat, crash, wave } of both) {
+          const mine = side === 0 || s === side;
+          heat.visible = mine && up > 0.1;
+          crash.visible = wave.visible = mine && blow > 0.02;
+          heat.position.set(s * 0.62, 0.7 + 0.95 * up, 0.62 + 0.5 * up);
+          heat.scale.setScalar(0.5 + 0.55 * up + Math.sin(t * 11 + s) * 0.05);
+          heat.rotation.z = s * t * 1.5;
+          heat.material.opacity = 0.9 * rise(up, 0.2, 0.8);
+          crash.position.set(s * 0.52, 0.2, 1.12);
+          crash.scale.setScalar(1.3 - 0.55 * blow);
+          crash.material.opacity = blow;
+          wave.position.set(s * 0.52, 0, 1);
+          wave.scale.setScalar(1.7 - 0.95 * blow);
+          wave.material.opacity = blow;
+        }
+      };
+    },
+  },
   boss_bruma: {
     wide: 0.8,
     pose(rig, b) {
@@ -828,6 +872,43 @@ const MOB_POSES: Partial<Record<EnemyArchetype, FoeGesture['pose']>> = {
     rig.body.position.z += 0.2 * blow - 0.06 * up;
     rig.body.scale.y *= 1 + 0.04 * up - 0.1 * blow ** 4;
   },
+  // Draws the pleats wide open to breathe in, then shuts them at once and the nozzle blows
+  bellow_box(rig, { up, blow, t }) {
+    rig.tails?.forEach((pleats) => {
+      pleats.scale.z *= 1 + 0.5 * up - 0.5 * blow;
+      pleats.scale.y *= 1 - 0.06 * up + 0.08 * blow;
+    });
+    rig.body.rotation.x += 0.24 * blow - 0.2 * up;
+    rig.body.rotation.z += Math.sin(t * 30) * 0.05 * up;
+    rig.body.position.y += 0.05 * up + 0.12 * Math.sin(Math.PI * blow);
+    rig.body.position.z += 0.42 * blow + 0.04 * up;
+    rig.body.scale.y *= 1 + 0.06 * up - 0.08 * blow;
+  },
+  // Paddles back with its wings lifted, then glides in along a curve and spits the drop with the neck stretched
+  glass_duck(rig, { up, blow, t }) {
+    wings(rig, 0.5 * up + 0.95 * blow, 1 + 0.12 * up + 0.16 * blow);
+    const curve = Math.sin(Math.PI * blow);
+    rig.body.position.x += 0.42 * curve;
+    rig.body.position.z += 0.62 * blow - 0.2 * up;
+    rig.body.position.y += 0.05 * up;
+    rig.body.rotation.y -= 0.5 * curve;
+    rig.body.rotation.z += 0.2 * curve + Math.sin(t * 22) * 0.05 * up;
+    rig.body.rotation.x += 0.26 * blow - 0.2 * up;
+    rig.tails?.forEach((curl) => (curl.rotation.x += 0.35 * up - 0.45 * blow));
+  },
+  // The bubble on its chest swells until it lifts the chin, then goes all at once with a hop
+  bubble_toad(rig, { up, blow, t }) {
+    rig.tails?.forEach((bubble) => {
+      bubble.scale.multiplyScalar(1 + 0.62 * up - 0.45 * blow);
+      bubble.position.z += 0.07 * up;
+      bubble.rotation.z += Math.sin(t * 12) * 0.08 * up;
+    });
+    rig.body.scale.y *= 1 - 0.1 * up + 0.12 * Math.sin(Math.PI * blow) - 0.12 * blow ** 6;
+    rig.body.scale.x *= 1 + 0.08 * up;
+    rig.body.position.y += 0.3 * Math.sin(Math.PI * Math.min(1, blow * 1.02));
+    rig.body.position.z += 0.36 * blow - 0.1 * up;
+    rig.body.rotation.x += 0.22 * blow - 0.16 * up;
+  },
   // Leans far back, crest up, and knocks with the whole body
   pecker_knock(rig, { up, blow, t }) {
     rig.body.rotation.x += 0.5 * blow - 0.3 * up;
@@ -893,7 +974,7 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
   const k = Math.max(0, (t - CALM_S) / (FREED_S - CALM_S));
   if (k > 0) {
     const away = k * k * 0.6 + k * 0.4;
-    const step = Math.abs(Math.sin(k * Math.PI * (archetype === 'slime_moss' ? 3 : 5)));
+    const step = Math.abs(Math.sin(k * Math.PI * (archetype === 'slime_moss' || archetype === 'bubble_toad' ? 3 : 5)));
     if (archetype === 'wisp_storm') {
       body.position.y += 2.3 * away;
       body.position.x += Math.sin(k * 7) * 0.22 * side;
@@ -924,6 +1005,13 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
       body.position.x += side * 0.9 * away + Math.sin(k * 9) * 0.18;
       body.rotation.z += Math.sin(k * 9) * 0.3;
       rig.tails?.forEach((ribbon) => (ribbon.rotation.z += Math.sin(k * 16 - 1) * 0.35));
+    } else if (archetype === 'glass_duck') {
+      // Glides off along a wide curve, as if the floor were a pond
+      body.rotation.y += side * (0.5 + 1.7 * rise(k, 0, 0.7));
+      body.rotation.z -= side * 0.18 * beat(k, 0, 0.3, 0.6, 1);
+      body.position.x += side * 2.1 * away;
+      body.position.z += 0.5 * Math.sin(Math.PI * k) - 0.9 * away;
+      body.position.y += 0.04 * Math.sin(k * 12);
     } else if (archetype === 'trick_hat') {
       // A last trick: takes itself off, turns over in the air and is gone
       body.position.y += 1.5 * Math.sin(Math.PI * Math.min(1, k * 0.8));
@@ -954,7 +1042,7 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
       if (!crab) body.rotation.y += side * 2.2 * rise(k, 0, 0.25);
       body.position.x += side * (crab ? 2.2 : 1.9) * away;
       body.position.z -= (crab ? 0.2 : 1.1) * away;
-      body.position.y += step * (archetype === 'slime_moss' ? 0.34 : crab ? 0.07 : 0.16);
+      body.position.y += step * (archetype === 'bubble_toad' ? 0.6 : archetype === 'slime_moss' ? 0.34 : crab ? 0.07 : 0.16);
     }
   }
   return 1 - rise(k, 0.72, 1);
@@ -1137,7 +1225,8 @@ export class FoeMove {
     // The side stays with the body until the blow it belongs to is over
     if (next && !fell && now - this.landedAt >= this.weight.back * BACK_EASE) {
       const off = (next.x + (next.x2 ?? next.x)) / 2 - ARENA_W / 2;
-      b.side = Math.abs(off) < ARENA_W * 0.06 ? 0 : Math.sign(off);
+      // The double blow always takes both arms, wherever it falls
+      b.side = next.pair !== undefined || Math.abs(off) < ARENA_W * 0.06 ? 0 : Math.sign(off);
     }
 
     if (e.enraged && !this.furious) this.roarAt = now;

@@ -1322,14 +1322,14 @@ export class Arena3DRenderer {
     const iced = new Set(engine.enemies.filter((e) => e.freezeTimer > 0).map((e) => e.uid));
     for (const tel of engine.telegraphs) {
       // Held back by ice: the same shape in blue, until it starts to count again
-      const [base, fill, edge] = iced.has(tel.sourceUid) ? [HELD, HELD, HELD_EDGE] : tel.shade ? [tel.color, '#9333ea', '#e9d5ff'] : [tel.color, DANGER, DANGER_EDGE];
+      const [base, fill, edge] = iced.has(tel.sourceUid) ? [HELD, HELD, HELD_EDGE] : tel.shade ? [tel.color, '#9333ea', '#e9d5ff'] : tel.pair ? [tel.color, '#f59e0b', '#ffe08a'] : [tel.color, DANGER, DANGER_EDGE];
       const p = Math.min(1, tel.elapsed / tel.duration);
       const wp = arenaToWorld(tel.x, tel.y);
       if (tel.kind === 'circle') {
         const wr = (tel.radius / ARENA_W) * WORLD_W;
         const outer = new THREE.Mesh(
           this.circleGeo,
-          this.fxPaint({ color: fill, transparent: true, opacity: 0.22 })
+          this.fxPaint({ color: fill, transparent: true, opacity: tel.pair ? 0.55 : 0.22 })
         );
         outer.rotation.x = -Math.PI / 2;
         outer.position.set(wp.x, 0.045, wp.z);
@@ -1338,7 +1338,7 @@ export class Arena3DRenderer {
 
         const inner = new THREE.Mesh(
           this.circleGeo,
-          this.fxPaint({ color: fill, transparent: true, opacity: 0.44 })
+          this.fxPaint({ color: fill, transparent: true, opacity: tel.pair ? 0.7 : 0.44 })
         );
         inner.rotation.x = -Math.PI / 2;
         inner.position.set(wp.x, 0.055, wp.z);
@@ -1867,11 +1867,12 @@ export class Arena3DRenderer {
 
     const inked = engine.stamp && engine.units.find((u) => u.uid === engine.stamp?.uid);
     // The last number is how high the label floats: over the paper copy or the ally that wears the seal.
-    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA', light: '🔦 LEVE AOS INIMIGOS', screen: '🎭 PARA OS TIROS', shade: '' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8, light: 2.75, screen: 1.5 }[m.kind as string] ?? 0.9]);
+    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.kind === 'light' ? m.y + 74 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA', light: '🔦 +40% DE DANO AQUI', screen: '🎭 PARA OS TIROS', shade: '', pincer: '⇄ CERQUE POR AQUI', pincerOn: '', bubble: '', sling: '🏹 SOLTE UM ALIADO' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8, light: 0, screen: 2.3 }[m.kind as string] ?? 0.9]);
     if (inked && engine.stamp) marks.push([inked.x, inked.y, `📮 LEVE AO INIMIGO ${Math.ceil(engine.stamp.left)}`, '#ddd6fe', 2.35]);
     const cora = engine.stage.rule?.threeLights ? engine.enemies.find((e) => e.archetype === 'boss_cora' && e.hp > 0) : undefined;
     if (cora) marks.push([cora.x, cora.y + 26, engine.lights < 3 ? `✨ FAÇA ELOS ${engine.lights}/3` : '✨ DANO DOBRADO', '#fde047', 0]);
     for (const u of engine.units) if (u.alive && engine.doubled.has(u.uid)) marks.push([u.x, u.y, '♪♪ EM DOBRO', '#fde047', 2.75]);
+    for (const t of engine.telegraphs) if (t.pair) marks.push([t.x, t.y + 58, `👣 JUNTE 2 · ${Math.min(2, engine.units.filter((u) => u.alive && !u.isGuardian && Math.hypot(u.x - t.x, u.y - t.y) <= t.radius + 12).length)}/2`, '#fde047', 0]);
     // The path of the finger, from drop to drop
     const drops = engine.floor.filter((m) => m.kind === 'drop' || m.kind === 'dropOn');
     if (drops.length > 1) {

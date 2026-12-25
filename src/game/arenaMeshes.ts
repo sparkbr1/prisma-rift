@@ -1,8 +1,8 @@
 import type { CreatureMesh } from './models3d';
 import { createMeshDownloads } from './meshDownloads';
-import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON, EXPANSION } from './release';
+import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON, CHAPTER10_ON, EXPANSION } from './release';
 
-export type ArenaTheme = 'meadow' | 'crystal' | 'altar' | 'sea' | 'home' | 'station' | 'press' | 'tree' | 'stage';
+export type ArenaTheme = 'meadow' | 'crystal' | 'altar' | 'sea' | 'home' | 'station' | 'press' | 'tree' | 'stage' | 'glassworks';
 
 /** One file per arena, kept out of the main bundle */
 const ARENA_FILES: Record<ArenaTheme, () => Promise<CreatureMesh>> = {
@@ -16,6 +16,7 @@ const ARENA_FILES: Record<ArenaTheme, () => Promise<CreatureMesh>> = {
   press: () => import('./arenaPressMesh').then((m) => m.ARENA_PRESS),
   tree: () => import('./arenaTreeMesh').then((m) => m.ARENA_TREE),
   stage: () => import('./arenaStageMesh').then((m) => m.ARENA_STAGE),
+  glassworks: () => import('./arenaGlassworksMesh').then((m) => m.ARENA_GLASSWORKS),
 };
 
 const arenaMeshes = new Map<ArenaTheme, CreatureMesh>();
@@ -32,4 +33,4 @@ export async function loadArenaMesh(theme: ArenaTheme): Promise<CreatureMesh | n
   return arenaMeshes.get(theme) ?? null;
 }
 
-export const loadArenasInBackground = (): Promise<void> => downloads.inBackground((Object.keys(ARENA_FILES) as ArenaTheme[]).filter((theme) => (EXPANSION || theme !== 'home') && (CHAPTER6_ON || theme !== 'station') && (CHAPTER7_ON || theme !== 'press') && (CHAPTER8_ON || theme !== 'tree') && (CHAPTER9_ON || theme !== 'stage')));
+export const loadArenasInBackground = (): Promise<void> => downloads.inBackground((Object.keys(ARENA_FILES) as ArenaTheme[]).filter((theme) => (EXPANSION || theme !== 'home') && (CHAPTER6_ON || theme !== 'station') && (CHAPTER7_ON || theme !== 'press') && (CHAPTER8_ON || theme !== 'tree') && (CHAPTER9_ON || theme !== 'stage') && (CHAPTER10_ON || theme !== 'glassworks')));

@@ -79,6 +79,7 @@
 - Arena e marcas de chão do capítulo 7 (desligado): prensa com volante que gira, varal de folhas, rolos e tinas de tinta, arquivo e guarda-chuva amarelo somados à estação; tinta, cura, lacre, alavancas, chapas e cópia de papel com desenho próprio. Falta testar em celular real.
 - Monstros do capítulo 7 em 3D (desligado): Toc, Dobra, Rolo, Dona Nani e as cópias de chapéu roxo, com golpe, escudo quebrado e saída próprios.
 - Capítulo 9 em 3D (desligado): Truque, Mima, Baqueta e Baltasar; Teatro do Avesso com um cenário por fase; canhão de luz, biombo, faixa violeta e a sombra de cada aliado no chão da luta.
+- Capítulo 10 em 3D (desligado): Fole, Vidrinho, Bolão e Mestre Brás, que acena com a palma aberta depois do resgate; Vidraria do Amanhecer com um cenário por fase; setas da pinça, fio de arco-íris, bolha, tira elástica e pegadas da pancada dupla no chão da luta. Na fase 45, o símbolo da faixa violeta agora manda sair e o contorno das sombras ficou mais claro.
 - Capítulo 8 em 3D (desligado): Pião, Pingo, Toco e Cora, cujas asas se abrem a cada luz; arena da árvore com um cenário por fase; rachadura, gotas, raízes, broto e as três luzes no chão da luta.
 - Dona Nani e as cópias ganharam tentáculos em leque com pontas enroladas. Golem de Musgo e Serpente Glacial não somem mais quando aparecem como capitão ou inimigo comum.
 - Quarto elenco completo em 3D (desligado): Forno, Caldo, Leque, Pino, Soneca e Garoa têm modelo, quatro rostos, técnica, chegada pelo portal, comemoração e cena de invocação. Falta testar em celular real.

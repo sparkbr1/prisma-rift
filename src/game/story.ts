@@ -1,10 +1,11 @@
-import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON, EXPANSION, releaseRoster } from './release';
+import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON, CHAPTER10_ON, EXPANSION, releaseRoster } from './release';
 import { NEW_HERO_STORY } from './newHeroes';
 import { CHAPTER5_STORY } from './chapter5';
 import { CHAPTER6_STORY } from './chapter6';
 import { CHAPTER7_STORY } from './chapter7';
 import { CHAPTER8_STORY } from './chapter8';
 import { CHAPTER9_STORY } from './chapter9';
+import { CHAPTER10_STORY } from './chapter10';
 import type { CreatureVisualId, OwnedCreature } from './types';
 
 export interface StoryLine {
@@ -18,8 +19,8 @@ export interface StoryLine {
   portrait?: SavedPortrait;
 }
 
-export type StoryFrame = 'a_reverencia' | 'ensaio_da_volta' | 'as_duas_sombras' | 'primeiros_aliados' | 'o_portal_se_abre' | 'noite_partida' | 'gemeas' | 'torre' | 'chegada_a_baia' | 'coroa_no_farol' | 'praia_dos_guizos' | 'jardim_dos_casulos' | 'galeria_dos_mapas' | 'a_casa_responde' | 'chegada_a_estacao' | 'plataforma_submersa' | 'chegamos_bem' | 'o_verso_da_carta' | 'a_marca_no_papel' | 'guarda_chuva_amarelo' | 'as_nervuras' | 'o_ultimo_broto' | 'agora_cabe_a_sua';
-export type SavedPortrait = 'golem_moss' | 'boss_crystal_archon' | 'boss_solar_dragon' | 'boss_nauria' | 'boss_elia' | 'boss_bruma' | 'boss_nani' | 'boss_cora' | 'boss_balta' | 'drum_nut' | 'menina' | 'ratinho' | 'rolo_ink' | 'pecker_knock';
+export type StoryFrame = 'segure_o_ceu' | 'o_sopro_dos_irmaos' | 'o_descanso_de_drakon' | 'a_reverencia' | 'ensaio_da_volta' | 'as_duas_sombras' | 'primeiros_aliados' | 'o_portal_se_abre' | 'noite_partida' | 'gemeas' | 'torre' | 'chegada_a_baia' | 'coroa_no_farol' | 'praia_dos_guizos' | 'jardim_dos_casulos' | 'galeria_dos_mapas' | 'a_casa_responde' | 'chegada_a_estacao' | 'plataforma_submersa' | 'chegamos_bem' | 'o_verso_da_carta' | 'a_marca_no_papel' | 'guarda_chuva_amarelo' | 'as_nervuras' | 'o_ultimo_broto' | 'agora_cabe_a_sua';
+export type SavedPortrait = 'golem_moss' | 'boss_crystal_archon' | 'boss_solar_dragon' | 'boss_nauria' | 'boss_elia' | 'boss_bruma' | 'boss_nani' | 'boss_cora' | 'boss_balta' | 'bellow_box' | 'glass_duck' | 'bubble_toad' | 'boss_bras' | 'drum_nut' | 'menina' | 'ratinho' | 'rolo_ink' | 'pecker_knock';
 
 /** Quem não luta ao lado do jogador, mas conversa: o rosto vem pelo nome da fala. */
 export const TALKERS: Record<string, SavedPortrait> = { Menina: 'menina', Ratinho: 'ratinho', Rolo: 'rolo_ink', Toco: 'pecker_knock', Baqueta: 'drum_nut' };
@@ -37,6 +38,7 @@ export const STAGE_STORY: Record<number, { intro: StoryScene; outro: StoryScene 
   ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON ? CHAPTER7_STORY : {}),
   ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? CHAPTER8_STORY : {}),
   ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON ? CHAPTER9_STORY : {}),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON && CHAPTER10_ON ? CHAPTER10_STORY : {}),
   1: {
     intro: {
       id: 'c1-1-intro',

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { ArenaScenery } from './arenaScenery';
-import { ARENA_H, type BattleEngine } from './engine';
+import { ARENA_H, ARENA_W, cutLines, cutsEnemy, type BattleEngine } from './engine';
 import type { FloorMark } from './types';
 
 type Ctx = CanvasRenderingContext2D;
-type Decal = FloorMark['kind'] | 'stamp' | 'thread' | 'both';
+type Decal = FloorMark['kind'] | 'stamp' | 'thread' | 'both' | 'rainbow' | 'cut' | 'dot' | 'landing' | 'step' | 'stepOn' | 'glass';
 
 const SIZE = 256, MID = SIZE / 2;
 /** The crack is a strip across the arena, four times as long as it is wide */
@@ -58,6 +58,29 @@ const star = (ctx: Ctx, color: string, r: number): void => {
     ctx.lineTo(MID + Math.cos(a) * r * (i % 2 ? 0.45 : 1), MID + Math.sin(a) * r * (i % 2 ? 0.45 : 1));
   }
   ctx.fill();
+};
+
+/** An arrow to the right, from `from` to `to` */
+const arrow = (ctx: Ctx, from: number, to: number, half: number): void => {
+  const neck = to - half * 1.05;
+  ctx.beginPath();
+  for (const [x, y] of [[from, -half * 0.42], [neck, -half * 0.42], [neck, -half], [to, 0], [neck, half], [neck, half * 0.42], [from, half * 0.42]]) ctx.lineTo(x, MID + y);
+  ctx.closePath();
+};
+const DARK = '#2a1408';
+/** A bare left foot: sole, heel and five toes; filled once an ally takes the place */
+const foot = (ctx: Ctx, fill: string): void => {
+  const shape = (grow: number, color: string): void => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(120, 118, 48 + grow, 44 + grow, 0, 0, Math.PI * 2);
+    ctx.ellipse(130, 186, 34 + grow, 48 + grow, 0, 0, Math.PI * 2);
+    ctx.fill();
+    for (const [x, y, r] of [[170, 58, 21], [134, 44, 15], [106, 48, 13], [82, 60, 11.5], [64, 78, 10]]) disc(ctx, color, r + grow, x, y);
+  };
+  shape(16, DARK);
+  shape(8, '#fff6d0');
+  shape(-3, fill);
 };
 
 const DRAW: Record<Decal, (ctx: Ctx) => void> = {
@@ -138,7 +161,7 @@ const DRAW: Record<Decal, (ctx: Ctx) => void> = {
   },
   shade(ctx) {
     disc(ctx, 'rgba(20, 8, 44, 0.72)', 104);
-    ring(ctx, '#d8b4fe', 108, 10, [24, 18]);
+    ring(ctx, '#ecd9ff', 108, 14, [24, 18]);
   },
   // What ties each shadow to its ally
   thread(ctx) {
@@ -147,16 +170,34 @@ const DRAW: Record<Decal, (ctx: Ctx) => void> = {
       ctx.fillRect(MID - wide / 2, 0, wide, SIZE);
     }
   },
-  // On the violet bands: an ally and its shadow, for both have to leave
+  // On the violet bands: out, both ways, the ally and the shadow stuck to its feet. The opposite of the footprints of stage 50
   both(ctx) {
-    for (const [grow, ink] of [[9, '#1a0b36'], [0, '']] as const) for (const [x, color] of [[158, '#8b46e8'], [100, '#ffffff']] as const) {
-      disc(ctx, ink || color, 27 + grow, x, 76);
-      ctx.fillStyle = ink || color;
+    const figure = (x: number, y: number, k: number, grow: number, color: string): void => {
+      disc(ctx, color, 21 * k + grow, x, y);
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(x, 156, 44 + grow, Math.PI, 0);
-      ctx.lineTo(x + 40 + grow, 196 + grow);
-      ctx.lineTo(x - 40 - grow, 196 + grow);
+      ctx.arc(x, y + 60 * k, 31 * k + grow, Math.PI, 0);
+      ctx.lineTo(x + 20 * k + grow, y + 104 * k + grow);
+      ctx.lineTo(x - 20 * k - grow, y + 104 * k + grow);
       ctx.fill();
+    };
+    for (const [x, y, k, color, rim] of [[146, 58, 0.92, '#2a0f58', '#e2c8ff'], [112, 74, 1, '#ffffff', '#1a0b36']] as const) {
+      figure(x, y, k, 9, rim);
+      figure(x, y, k, 0, color);
+    }
+    ctx.lineJoin = 'round';
+    for (const way of [-1, 1]) {
+      ctx.save();
+      ctx.translate(MID, 0);
+      ctx.scale(way, 1);
+      ctx.translate(way < 0 ? 0 : 4, 0);
+      arrow(ctx, 62, 118, 44);
+      ctx.strokeStyle = '#1a0b36';
+      ctx.lineWidth = 18;
+      ctx.stroke();
+      ctx.fillStyle = '#ffe14a';
+      ctx.fill();
+      ctx.restore();
     }
   },
   // The split bark with the sap alight inside, and the two margins to be joined by a drag
@@ -210,6 +251,132 @@ const DRAW: Record<Decal, (ctx: Ctx) => void> = {
     ring(ctx, '#3a2410', 118, 13);
     ring(ctx, '#fff0a0', 118, 7);
   },
+  // Chapter 10. The free side: a hollow arrow that asks for somebody
+  pincer(ctx) {
+    disc(ctx, 'rgba(251, 191, 36, 0.2)', 116);
+    ring(ctx, DARK, 115, 20, [34, 20]);
+    ring(ctx, '#ffe27a', 115, 11, [34, 20]);
+    ctx.lineJoin = 'round';
+    for (const [color, wide] of [[DARK, 30], ['#fff6d0', 15]] as const) {
+      arrow(ctx, 62, 200, 62);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = wide;
+      ctx.stroke();
+    }
+  },
+  // The side already taken: the same arrow, full
+  pincerOn(ctx) {
+    ctx.lineJoin = 'round';
+    arrow(ctx, 26, 230, 88);
+    ctx.strokeStyle = DARK;
+    ctx.lineWidth = 24;
+    ctx.stroke();
+    ctx.fillStyle = '#ffb51c';
+    ctx.fill();
+    ctx.strokeStyle = '#fff0b0';
+    ctx.lineWidth = 8;
+    ctx.stroke();
+  },
+  // Almost nothing inside: every warning still has to read through it
+  bubble(ctx) {
+    const film = ctx.createRadialGradient(MID, MID, 84, MID, MID, 126);
+    film.addColorStop(0, 'rgba(255, 150, 214, 0)');
+    film.addColorStop(1, 'rgba(255, 150, 214, 0.3)');
+    ctx.fillStyle = film;
+    ctx.beginPath();
+    ctx.arc(MID, MID, 125, 0, Math.PI * 2);
+    ctx.fill();
+    ring(ctx, '#ffd6ee', 124, 2.5);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 5;
+    for (const [from, to] of [[3.5, 4.1], [4.3, 4.42], [0.5, 0.8]]) {
+      ctx.beginPath();
+      ctx.arc(MID, MID, 115, from, to);
+      ctx.stroke();
+    }
+  },
+  // Beside each slowed shot
+  glass(ctx) {
+    for (const [grow, wood, sand] of [[12, '#1c1230', '#1c1230'], [0, '#ffc93c', '#ffe9f6']] as const) {
+      ctx.fillStyle = sand;
+      ctx.beginPath();
+      for (const [x, y] of [[76 - grow, 60], [180 + grow, 60], [138 + grow, MID], [180 + grow, 196], [76 - grow, 196], [118 - grow, MID]]) ctx.lineTo(x, y);
+      ctx.fill();
+      ctx.fillStyle = wood;
+      for (const y of [38, 196]) ctx.fillRect(60 - grow, y - grow, 136 + grow * 2, 22 + grow * 2);
+    }
+    ctx.fillStyle = '#ff6fbe';
+    ctx.beginPath();
+    for (const [x, y] of [[100, 92], [156, 92], [128, 124]]) ctx.lineTo(x, y);
+    ctx.fill();
+    ctx.fillRect(92, 172, 72, 24);
+  },
+  // An elastic band between two pegs, drawn back, and the way it will throw
+  sling(ctx) {
+    disc(ctx, 'rgba(249, 115, 22, 0.28)', 118);
+    ring(ctx, DARK, 116, 20);
+    ring(ctx, '#ffb067', 116, 11);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [color, wide] of [[DARK, 28], ['#ff5a4e', 15]] as const) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = wide;
+      ctx.beginPath();
+      for (const [x, y] of [[112, 46], [52, MID], [112, 210]]) ctx.lineTo(x, y);
+      ctx.stroke();
+    }
+    for (const y of [46, 210]) {
+      disc(ctx, DARK, 21, 112, y);
+      disc(ctx, '#ffe0a0', 13, 112, y);
+    }
+    arrow(ctx, 92, 222, 46);
+    ctx.strokeStyle = DARK;
+    ctx.lineWidth = 16;
+    ctx.stroke();
+    ctx.fillStyle = '#fff3dc';
+    ctx.fill();
+  },
+  dot(ctx) {
+    disc(ctx, DARK, 112);
+    disc(ctx, '#ffc890', 80);
+  },
+  landing(ctx) {
+    ring(ctx, DARK, 104, 36);
+    ring(ctx, '#ffb067', 104, 19);
+    disc(ctx, DARK, 44);
+    disc(ctx, '#fff3dc', 31);
+  },
+  // The Elo stretched from edge to edge, as the light the stained glass lets through
+  rainbow(ctx) {
+    const colors = ['#ff5a7a', '#ff9f3c', '#ffe04a', '#5ee88a', '#48c8ff', '#b070ff'];
+    ctx.fillStyle = '#160c2c';
+    ctx.fillRect(18, 0, SIZE - 36, SIZE);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(38, 0, SIZE - 76, SIZE);
+    colors.forEach((color, i) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(50 + i * 26, 0, 27, SIZE);
+    });
+  },
+  // Who the line will cut: a saw-toothed rim
+  cut(ctx) {
+    const teeth = (outer: number, inner: number, color: string): void => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (let i = 0; i < 40; i++) {
+        const a = (i / 40) * Math.PI * 2;
+        ctx.lineTo(MID + Math.cos(a) * (i % 2 ? inner : outer), MID + Math.sin(a) * (i % 2 ? inner : outer));
+      }
+      ctx.closePath();
+      ctx.arc(MID, MID, 80, 0, Math.PI * 2, true);
+      ctx.fill();
+    };
+    teeth(127, 100, '#160c2c');
+    teeth(117, 92, '#ffffff');
+    ring(ctx, '#ff5ac8', 84, 7);
+  },
+  step: (ctx) => foot(ctx, '#7a4410'),
+  stepOn: (ctx) => foot(ctx, '#3fdc8a'),
 };
 
 interface Placed {
@@ -226,7 +393,7 @@ interface Placed {
   lift?: number;
 }
 
-/** What chapters 7 and 8 leave on the floor of the battle: ink, seals, levers, plates and the paper copy; the crack, drops, roots, the sprout and Cora's lights; the spotlight, the folding screen and the shadows of chapter 9 */
+/** What chapters 7 and 8 leave on the floor of the battle: ink, seals, levers, plates and the paper copy; the crack, drops, roots, the sprout and Cora's lights; the spotlight, the folding screen and the shadows of chapter 9; the arrows, the bubble, the elastic band, the cutting line and the footprints of chapter 10 */
 export class FloorMarks {
   public readonly group = new THREE.Group();
   private readonly plane = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
@@ -275,6 +442,43 @@ export class FloorMarks {
       }
       if (kind === 'shade') {
         this.placeShade(seen, engine, m, spot, portrait, wave, still ? 1 : dt * 6);
+        continue;
+      }
+      if (kind === 'pincer' || kind === 'pincerOn') {
+        // Both point at the foe between them, and the free one keeps nudging that way
+        const other = engine.floor.find((o) => o !== m && (o.kind === 'pincer' || o.kind === 'pincerOn'));
+        const way = other && other.x < m.x ? -1 : 1;
+        const free = kind === 'pincer';
+        const r = Math.abs(spot(m.x + m.radius, m.y).x - x);
+        seen.push({ kind, x: x + way * (free ? wave(6) * 0.09 : r * 0.75), z, radius: r * (free ? 1 + wave(6) * 0.04 : 1.2), opacity: 1, spin: way < 0 ? Math.PI : 0 });
+        continue;
+      }
+      if (kind === 'bubble') {
+        const r = Math.abs(spot(m.x + m.radius, m.y).x - x);
+        seen.push({ kind, x, z, radius: r, opacity: Math.min(0.8, m.life * 2), spin: still ? 0 : t * 0.25 });
+        const slowed = engine.projectiles.filter((p) => !p.fromAlly).slice(0, 6);
+        for (const [i, p] of slowed.entries()) {
+          const at = spot(p.x, p.y);
+          // Turns over once, then waits, like somebody checking the time
+          const turn = still ? 0 : Math.min(1, ((t * 0.9 + i * 0.13) % 1) * 2.2) * Math.PI;
+          seen.push({ kind: 'glass', x: at.x + 0.42, z: at.z, radius: 0.3, opacity: Math.min(1, m.life * 3), spin: turn, lift: 0.04 });
+        }
+        continue;
+      }
+      if (kind === 'sling') {
+        const r = Math.abs(spot(m.x + m.radius, m.y).x - x);
+        const to = m.x2 !== undefined && m.y2 !== undefined ? spot(m.x2, m.y2) : { x: x > 0 ? -1 : 1, z };
+        const [dx, dz] = [to.x - x, to.z - z];
+        const far = Math.hypot(dx, dz) || 1;
+        // Too near the side, the edge of the screen cuts it: smaller and further in, still inside the reach the engine takes
+        const tight = Math.min(m.x, ARENA_W - m.x) < 70;
+        seen.push({ kind, x: tight ? x + Math.sign(-x) * r * 0.5 : x, z, radius: r * (tight ? 0.72 : 1) * (1 + wave(5) * 0.03), opacity: 1, spin: -Math.atan2(dz, dx) });
+        if (m.x2 === undefined) continue;
+        // The dots walk the way the ally will fly
+        const step = 0.62;
+        const run = still ? 0 : (t * 1.5) % step;
+        for (let d = r + 0.2 + run; d < far - 0.5; d += step) seen.push({ kind: 'dot', x: x + (dx / far) * d, z: z + (dz / far) * d, radius: 0.12, opacity: 0.95, spin: 0, lift: 0.02 });
+        seen.push({ kind: 'landing', x: to.x, z: to.z, radius: 0.46 * (1 + wave(5) * 0.08), opacity: 1, spin: 0, lift: 0.02 });
         continue;
       }
       const pour = kind === 'ink' || kind === 'cure' ? 1 + wave(2, m.x) * 0.015 : 1;
@@ -327,7 +531,31 @@ export class FloorMarks {
     for (const band of engine.telegraphs) if (band.shade) for (const y of SIGNS) {
       const { x, z } = spot(band.x, y);
       const hurry = band.duration - band.elapsed < 1 ? 13 : 5;
-      seen.push({ kind: 'both', x, z, radius: 0.95 * (1 + wave(hurry) * 0.07), opacity: 1, spin: 0, lift: 0.04 });
+      seen.push({ kind: 'both', x, z, radius: 1.2 * (1 + wave(hurry) * 0.07), long: 1.05, opacity: 1, spin: 0, lift: 0.04 });
+    }
+    // Two places to fill, one on each side so that the ones standing there do not cover them
+    for (const tel of engine.telegraphs) if (tel.pair) {
+      const { x, z } = spot(tel.x, tel.y);
+      const r = Math.abs(spot(tel.x + tel.radius, tel.y).x - x);
+      const inside = engine.units.filter((u) => u.alive && !u.isGuardian && Math.hypot(u.x - tel.x, u.y - tel.y) <= tel.radius + 12).length;
+      for (const i of [0, 1]) {
+        const on = inside > i;
+        const size = r * 0.3 * (1 + (on ? 0 : wave(tel.duration - tel.elapsed < 1 ? 13 : 5, i) * 0.09));
+        // The drawing is a left foot; the other one is its mirror
+        seen.push({ kind: on ? 'stepOn' : 'step', x: x + (i ? 1 : -1) * r * 0.6, z: z + r * 0.12, radius: i ? -size : size, long: size, opacity: 1, spin: 0, lift: 0.05 });
+      }
+    }
+    if (engine.stage.rule?.cutLine && engine.linkedUnits.length > 1) {
+      const lines = cutLines(engine.linkedUnits);
+      for (const [x1, y1, x2, y2] of lines) {
+        const [a, b] = [spot(x1, y1), spot(x2, y2)];
+        const [dx, dz] = [b.x - a.x, b.z - a.z];
+        seen.push({ kind: 'rainbow', x: a.x + dx / 2, z: a.z + dz / 2, radius: 0.24 * (1 + wave(8) * 0.08), long: Math.hypot(dx, dz) / 2, opacity: 0.95, spin: Math.atan2(dx, dz), lift: 0.03 });
+      }
+      for (const e of engine.enemies) if (e.hp > 0 && cutsEnemy(lines, e)) {
+        const { x, z } = spot(e.x, e.y);
+        seen.push({ kind: 'cut', x, z, radius: Math.abs(spot(e.x + e.radius + 14, e.y).x - x), opacity: 1, spin: still ? 0 : t * 0.9, lift: 0.04 });
+      }
     }
     seen.forEach((mark, i) => this.lay(mark, i));
     for (let i = seen.length; i < this.pool.length; i++) this.pool[i].visible = false;
@@ -369,8 +597,8 @@ export class FloorMarks {
       fragmentShader: `uniform sampler2D map; uniform float shown; varying vec2 at;
         void main() {
           float body = texture2D(map, at).a, rim = body;
-          for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854; rim = max(rim, texture2D(map, at + vec2(cos(a) * 0.02, sin(a) * 0.0176)).a); }
-          gl_FragColor = vec4(mix(vec3(0.8, 0.6, 1.0), vec3(0.075, 0.03, 0.17), body), shown * rim * mix(0.85, 0.62, body));
+          for (int i = 0; i < 8; i++) { float a = float(i) * 0.7854; rim = max(rim, texture2D(map, at + vec2(cos(a) * 0.032, sin(a) * 0.0282)).a); }
+          gl_FragColor = vec4(mix(vec3(0.93, 0.84, 1.0), vec3(0.075, 0.03, 0.17), body), shown * rim * mix(1.0, 0.66, body));
           if (rim < 0.02) discard;
         }`,
       transparent: true,
@@ -439,6 +667,8 @@ export class FloorMarks {
     mesh.material.map = this.map(kind);
     mesh.material.opacity = opacity;
     mesh.position.set(x, 0.05 + lift + i * 0.002, z);
+    // The raised ones are read over the danger areas
+    mesh.renderOrder = lift > 0 ? 1 : 0;
     mesh.rotation.y = spin;
     mesh.scale.set(radius, 1, long);
   }

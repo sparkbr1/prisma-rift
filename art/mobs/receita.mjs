@@ -116,13 +116,13 @@ export const look = ({ projector, brush }, on, { U = 500, x, y, rx, ry, iris, ni
       if (lash) b.band(night, 0.0195 + lift, [[x + rx * 0.7, y + ry * 0.62], [x + rx * 1.65, y + ry * 0.95]], [[x + rx * 0.35, y + ry * 0.95], [x + rx * 1.6, y + ry * 1.05]], 4, 1);
     } else b.band(night, 0.01 + lift, [[x - rx, y - ry * 0.18], [x - rx * 0.55, y + ry * 0.38], [x, y + ry * 0.52], [x + rx * 0.55, y + ry * 0.38], [x + rx, y - ry * 0.18]], [[x - rx * 1.2, y - ry * 0.02], [x - rx * 0.62, y + ry * 0.62], [x, y + ry * 0.82], [x + rx * 0.62, y + ry * 0.62], [x + rx * 1.2, y - ry * 0.02]], 14, 1);
     if (!mouth) continue;
-    const m = brush(U, part, 'paint', mouthOn), { y: my, w, h } = mouth, wine = mouth.wine ?? '#7a1030';
-    if (angry) {
+    const m = brush(U, part, 'paint', mouthOn), { y: my, w, h } = mouth, wine = mouth.wine ?? '#7a1030'; // `cheer`: a boca já sorri na luta
+    if (angry && !mouth.cheer) {
       m.band(wine, 0.0085, [[-w * 0.85, my - h * 0.42], [-w * 0.5, my + h * 0.36], [0, my + h * 0.5], [w * 0.5, my + h * 0.36], [w * 0.85, my - h * 0.42]], [[-w * 0.85, my - h * 0.46], [-w * 0.4, my - h * 0.36], [0, my - h * 0.32], [w * 0.4, my - h * 0.36], [w * 0.85, my - h * 0.46]], 14, 2, [1]);
       m.band('#ff7a82', 0.011, [[-w * 0.5, my - h * 0.3], [0, my + h * 0.1], [w * 0.5, my - h * 0.3]], [[-w * 0.5, my - h * 0.36], [0, my - h * 0.27], [w * 0.5, my - h * 0.36]], 10, 1, [1]);
     } else {
-      m.band(wine, 0.0085, [[-w, my + h * 0.5], [0, my + h * 0.42], [w, my + h * 0.5]], [[-w, my + h * 0.46], [-w * 0.68, my - h * 0.3], [0, my - h * 0.6], [w * 0.68, my - h * 0.3], [w, my + h * 0.46]], 14, 2, [1]);
-      m.band('#ff7a82', 0.011, [[-w * 0.5, my - h * 0.26], [0, my - h * 0.04], [w * 0.5, my - h * 0.26]], [[-w * 0.46, my - h * 0.36], [0, my - h * 0.5], [w * 0.46, my - h * 0.36]], 10, 1, [1]);
+      m.band(wine, 0.0085, [[-w, my + h * 0.5], [0, my + h * 0.42], [w, my + h * 0.5]], [[-w, my + h * 0.46], [-w * 0.68, my - h * 0.3], [0, my - h * 0.6], [w * 0.68, my - h * 0.3], [w, my + h * 0.46]], 14, mouth.rows ?? 2, [1]);
+      m.band('#ff7a82', 0.011, [[-w * 0.5, my - h * 0.26], [0, my - h * 0.04], [w * 0.5, my - h * 0.26]], [[-w * 0.46, my - h * 0.36], [0, my - h * 0.5], [w * 0.46, my - h * 0.36]], 10, mouth.rows ?? 1, [1]);
     }
   }
 };

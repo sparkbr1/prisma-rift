@@ -120,7 +120,11 @@ export type EnemyArchetype =
   | 'trick_hat'
   | 'mima_mask'
   | 'drum_nut'
-  | 'boss_balta';
+  | 'boss_balta'
+  | 'bellow_box'
+  | 'glass_duck'
+  | 'bubble_toad'
+  | 'boss_bras';
 
 /** Variação de um mob padrão: mesmo modelo, outra cor e outro jeito de lutar. */
 export type MobVariant = 'veloz' | 'blindado' | 'explosivo' | 'gigante';
@@ -167,6 +171,12 @@ export interface StageRule {
   counterbeat?: boolean;
   shareLife?: boolean;
   shadowEvery?: number;
+  /** Capítulo 10: cercar pelos dois lados, linha do Elo que corta, esquiva que abre a bolha lenta, tira elástica, golpe que dois seguram. */
+  pincerEvery?: number;
+  cutLine?: boolean;
+  slowBubble?: boolean;
+  slingEvery?: number;
+  pairEvery?: number;
 }
 
 export interface StageDef {
@@ -310,13 +320,16 @@ export interface BloomPad {
 
 /** Marcas de chão dos capítulos 7 e 8. */
 export interface FloorMark {
-  kind: 'ink' | 'cure' | 'lever' | 'leverOn' | 'decoy' | 'crack' | 'drop' | 'dropOn' | 'root' | 'sprout' | 'light' | 'screen' | 'shade';
+  kind: 'ink' | 'cure' | 'lever' | 'leverOn' | 'decoy' | 'crack' | 'drop' | 'dropOn' | 'root' | 'sprout' | 'light' | 'screen' | 'shade' | 'pincer' | 'pincerOn' | 'bubble' | 'sling';
   x: number;
   y: number;
   radius: number;
   life: number;
   /** De quem é a sombra. */
   uid?: string;
+  /** Onde o estilingue pousa. */
+  x2?: number;
+  y2?: number;
 }
 
 export interface RiftOrb {
@@ -381,6 +394,8 @@ export interface TelegraphZone {
   train?: boolean;
   /** Passo atrasado: pega também quem deixou a sombra na faixa. */
   shade?: boolean;
+  /** Ombro a ombro: com dois aliados ou mais dentro, o golpe volta. */
+  pair?: boolean;
 }
 
 export interface Projectile {

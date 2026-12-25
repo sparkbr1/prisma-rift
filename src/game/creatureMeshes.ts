@@ -1,12 +1,12 @@
 import { createMeshDownloads, wait } from './meshDownloads';
 import { getCreaturePortrait3D, giveUpOnMesh, registerCreatureMesh, type CreatureMesh } from './models3d';
-import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON, EXPANSION } from './release';
+import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON, CHAPTER10_ON, EXPANSION } from './release';
 import type { CreatureVisualId, EnemyArchetype } from './types';
 
 /** Heroes that are modelled but not in the game yet: their files are only fetched when asked for by name */
 export type ComingHero = 'kirion' | 'nerissa' | 'noctis' | 'mochi' | 'rokuro' | 'kaze' | 'salamira' | 'kuro' | 'pinguito' | 'folhito' | 'nimbus' | 'zizi' | 'lila' | 'bule' | 'alba' | 'giro' | 'nalu' | 'vico' | 'tuca' | 'fito' | 'boia' | 'malho' | 'vulco' | 'solon' | 'forno' | 'caldo' | 'leque' | 'pino' | 'soneca' | 'garoa';
 /** The foes of chapter 5 wait for its release in the same way */
-const COMING: ReadonlySet<string> = new Set<ComingHero | EnemyArchetype>(['kirion', 'nerissa', 'noctis', 'mochi', 'rokuro', 'kaze', 'salamira', 'kuro', 'pinguito', 'folhito', 'nimbus', 'zizi', 'lila', 'bule', 'alba', 'giro', 'nalu', 'vico', 'tuca', 'fito', 'boia', 'malho', 'vulco', 'solon', 'forno', 'caldo', 'leque', 'pino', 'soneca', 'garoa', ...(EXPANSION ? [] : (['bell_larva', 'boss_elia'] as const)), ...(CHAPTER6_ON ? [] : (['letter_gull', 'cactus_sprout', 'mole_drill', 'boss_bruma'] as const)), ...(CHAPTER7_ON ? [] : (['toc_stamp', 'dobra_paper', 'rolo_ink', 'boss_nani', 'nani_proof'] as const)), ...(CHAPTER8_ON ? [] : (['seed_spinner', 'dew_cap', 'pecker_knock', 'boss_cora'] as const)), ...(CHAPTER9_ON ? [] : (['trick_hat', 'mima_mask', 'drum_nut', 'boss_balta'] as const))]);
+const COMING: ReadonlySet<string> = new Set<ComingHero | EnemyArchetype>(['kirion', 'nerissa', 'noctis', 'mochi', 'rokuro', 'kaze', 'salamira', 'kuro', 'pinguito', 'folhito', 'nimbus', 'zizi', 'lila', 'bule', 'alba', 'giro', 'nalu', 'vico', 'tuca', 'fito', 'boia', 'malho', 'vulco', 'solon', 'forno', 'caldo', 'leque', 'pino', 'soneca', 'garoa', ...(EXPANSION ? [] : (['bell_larva', 'boss_elia'] as const)), ...(CHAPTER6_ON ? [] : (['letter_gull', 'cactus_sprout', 'mole_drill', 'boss_bruma'] as const)), ...(CHAPTER7_ON ? [] : (['toc_stamp', 'dobra_paper', 'rolo_ink', 'boss_nani', 'nani_proof'] as const)), ...(CHAPTER8_ON ? [] : (['seed_spinner', 'dew_cap', 'pecker_knock', 'boss_cora'] as const)), ...(CHAPTER9_ON ? [] : (['trick_hat', 'mima_mask', 'drum_nut', 'boss_balta'] as const)), ...(CHAPTER10_ON ? [] : (['bellow_box', 'glass_duck', 'bubble_toad', 'boss_bras'] as const))]);
 
 export type MeshId = CreatureVisualId | EnemyArchetype | ComingHero;
 
@@ -55,11 +55,14 @@ const MESH_FILES: Record<MeshId, () => Promise<CreatureMesh>> = {
   dew_cap: () => import('./dewCapMesh').then((m) => m.DEW_CAP),
   pecker_knock: () => import('./peckerKnockMesh').then((m) => m.PECKER_KNOCK),
   boss_cora: () => import('./bossCoraMesh').then((m) => m.BOSS_CORA),
-  // Capítulo 9: modelos emprestados até os do Claude 3D chegarem
   trick_hat: () => import('./trickHatMesh').then((m) => m.TRICK_HAT),
   mima_mask: () => import('./mimaMaskMesh').then((m) => m.MIMA_MASK),
   drum_nut: () => import('./drumNutMesh').then((m) => m.DRUM_NUT),
   boss_balta: () => import('./bossBaltaMesh').then((m) => m.BOSS_BALTA),
+  bellow_box: () => import('./bellowBoxMesh').then((m) => m.BELLOW_BOX),
+  glass_duck: () => import('./glassDuckMesh').then((m) => m.GLASS_DUCK),
+  bubble_toad: () => import('./bubbleToadMesh').then((m) => m.BUBBLE_TOAD),
+  boss_bras: () => import('./bossBrasMesh').then((m) => m.BOSS_BRAS),
   kirion: () => import('./kirionMesh').then((m) => m.KIRION),
   nerissa: () => import('./nerissaMesh').then((m) => m.NERISSA),
   noctis: () => import('./noctisMesh').then((m) => m.NOCTIS),
