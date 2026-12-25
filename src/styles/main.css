@@ -9342,8 +9342,9 @@ a {
 .gear-set p { margin:0; font-size:13px; color:var(--cream-soft) }
 .gear-hero { display:flex; align-items:center; gap:10px; color:var(--cream) } .gear-hero > div:last-child { display:grid; gap:3px; min-width:0 }
 .gear-effect { font-size:12.5px; line-height:1.35; color:var(--cream-soft) } .gear-effect.is-on { font-weight:800; color:#8ff0b0 }
-.gear-slots { display:grid; grid-template-columns:1fr 1fr; gap:8px }
-.gear-slot { appearance:none; display:flex; align-items:center; gap:8px; min-width:0; min-height:76px; padding:8px; border-radius:14px; border:2px solid #526099; background:#11163b; color:var(--cream); font:inherit; text-align:left; cursor:pointer }
+.gear-slots { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+.gear-ready { font-size:12.5px; font-weight:800; color:var(--gold-rim) }
+.gear-slot { appearance:none; display:flex; flex-direction:column; align-items:center; gap:4px; min-width:0; min-height:76px; padding:8px 4px; border-radius:14px; border:2px solid #526099; background:#11163b; color:var(--cream); font:inherit; text-align:center; cursor:pointer }
 .gear-slot[aria-pressed=true] { border-color:var(--gold-rim); background:#1b2150 }
 .gear-slot > span:last-child { display:grid; min-width:0; line-height:1.25 } .gear-slot em { font-style:normal; font-size:11.5px; color:var(--cream-soft) }
 .gear-slot strong { font-size:13px } .gear-slot b { font-size:12px; color:#8ff0b0 }

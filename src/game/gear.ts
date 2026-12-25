@@ -19,16 +19,18 @@ export interface GearSet {
   /** A lasca que melhora as peças. */
   element: ElementType;
   effect: string;
+  /** O que aparece em cima do herói quando a luta começa. */
+  battle: string;
   arma: string;
   roupa: string;
 }
 
 export const GEAR_SETS: readonly GearSet[] = [
-  { id: 'estacao', name: 'Estação', chapter: 6, element: 'faisca', effect: 'Começa a luta com +20 de Prisma', arma: 'Bastão Postal', roupa: 'Colete Expresso' },
-  { id: 'grafica', name: 'Gráfica', chapter: 7, element: 'chama', effect: 'Técnica recarrega 8% mais rápido', arma: 'Rolo de Tinta', roupa: 'Avental de Impressão' },
-  { id: 'arvore', name: 'Grande Árvore', chapter: 8, element: 'brisa', effect: 'Recebe 10% mais cura', arma: 'Lâmina de Folha', roupa: 'Manto de Carvalho' },
-  { id: 'teatro', name: 'Teatro', chapter: 9, element: 'eter', effect: 'Esquiva Perfeita dá +10 de Prisma', arma: 'Leque do Avesso', roupa: 'Capa do Espetáculo' },
-  { id: 'vidraria', name: 'Vidraria', chapter: 10, element: 'mare', effect: 'Elos com este herói causam 8% mais dano', arma: 'Machado da Aurora', roupa: 'Peitoral Solar' },
+  { id: 'estacao', name: 'Estação', chapter: 6, element: 'faisca', effect: 'Começa a luta com +20 de Prisma', battle: '✦ +20 PRISMA', arma: 'Bastão Postal', roupa: 'Colete Expresso' },
+  { id: 'grafica', name: 'Gráfica', chapter: 7, element: 'chama', effect: 'Técnica recarrega 8% mais rápido', battle: '✦ TÉCNICA 8% MAIS RÁPIDA', arma: 'Rolo de Tinta', roupa: 'Avental de Impressão' },
+  { id: 'arvore', name: 'Grande Árvore', chapter: 8, element: 'brisa', effect: 'Recebe 10% mais cura', battle: '✦ CURA +10%', arma: 'Lâmina de Folha', roupa: 'Manto de Carvalho' },
+  { id: 'teatro', name: 'Teatro', chapter: 9, element: 'eter', effect: 'Esquiva Perfeita dá +10 de Prisma', battle: '✦ ESQUIVA +10', arma: 'Leque do Avesso', roupa: 'Capa do Espetáculo' },
+  { id: 'vidraria', name: 'Vidraria', chapter: 10, element: 'mare', effect: 'Elos com este herói causam 8% mais dano', battle: '✦ ELO +8%', arma: 'Machado da Aurora', roupa: 'Peitoral Solar' },
 ];
 
 export const GEAR_SLOTS: readonly GearSlot[] = ['arma', 'roupa'];
@@ -159,6 +161,8 @@ export function gearSet(save: SaveState, hero: string): GearSetId | null {
   const [a, b] = GEAR_SLOTS.map((slot) => wornPiece(save, hero, slot));
   return a && b && gearSetOf(a) === gearSetOf(b) ? gearSetOf(a).id : null;
 }
+
+export const gearBattleText = (set: string): string => GEAR_SETS.find((s) => s.id === set)!.battle;
 
 // --- Melhorar ---
 

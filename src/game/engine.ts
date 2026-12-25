@@ -3,7 +3,7 @@ import { canVibrate, reducedMotion, settings } from './settings';
 import { music, themeForStage } from './music';
 import { HERO_ARRIVALS, HERO_SKILLS, HERO_TRAITS, type KitHost } from './heroKits';
 import { grantDrops } from './bag';
-import { gearBonus, gearSet } from './gear';
+import { gearBattleText, gearBonus, gearSet } from './gear';
 import { recordBattle } from './progress';
 import { grantRescues } from './rescue';
 import { chapterOfStage, MOB_VARIANTS, CREATURES, ELEMENT_META, getCreatureStats, resolveCombo, rollRandomRelic, grantStageGifts, ownedGuardian, ownedSquad } from './data';
@@ -691,7 +691,11 @@ export class BattleEngine {
     if (!wave) return;
     const scale = (this.stage.statScale ?? 1) * (1 - this.insistenceHelp);
 
-    if (index === 0) for (const u of this.units) if (u.set === 'estacao') u.prisma = Math.min(100, u.prisma + 20);
+    if (index === 0) for (const u of this.units) {
+      if (!u.set) continue;
+      if (u.set === 'estacao') u.prisma = Math.min(100, u.prisma + 20);
+      this.addGearText(u, gearBattleText(u.set));
+    }
     // Inter-wave recovery for longer 5-wave tactical battles
     if (index > 0) {
       for (const u of this.units) {
@@ -1213,7 +1217,7 @@ export class BattleEngine {
       this.spawnRing(fxX, fxY, '#fbbf24', 76);
       this.spawnRing(fxX, fxY, '#38bdf8', 54);
       this.spawnBurst(fxX, fxY, '#fde047', 14);
-      this.addDodgeText(fxX, fxY - 38, `✦ ESQUIVA NO LIMITE! +${bonusPrisma}%`, '#d97706', 1.24);
+      this.addDodgeText(fxX, fxY - 38, `✦ ESQUIVA NO LIMITE! +${bonusPrisma}%${unit.set === 'teatro' ? ' · TEATRO' : ''}`, '#d97706', 1.24);
 
       // Instant counter-bolt back at the attacker (or nearest enemy) with strong Break damage!
       const target =
@@ -1244,7 +1248,7 @@ export class BattleEngine {
       this.vibrate(14);
       this.spawnRing(fxX, fxY, '#38bdf8', 56);
       this.spawnBurst(fxX, fxY, '#7dd3fc', 8);
-      this.addDodgeText(fxX, fxY - 34, `✦ ESQUIVA PERFEITA! +${bonusPrisma}%`, '#0284c7', 1.14);
+      this.addDodgeText(fxX, fxY - 34, `✦ ESQUIVA PERFEITA! +${bonusPrisma}%${unit.set === 'teatro' ? ' · TEATRO' : ''}`, '#0284c7', 1.14);
     }
 
     if (hasFrost) {
@@ -1326,7 +1330,9 @@ export class BattleEngine {
 
     const blessingAmp = this.activeBlessings.has('combo_amp') ? 1.4 : 1.0;
     const relicComboMult = hasDiamondTitan ? 1.35 : 1.0;
-    const setComboMult = chain.some((u) => u.set === 'vidraria') ? 1.08 : 1;
+    const glazier = chain.find((u) => u.set === 'vidraria');
+    const setComboMult = glazier ? 1.08 : 1;
+    if (glazier) this.addGearText(glazier, '✦ VIDRARIA +8%');
     const relicBreakMult = hasTopazBreaker ? 1.5 : 1.0;
     const relicVitalMult = hasEmeraldVital ? 1.25 : 1.0;
 
@@ -3509,6 +3515,12 @@ export class BattleEngine {
   private addDodgeText(x: number, y: number, text: string, color: string, scale: number): void {
     if (this.texts.some((t) => t.text === text && t.life > t.maxLife * 0.4)) return;
     this.addFloatingText(x, y, text, color, scale);
+  }
+
+  /** Conjunto de equipamento trabalhando: perto do herói, devagar, e dura mais que a cena do Elo. */
+  private addGearText(u: BattleUnit, text: string): void {
+    this.addFloatingText(u.x, u.y, text, '#10b981', 1);
+    Object.assign(this.texts[this.texts.length - 1], { vy: -8, life: 2.4, maxLife: 2.4 });
   }
 
   private addFloatingText(x: number, y: number, text: string, color: string, scale = 1, tally?: FloatingText['tally']): void {
