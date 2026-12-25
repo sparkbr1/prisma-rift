@@ -2,6 +2,7 @@
 export interface Settings {
   music: boolean;
   effects: boolean;
+  voices: boolean;
   vibration: boolean;
   /** 'auto' segue o aparelho. */
   motion: 'auto' | 'reduced';
@@ -21,6 +22,7 @@ function load(): Settings {
   return {
     music: raw.music !== false,
     effects: raw.effects !== false,
+    voices: raw.voices !== false,
     vibration: raw.vibration !== false,
     motion: raw.motion === 'reduced' ? 'reduced' : 'auto',
     quality: raw.quality === 'light' ? 'light' : 'auto',

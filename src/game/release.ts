@@ -13,6 +13,8 @@ export const CHAPTER9_ON = false;
 export const CHAPTER10_ON = false;
 /** Equipamentos: só liga junto com EXPANSION e o capítulo 6. */
 export const GEAR_ON = false;
+/** Falas dos heróis (src/assets/vozes). Pode ligar e desligar sozinho. */
+export const VOICES_ON = true;
 export const SEASON_START: string | null = null;
 /** Os que saem no Portal e, por último, os cinco de missão. Entram todos juntos com EXPANSION. */
 export const EXPANSION_HEROES = [

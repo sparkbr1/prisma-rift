@@ -15,6 +15,8 @@ import {
   subscribePlayerSave,
 } from '../firebase';
 import { sound } from '../game/audio';
+import { VOICES_ON } from '../game/release';
+import { hasVoice, hushVoice, prepareVoices, speak } from '../game/voices';
 import {
   CHAPTERS,
   CREATURES,
@@ -6584,7 +6586,11 @@ export class PrismaRiftApp {
             ${SVG_SPIN}<span>Arraste para girar 360° · Toque no personagem para pose de ataque!</span>
           </div>
 
-          <div class="viewer-quote">“${def.summonQuote}”</div>
+          ${
+            hasVoice(id)
+              ? `<button id="btn-viewer-voice" type="button" class="viewer-quote is-voiced" aria-label="Ouvir ${def.name}">${uiIcon(icoSomLigado, 'inline-ico')} “${def.summonQuote}”</button>`
+              : `<div class="viewer-quote">“${def.summonQuote}”</div>`
+          }
           ${this.renderCreatureStory(id)}
 
           <div class="viewer-stats-box num-tabular">
@@ -8240,6 +8246,22 @@ export class PrismaRiftApp {
             </div>
 
             ${
+              VOICES_ON
+                ? `
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <strong>Vozes</strong>
+                      <span>Falas dos heróis na chegada e na luta</span>
+                    </div>
+                    <button type="button" class="setting-toggle ${settings.voices ? 'is-on' : ''}" data-setting-toggle="voices" aria-pressed="${settings.voices}">
+                      ${settings.voices ? 'Ligadas' : 'Desligadas'}
+                    </button>
+                  </div>
+                `
+                : ''
+            }
+
+            ${
               showVib
                 ? `
                   <div class="setting-row" data-setting-row="vibration">
@@ -8398,9 +8420,10 @@ export class PrismaRiftApp {
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-setting-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const key = btn.dataset.settingToggle as 'music' | 'effects' | 'vibration';
+        const key = btn.dataset.settingToggle as 'music' | 'effects' | 'voices' | 'vibration';
         if (!key) return;
         updateSettings({ [key]: !settings[key] });
+        if (key === 'voices') hushVoice();
         sound.playSelect();
         refreshSettings();
       });
@@ -8735,6 +8758,7 @@ export class PrismaRiftApp {
     this.root.querySelector('#btn-mute')?.addEventListener('click', () => {
       if (this.isAccountLoading()) {
         sound.muted = !sound.muted;
+        hushVoice();
         return;
       }
       this.save.muted = !this.save.muted;
@@ -8832,6 +8856,7 @@ export class PrismaRiftApp {
       if (!this.viewer3D || techBtn.disabled) return;
       if (!this.viewer3D.playTechnique()) return;
       sound.playSelect();
+      void speak(cid, 'tecnica', true);
       techBtn.disabled = true;
       if (techLabel) {
         techLabel.textContent = `✦ ${def.skillName}`;
@@ -8849,7 +8874,9 @@ export class PrismaRiftApp {
         }
       }, lockMs);
     });
+    this.root.querySelector('#btn-viewer-voice')?.addEventListener('click', () => void speak(cid, 'chegada', true));
     this.root.querySelector('#btn-viewer-close')?.addEventListener('click', () => {
+      hushVoice();
       this.viewerCreatureId = null;
       this.render(true);
     });
@@ -10281,7 +10308,9 @@ export class PrismaRiftApp {
       const flashEl = this.root.querySelector<HTMLElement>('#summon-flash');
       const kickerEl = this.root.querySelector<HTMLElement>('#summon-tear-kicker');
 
+      prepareVoices(pulls.map((p) => p.creature.id), ['chegada']);
       const skipToSummary = () => {
+        hushVoice();
         this.stopRitualLoop();
         this.ritualPhase = 'summary';
         this.render();
@@ -10326,6 +10355,11 @@ export class PrismaRiftApp {
               ? `${this.ritualIndex + 1}/${pulls.length}`
               : 'RESPOSTA AO CHAMADO';
         }
+        // No chamado de 10 os repetidos passam depressa demais para uma fala inteira.
+        const staysOnScreen = this.ritualCount !== 10 || pull.creature.rarity === 5 || pull.isNew;
+        if (staysOnScreen && prevSub !== sub && (sub === 'emerge' || (sub === 'pose' && prevSub !== 'emerge'))) {
+          void speak(pull.creature.id, 'chegada', true);
+        }
         if (sub === 'emerge' && flashEl && !prefersReducedMotion()) {
           flashEl.classList.remove('is-active');
           void flashEl.offsetWidth;
@@ -10352,6 +10386,7 @@ export class PrismaRiftApp {
           skipToSummary();
           return;
         }
+        hushVoice();
         this.ritualIndex = idx;
         this.ritualPhase = 'showcase';
         lockRitualInput(260);

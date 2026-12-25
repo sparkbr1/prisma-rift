@@ -9,6 +9,7 @@ Decisão do dono (25/12/2026): resolver as pendências e lançar até o capítul
 - Abertura medida com o servidor de produção (rede e processador simulados no PC): 3,6 s em 4G com celular fraco, 7,7 s em 3G.
 - Jogado no motor do Safari com tela de iPhone 13: abertura, fase 1 e menus.
 - Aviso para quem abre pelo Instagram, Facebook ou TikTok (o Google não deixa entrar por lá), aviso de versão nova e imagem do link compartilhado.
+- Vozes dos 42 heróis (`src/assets/vozes`), já ligadas em `VOICES_ON`; na luta, no máximo uma fala a cada 25 s, e dá para desligar em Ajustes.
 - Política de privacidade (`public/privacidade.html`) e botão de apagar conta em Ajustes.
 
 ## Ordem obrigatória

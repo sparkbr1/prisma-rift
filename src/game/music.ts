@@ -144,6 +144,15 @@ class MusicPlayer {
     }
   }
 
+  /** Baixa a trilha enquanto alguém fala. */
+  duck(seconds: number): void {
+    if (!this.bus) return;
+    const t = this.bus.context.currentTime;
+    this.bus.gain.cancelScheduledValues(t);
+    this.bus.gain.setTargetAtTime(VOLUME * 0.4, t, 0.05);
+    this.bus.gain.setTargetAtTime(VOLUME, t + seconds, 0.25);
+  }
+
   private tick(): void {
     const hidden = document.hidden;
     // Com o jogo em segundo plano a batalha não avisa; ao voltar, o tema é o mesmo.

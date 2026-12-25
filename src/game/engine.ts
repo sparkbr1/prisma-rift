@@ -1,4 +1,5 @@
 import { sound } from './audio';
+import { prepareVoices, speak } from './voices';
 import { canVibrate, reducedMotion, settings } from './settings';
 import { music, themeForStage } from './music';
 import { HERO_ARRIVALS, HERO_SKILLS, HERO_TRAITS, type KitHost } from './heroKits';
@@ -383,6 +384,8 @@ export class BattleEngine {
     this.stage = stage;
     this.save = save;
     this.onFinish = onFinish;
+    prepareVoices(save.squad, ['tecnica', 'elo']);
+    prepareVoices([save.guardian], ['elo']);
     this.onBlessingPrompt = onBlessingPrompt;
     this.reducedMotion =
       typeof window !== 'undefined' &&
@@ -820,6 +823,7 @@ export class BattleEngine {
     u.skillAnim = 1;
     this.skillsUsed += 1;
     sound.playSkillCast(u.def.role);
+    void speak(u.def.id, 'tecnica');
     this.addShake(3.5);
     this.vibrate(10);
     const elMeta = ELEMENT_META[u.def.element];
@@ -1352,6 +1356,7 @@ export class BattleEngine {
     }
 
     sound.playCutIn();
+    void speak(chain[0].def.id, 'elo');
     this.cutIn = {
       title: combo.name,
       subtitle: elements.map((e) => `${ELEMENT_META[e].icon} ${ELEMENT_META[e].label}`).join(' → '),
@@ -1508,6 +1513,7 @@ export class BattleEngine {
     this.liftPlates();
     sound.playCutIn();
     sound.playPortalSummon();
+    void speak(def.id, 'elo');
     this.emitSpellVfx('portal_rift', x, y, def.primaryColor, def.accentColor, 1.55);
 
     this.cutIn = {

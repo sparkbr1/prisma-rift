@@ -1,4 +1,4 @@
-﻿# Prisma Rift · proposta de lançamento
+# Prisma Rift · proposta de lançamento
 
 Três vídeos verticais em 1080 × 1920 (9:16). A pata de Kitsune abre o trailer. No fim, o plano se abre e vemos quem saltou com ela. Os dois curtos respondem a perguntas diferentes de quem ainda não jogou. O que eu faço numa luta? Quem levo comigo?
 
@@ -42,7 +42,7 @@ Três vídeos verticais em 1080 × 1920 (9:16). A pata de Kitsune abre o trailer
 
 ## Montagem
 
-- Deixar livres os 250 px superiores e os 380 px inferiores. Na arte final, colocar o logo entre y=270 e 430 e a chamada entre y=1400 e 1520. Usar arte_chave.png, com uma cauda visível. A v1 fica arquivada.
+- Deixar livres os 250 px superiores e os 380 px inferiores. Na arte final, colocar o logo entre y=270 e 430 e a chamada entre y=1400 e 1520. Usar arte_chave.png, com as três caudas da ficha e da história.
 - No jogo, manter a ação entre y=250 e 1540. Usar texto branco em negrito com contorno azul-escuro, de 56 a 68 px, até duas linhas. Evitar a coluna de botões à direita. Se a legenda cobrir um aviso, deslocar a legenda.
 - Gravar o jogo em velocidade normal. Preservar a interface real, sem desenhar gestos ou efeitos por cima. Cortar entre tomadas quando mudar de onda. Usar só a trilha e os efeitos do jogo. Conferir a leitura com o som desligado.
 

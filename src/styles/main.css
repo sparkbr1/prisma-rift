@@ -4381,6 +4381,15 @@ a {
   line-height: 1.38;
 }
 
+button.viewer-quote {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  font-family: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
 .viewer-stats-box {
   text-align: left;
   font-size: 11.5px;
