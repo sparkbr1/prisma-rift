@@ -783,6 +783,570 @@ export const SUMMON_SCENES: Partial<Record<CreatureVisualId | ComingHero, Summon
     };
   },
 
+  // Boia's pier: the sun going down behind the harbour, gulls overhead, and a lifebelt swinging from each post
+  boia(holder) {
+    const back = put(holder, new Sketch().arc([0, 1.6, -0.004], 0, 1.86, 0, Math.PI * 2, 48, '#ffc81c', [1, 1], false).arc([0, 1.6, 0], 0, 1.79, 0, Math.PI * 2, 48, '#ff8a5a', [1, 1], false).arc([0, 1.45, 0.004], 0, 1.62, 0, Math.PI * 2, 48, '#ffd88a', [0.95, 0], false).arc([0, 1.45, 0.008], 0, 0.86, 0, Math.PI, 36, '#fff3c4', [1, 1], false));
+    back.position.z = -1.8;
+    const water = new Sketch();
+    for (const [y, r, tone, foam] of [[1.45, 1.78, '#1aa9c9', '#d8fbff'], [1.12, 1.7, '#138db8', '#7fe6f2'], [0.8, 1.55, '#0f6fa3', '#5fd0ea']] as const) {
+      const half = Math.sqrt(Math.max(0, 1.79 ** 2 - (y - 1.6) ** 2)) * (r / 1.79);
+      const z = 0.012 + (1.5 - y) * 0.02;
+      water.leaf([-half, y, z], [-half * 0.72, 0.36, z], [half * 0.72, 0.36, z], tone).leaf([-half, y, z], [half * 0.72, 0.36, z], [half, y, z], tone);
+      for (let i = -3; i < 4; i++) water.leaf([i * half * 0.27 - 0.16, y - 0.07 - (i % 2) * 0.04, z + 0.004], [i * half * 0.27 + 0.16, y - 0.07 - (i % 2) * 0.04, z + 0.004], [i * half * 0.27, y - 0.04 - (i % 2) * 0.04, z + 0.004], foam);
+    }
+    const sea = put(holder, water);
+    sea.position.z = -1.8;
+    // Two posts, capped, and the rope that sags between them behind him
+    const wood = new Sketch();
+    const slab = (x0: number, y0: number, x1: number, y1: number, z: number, tone: string): void => { wood.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], tone).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], tone); };
+    const rope = Array.from({ length: 17 }, (_, i): [number, number, number] => { const f = i / 8 - 1; return [f * 1.16, 1.42 + f * f * 0.5, -0.01]; });
+    wood.ribbon(rope, () => 0.1, [0, 1, 0], '#3a1c14', () => 1).ribbon(rope.map(([x, y]): [number, number, number] => [x, y, -0.006]), () => 0.055, [0, 1, 0], '#ffe6b0', () => 1);
+    for (const side of [-1, 1]) for (const [grow, z, tone, cap] of [[0.03, 0, '#3a1c14', '#3a1c14'], [0, 0.004, '#b3683a', '#ffc81c']] as const) {
+      slab(side * 1.16 - 0.13 - grow, 0.2, side * 1.16 + 0.13 + grow, 2.06, z, tone);
+      slab(side * 1.16 - 0.18 - grow, 2.02 - grow, side * 1.16 + 0.18 + grow, 2.18 + grow, z + 0.001, cap);
+      if (!grow) for (const y of [0.55, 0.95, 1.35, 1.75]) slab(side * 1.16 - 0.1, y, side * 1.16 + 0.02, y + 0.03, 0.008, '#8a4a28');
+    }
+    const pier = put(holder, wood);
+    pier.position.z = -1.42;
+    const belts = [-1, 1].map((side) => {
+      const s = new Sketch().arc([0, -0.34, 0], 0.13, 0.33, 0, Math.PI * 2, 30, '#0d2160', [1, 1], false);
+      for (let i = 0; i < 8; i++) s.arc([0, -0.34, 0.004], 0.155, 0.305, (i / 8) * Math.PI * 2, ((i + 1) / 8) * Math.PI * 2, 5, i % 2 ? '#ffffff' : '#14cdbd', [1, 1], false);
+      for (let i = 0; i < 4; i++) s.arc([0, -0.34, 0.008], 0.14, 0.32, (i / 4) * Math.PI * 2 - 0.1, (i / 4) * Math.PI * 2 + 0.1, 2, '#ffc81c', [1, 1], false);
+      const mesh = put(holder, s);
+      mesh.position.set(side * 1.16, 1.9, -1.36);
+      return mesh;
+    });
+    const gulls = ([[-0.62, 2.85, 1], [0.3, 3.08, 0.8], [0.92, 2.72, 0.95]] as const).map(([x, y, size]) => {
+      const s = new Sketch();
+      for (const [grow, z, tone] of [[0.03, 0, '#5a2a3a'], [0, 0.004, '#ffffff']] as const) for (const side of [-1, 1]) s.leaf([0, -0.05 - grow, z], [side * 0.18, 0.12 + grow, z], [side * (0.42 + grow * 2), 0.02 - grow, z], tone).leaf([0, -0.05 - grow, z], [0, 0.05 + grow, z], [side * 0.18, 0.12 + grow, z], tone);
+      const mesh = put(holder, s);
+      mesh.position.set(x, y, -1.5);
+      mesh.scale.setScalar(size);
+      return mesh;
+    });
+    const ring = floorRing(holder, '#7fe6f2', '#ffc81c');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, sea, pier]) mesh.material.opacity = here;
+      belts.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.rotation.z = Math.sin(total * 1.5 + i * 2) * 0.16;
+      });
+      gulls.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (quiet) return;
+        mesh.scale.y = [1, 0.8, 0.95][i] * (0.75 + 0.45 * Math.sin(total * 5 + i * 2));
+        mesh.position.x = [-0.62, 0.3, 0.92][i] + Math.sin(total * 0.5 + i) * 0.16;
+      });
+      ring(emerged);
+    };
+  },
+
+  // Malho's forge: the mouth of the furnace alight behind him, horseshoes on the lintel and sparks going up the flue
+  malho(holder) {
+    const back = put(holder, new Sketch().arc([0, 1.6, -0.004], 0, 1.86, 0, Math.PI * 2, 48, '#ffc81c', [1, 1], false).arc([0, 1.6, 0], 0, 1.79, 0, Math.PI * 2, 48, '#3a1436', [1, 1], false).arc([0, 1.5, 0.004], 0, 1.7, 0, Math.PI * 2, 48, '#c2321f', [0.9, 0], false));
+    back.position.z = -1.8;
+    // The arch, stone by stone, and the jambs down to the floor
+    const stone = new Sketch().arc([0, 1.5, 0], 0.8, 1.42, 0, Math.PI, 30, '#1f0f26', [1, 1], false);
+    const slab = (x0: number, y0: number, x1: number, y1: number, z: number, tone: string): void => { stone.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], tone).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], tone); };
+    for (let i = 0; i < 9; i++) {
+      const [a, b] = [(i / 9) * Math.PI + 0.025, ((i + 1) / 9) * Math.PI - 0.025];
+      stone.arc([0, 1.5, 0.004], 0.85, 1.37, a, b, 5, i === 4 ? '#ffc81c' : i % 2 ? '#75628f' : '#8a77a6', [1, 1], false);
+    }
+    for (const side of [-1, 1]) {
+      slab(side * 1.11 - 0.31, 0.36, side * 1.11 + 0.31, 1.5, 0, '#1f0f26');
+      for (let i = 0; i < 3; i++) slab(side * 1.11 - 0.26, 0.4 + i * 0.37, side * 1.11 + 0.26, 0.72 + i * 0.37, 0.004, i % 2 ? '#8a77a6' : '#75628f');
+    }
+    const arch = put(holder, stone);
+    arch.position.z = -1.5;
+    const glow = put(holder, new Sketch().arc([0, 1.5, 0], 0, 0.84, 0, Math.PI, 30, '#ff7a14', [1, 1], false).leaf([-0.84, 0.4, 0], [0.84, 0.4, 0], [0.84, 1.5, 0], '#ff7a14').leaf([-0.84, 0.4, 0], [0.84, 1.5, 0], [-0.84, 1.5, 0], '#ff7a14'));
+    glow.position.z = -1.7;
+    const flames = [0, 1, 2, 3, 4].map((i) => {
+      const s = new Sketch();
+      for (const [wide, high, z, tone] of [[0.3, 1.25, 0, '#ffb01e'], [0.18, 0.85, 0.004, '#fff0a0']] as const) s.leaf([-wide * 0.7, 0, z], [wide * 0.7, 0, z], [wide, high * 0.35, z], tone).leaf([-wide * 0.7, 0, z], [wide, high * 0.35, z], [-wide, high * 0.35, z], tone).leaf([-wide, high * 0.35, z], [wide, high * 0.35, z], [0.06, high, z], tone);
+      const mesh = put(holder, s);
+      mesh.position.set((i - 2) * 0.32, 0.75, -1.62 + (i % 2) * 0.02);
+      return mesh;
+    });
+    // Horseshoes for luck, open side up
+    const shoes = [-1, 1].map((side) => {
+      const s = new Sketch().arc([0, -0.24, 0], 0.09, 0.27, Math.PI * 0.72, Math.PI * 2.28, 24, '#1f0f26', [1, 1], false).arc([0, -0.24, 0.004], 0.125, 0.235, Math.PI * 0.76, Math.PI * 2.24, 24, '#ffd75a', [1, 1], false);
+      for (let i = 0; i < 5; i++) { const a = Math.PI * (0.95 + i * 0.275); s.arc([Math.cos(a) * 0.18, -0.24 + Math.sin(a) * 0.18, 0.008], 0, 0.02, 0, Math.PI * 2, 8, '#8a4a10', [1, 1], false); }
+      const mesh = put(holder, s);
+      mesh.position.set(side * 1.36, 2.5, -1.42);
+      return mesh;
+    });
+    const sparks = Array.from({ length: 12 }, (_, i) => put(holder, new Sketch().leaf([-0.03, 0, 0], [0.03, 0, 0], [0, 0.11, 0], i % 2 ? '#ffe03a' : '#ff9a2e').leaf([-0.03, 0, 0], [0.03, 0, 0], [0, -0.06, 0], i % 2 ? '#ffe03a' : '#ff9a2e')));
+    const ring = floorRing(holder, '#ff9a2e', '#ffe03a');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, arch, glow]) mesh.material.opacity = here;
+      flames.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        mesh.scale.y = [0.8, 1.1, 1.35, 1, 0.85][i] * (quiet ? 1 : 0.88 + 0.16 * Math.sin(total * 7 + i * 2.2));
+      });
+      shoes.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.rotation.z = Math.sin(total * 1.8 + i * 2) * 0.14;
+      });
+      sparks.forEach((mesh, i) => {
+        const f = quiet ? (i * 0.29) % 1 : (total * 0.32 + i * 0.29) % 1;
+        mesh.position.set(Math.sin(i * 2.4) * 1.15 + Math.sin(f * 7 + i) * 0.08, 1 + f * 2.1, -1.3);
+        mesh.material.opacity = here * Math.sin(f * Math.PI);
+      });
+      ring(emerged);
+    };
+  },
+
+  // Vulco's broken night: the sky split by a seam of light, two mountains alight, and the old sun half risen between them
+  vulco(holder) {
+    const sky = put(holder, new Sketch().arc([0, 1.6, -0.004], 0, 1.86, 0, Math.PI * 2, 48, '#ffc81c', [1, 1], false).arc([0, 1.6, 0], 0, 1.79, 0, Math.PI * 2, 48, '#2a1244', [1, 1], false).arc([0, 1.2, 0.004], 0, 1.38, 0, Math.PI * 2, 48, '#8c1f3c', [0.95, 0], false));
+    sky.position.z = -1.9;
+    const stars = new Sketch();
+    for (const [x, y, r] of [[-1.05, 2.6, 0.09], [-0.55, 2.95, 0.07], [1.02, 2.7, 0.09], [0.62, 3.02, 0.06], [-1.4, 2.1, 0.06], [1.42, 2.15, 0.07]] as const) star(stars, [x, y, 0], r, r * 0.35, 4, '#ffe9a8', 1);
+    const night = put(holder, stars);
+    night.position.z = -1.86;
+    const seam = put(holder, lightning(new Sketch(), [[0.1, 3.36, 0], [-0.1, 3.02, 0], [0.12, 2.74, 0], [-0.04, 2.42, 0], [0.02, 2.1, 0]], 0.09, [1, 0, 0], { ink: '#e0361c', color: '#ffe23c' }));
+    seam.position.z = -1.84;
+    seam.material.side = THREE.DoubleSide;
+    const rays = new Sketch();
+    for (const [reach, wide, z, tone] of [[1.36, 0.13, 0, '#3a0a16'], [1.29, 0.1, 0.004, '#ffc81c']] as const) for (let i = 0; i < 11; i++) {
+      const a = ((i + 0.5) / 11) * Math.PI;
+      const far = reach * (i % 2 ? 1 : 0.86);
+      rays.leaf([Math.cos(a - wide) * 0.8, Math.sin(a - wide) * 0.8, z], [Math.cos(a + wide) * 0.8, Math.sin(a + wide) * 0.8, z], [Math.cos(a) * far, Math.sin(a) * far, z], tone);
+    }
+    rays.arc([0, 0, 0.008], 0, 0.92, 0, Math.PI, 36, '#3a0a16', [1, 1], false).arc([0, 0, 0.012], 0, 0.88, 0, Math.PI, 36, '#ff7a14', [1, 1], false).arc([0, 0, 0.016], 0, 0.72, 0, Math.PI, 36, '#ffd84a', [1, 1], false);
+    const sun = put(holder, rays);
+    sun.position.set(0, 1.0, -1.75);
+    // The mountains, each with a glowing mouth and a vein running down
+    const land = new Sketch();
+    for (const side of [-1, 1]) for (const [grow, z, tone] of [[0.035, 0, '#1a0a1c'], [0, 0.004, '#5a3050']] as const) {
+      const x = side * 1.05;
+      land.leaf([x - 0.62 - grow, 0.4 - grow, z], [x + 0.62 + grow, 0.4 - grow, z], [x + 0.2 + grow, 1.55 + grow, z], tone).leaf([x - 0.62 - grow, 0.4 - grow, z], [x + 0.2 + grow, 1.55 + grow, z], [x - 0.2 - grow, 1.55 + grow, z], tone);
+      if (grow) continue;
+      land.leaf([x - 0.18, 1.5, 0.008], [x + 0.18, 1.5, 0.008], [x + 0.2, 1.56, 0.008], '#ffb01e').leaf([x - 0.18, 1.5, 0.008], [x + 0.2, 1.56, 0.008], [x - 0.2, 1.56, 0.008], '#ffb01e');
+      const vein = [[x, 1.52, 0.01], [x + side * 0.1, 1.3, 0.01], [x - side * 0.04, 1.12, 0.01], [x + side * 0.12, 0.86, 0.01], [x + side * 0.04, 0.62, 0.01]] as [number, number, number][];
+      for (const [wide, color] of [[0.12, '#ff5a14'], [0.055, '#ffe23c']] as const) for (let i = 0; i + 1 < vein.length; i++) {
+        const [[ax, ay, az], [bx, by, bz]] = [vein[i], vein[i + 1]];
+        const [p, q] = [wide * (1 - i * 0.18) / 2, wide * (1 - (i + 1) * 0.18) / 2];
+        const up = wide > 0.1 ? 0 : 0.003;
+        land.leaf([ax - p, ay, az + up], [ax + p, ay, az + up], [bx + q, by, bz + up], color).leaf([ax - p, ay, az + up], [bx + q, by, bz + up], [bx - q, by, bz + up], color);
+      }
+    }
+    const hills = put(holder, land);
+    hills.position.z = -1.62;
+    const embers = Array.from({ length: 14 }, (_, i) => put(holder, new Sketch().leaf([-0.04, 0, 0], [0.04, 0, 0], [0, 0.14, 0], i % 2 ? '#ff9a2e' : '#ffe23c').leaf([-0.04, 0, 0], [0.04, 0, 0], [0, -0.06, 0], i % 2 ? '#ff9a2e' : '#ffe23c')));
+    const ring = floorRing(holder, '#ff7a14', '#ffc81c');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [sky, hills, sun]) mesh.material.opacity = here;
+      night.material.opacity = here * (quiet ? 1 : 0.75 + 0.25 * Math.sin(total * 3));
+      seam.material.opacity = here * (quiet ? 1 : 0.8 + 0.2 * Math.sin(total * 9));
+      sun.position.y = quiet ? 1.0 : 0.7 + 0.3 * Math.min(1, emerged * 1.2);
+      if (!quiet) sun.scale.setScalar(1 + 0.025 * Math.sin(total * 2.4));
+      embers.forEach((mesh, i) => {
+        const f = quiet ? (i * 0.37) % 1 : (total * 0.26 + i * 0.37) % 1;
+        mesh.position.set((i % 2 ? 1 : -1) * (1.05 + Math.sin(i * 1.7) * 0.18) + Math.sin(f * 6 + i) * 0.14, 1.55 + f * 1.3, -1.5);
+        mesh.material.opacity = here * Math.sin(f * Math.PI);
+      });
+      ring(emerged);
+    };
+  },
+
+  // Solon's hour: a dial as tall as the sky behind him, day on one side and night on the other, and its shadow going slowly round
+  solon(holder) {
+    const back = put(holder, new Sketch().arc([0, 1.6, -0.004], 0, 1.88, 0, Math.PI * 2, 56, '#1c0a48', [1, 1], false).arc([0, 1.6, 0], 0, 1.84, 0, Math.PI * 2, 56, '#ffcc3e', [1, 1], false).arc([0, 1.6, 0.004], 0, 1.66, 0, Math.PI * 2, 56, '#1c0a48', [1, 1], false).arc([0, 1.6, 0.008], 0, 1.62, Math.PI / 2, Math.PI * 1.5, 30, '#3c1a8c', [1, 1], false).arc([0, 1.6, 0.008], 0, 1.62, -Math.PI / 2, Math.PI / 2, 30, '#a94ee6', [1, 1], false).arc([0, 1.6, 0.012], 0, 1.05, Math.PI / 2, Math.PI * 1.5, 26, '#2a1068', [1, 0.6], false).arc([0, 1.6, 0.012], 0, 1.05, -Math.PI / 2, Math.PI / 2, 26, '#ffb35c', [1, 0.6], false));
+    back.position.z = -1.8;
+    const marks = new Sketch();
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const [r0, r1, wide] = i % 3 ? [1.32, 1.52, 0.035] : [1.18, 1.56, 0.07];
+      const at = (r: number, w: number): [number, number, number] => [Math.cos(a) * r - Math.sin(a) * w, 1.6 + Math.sin(a) * r + Math.cos(a) * w, 0];
+      const mid = (r0 + r1) / 2 + 0.05;
+      marks.leaf(at(r0, 0), at(mid, wide), at(mid, -wide), i % 3 ? '#fff6d0' : '#ffcc3e').leaf(at(r1, 0), at(mid, wide), at(mid, -wide), i % 3 ? '#fff6d0' : '#ffcc3e');
+    }
+    const numerals = put(holder, marks);
+    numerals.position.z = -1.76;
+    // The moon on the night side, the sun on the day side
+    const sky = new Sketch().arc([-0.86, 2.28, 0], 0, 0.22, 0, Math.PI * 2, 26, '#e6ecff', [1, 1], false).arc([-0.77, 2.35, 0.004], 0, 0.185, 0, Math.PI * 2, 26, '#34177c', [1, 1], false);
+    star(sky, [0.86, 2.28, 0], 0.36, 0.2, 10, '#ffcc3e', 1);
+    sky.arc([0.86, 2.28, 0.004], 0, 0.2, 0, Math.PI * 2, 24, '#fff6d0', [1, 1], false);
+    for (const [x, y, r] of [[-0.42, 2.72, 0.08], [-1.22, 1.86, 0.07], [-0.98, 1.2, 0.08], [-0.5, 2.08, 0.05]] as const) star(sky, [x, y, 0], r, r * 0.35, 4, '#fff6d0', 1);
+    const lamps = put(holder, sky);
+    lamps.position.z = -1.74;
+    const shade = new Sketch();
+    for (const [w, len, z, tone] of [[0.17, 1.6, 0, '#1c0a48'], [0.12, 1.5, 0.004, '#ffcc3e'], [0.05, 1.32, 0.008, '#fff6d0']] as const) shade.leaf([0, len, z], [-w, 0.12, z], [w, 0.12, z], tone).leaf([0, -0.16 - w * 0.4, z], [-w, 0.12, z], [w, 0.12, z], tone);
+    const pointer = put(holder, shade);
+    pointer.position.set(0, 1.6, -1.7);
+    const grains = Array.from({ length: 12 }, (_, i) => put(holder, new Sketch().leaf([-0.035, 0, 0], [0.035, 0, 0], [0, 0.06, 0], i % 3 ? '#ffcc3e' : '#35dcff').leaf([-0.035, 0, 0], [0.035, 0, 0], [0, -0.06, 0], i % 3 ? '#ffcc3e' : '#35dcff')));
+    const ring = floorRing(holder, '#c08cff', '#ffcc3e');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, numerals, lamps, pointer]) mesh.material.opacity = here;
+      // Ticks from hour to hour instead of gliding
+      const beatNow = total * 0.9;
+      const tick = Math.floor(beatNow) + Math.min(1, (beatNow % 1) * 5) ** 2;
+      pointer.rotation.z = quiet ? -0.52 : -0.52 - tick * (Math.PI / 6);
+      grains.forEach((mesh, i) => {
+        const f = quiet ? (i * 0.31) % 1 : (total * 0.16 + i * 0.31) % 1;
+        mesh.position.set(Math.sin(i * 2.4) * 1.3, 2.9 - f * 2.3, -1.35);
+        mesh.rotation.z = quiet ? 0 : total + i;
+        mesh.material.opacity = here * Math.sin(f * Math.PI);
+      });
+      ring(emerged);
+    };
+  },
+
+  // Forno's bakery before dawn: the round oven door alight, loaves on the shelves under a striped awning, and steam going up
+  forno(holder) {
+    const wall = new Sketch().arc([0, 1.5, 0], 0, 1.86, 0, Math.PI * 2, 48, '#ffc81c', [1, 1], false).arc([0, 1.5, 0.004], 0, 1.79, 0, Math.PI * 2, 48, '#5a2346', [1, 1], false).arc([0, 1.35, 0.008], 0, 1.6, 0, Math.PI * 2, 48, '#e0603a', [0.85, 0], false);
+    const back = put(holder, wall);
+    back.position.z = -1.8;
+    const oven = new Sketch().arc([0, 1.5, 0], 0, 0.98, 0, Math.PI * 2, 40, '#260a3a', [1, 1], false).arc([0, 1.5, 0.004], 0, 0.92, 0, Math.PI * 2, 40, '#b85a3c', [1, 1], false);
+    for (let i = 0; i < 12; i++) oven.arc([0, 1.5, 0.008], 0.74, 0.9, (i / 12) * Math.PI * 2 + 0.03, ((i + 1) / 12) * Math.PI * 2 - 0.03, 4, i % 2 ? '#e08a5c' : '#f0a06c', [1, 1], false);
+    oven.arc([0, 1.5, 0.012], 0, 0.7, 0, Math.PI * 2, 36, '#8a1f2c', [1, 1], false);
+    const door = put(holder, oven);
+    door.position.z = -1.6;
+    const glow = put(holder, new Sketch().arc([0, 1.5, 0], 0, 0.68, 0, Math.PI * 2, 36, '#ffb52e', [1, 0.75], false).arc([0, 1.42, 0.004], 0, 0.42, 0, Math.PI * 2, 30, '#fff0a0', [1, 0], false));
+    glow.position.z = -1.56;
+    // A shelf of loaves on each side
+    const loaves = [-1, 1].flatMap((side) => [0, 1].map((row) => {
+      const s = new Sketch();
+      const oval = (rx: number, ry: number, lift: number, tone: string): void => { for (let i = 0; i < 20; i++) { const [a, b] = [(i / 20) * Math.PI * 2, ((i + 1) / 20) * Math.PI * 2]; s.leaf([0, 0, lift], [Math.cos(a) * rx, Math.sin(a) * ry, lift], [Math.cos(b) * rx, Math.sin(b) * ry, lift], tone); } };
+      oval(0.29, 0.19, 0, '#260a3a');
+      oval(0.26, 0.16, 0.004, '#d9803a');
+      oval(0.21, 0.105, 0.008, '#f7b765');
+      for (const cut of [-0.1, 0.02, 0.14]) s.leaf([cut - 0.02, -0.07, 0.012], [cut + 0.015, -0.07, 0.012], [cut + 0.05, 0.08, 0.012], '#fff0c8');
+      s.leaf([-0.36, -0.24, 0], [0.36, -0.24, 0], [0.36, -0.17, 0], '#7a3a2c').leaf([-0.36, -0.24, 0], [0.36, -0.17, 0], [-0.36, -0.17, 0], '#7a3a2c');
+      const mesh = put(holder, s);
+      mesh.position.set(side * 1.3, 1.12 + row * 0.66, -1.5);
+      return mesh;
+    }));
+    // The awning: eight stripes with round ends
+    const cloth = new Sketch();
+    for (let i = 0; i < 8; i++) {
+      const [a, b] = [-1.44 + i * 0.36, -1.44 + (i + 1) * 0.36];
+      const tone = i % 2 ? '#fff3cc' : '#f52a44';
+      cloth.arc([(a + b) / 2, 0, 0.004], 0, 0.18, Math.PI, Math.PI * 2, 10, tone, [1, 1], false).leaf([a, 0, 0.004], [b, 0, 0.004], [b * 0.86, 0.36, 0.004], tone).leaf([a, 0, 0.004], [b * 0.86, 0.36, 0.004], [a * 0.86, 0.36, 0.004], tone);
+    }
+    cloth.leaf([-1.27, 0.35, 0.008], [1.27, 0.35, 0.008], [1.27, 0.43, 0.008], '#ffc81c').leaf([-1.27, 0.35, 0.008], [1.27, 0.43, 0.008], [-1.27, 0.43, 0.008], '#ffc81c');
+    const awning = put(holder, cloth);
+    awning.position.set(0, 2.62, -1.4);
+    const steam = Array.from({ length: 7 }, (_, i) => put(holder, cloudlet(new Sketch(), [0, 0, 0], 0.14, [[-0.5, 0, 0.55], [0.5, 0, 0.5], [0, 0.35, 0.62]], ['', i % 2 ? '#ffd9b8' : '#ffe9da', '#ffffff'])));
+    const ring = floorRing(holder, '#ff9a4a', '#ffc81c');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, door]) mesh.material.opacity = here;
+      glow.material.opacity = here * (quiet ? 0.95 : 0.85 + 0.15 * Math.sin(total * 6) * Math.sin(total * 2.3));
+      loaves.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        mesh.scale.setScalar(quiet ? 1 : Math.max(0.001, Math.min(1, here * 1.8 - i * 0.2)));
+      });
+      awning.material.opacity = here;
+      if (!quiet) awning.scale.y = (0.3 + 0.7 * here) * (1 + Math.sin(total * 2) * 0.025);
+      steam.forEach((mesh, i) => {
+        const f = quiet ? (i * 0.29) % 1 : (total * 0.24 + i * 0.29) % 1;
+        mesh.position.set(Math.sin(i * 2.1) * 1.05 + Math.sin(f * 5 + i) * 0.1, 0.8 + f * 1.9, -1.2);
+        mesh.scale.setScalar(0.6 + f * 0.8);
+        mesh.material.opacity = here * Math.sin(f * Math.PI) * 0.85;
+      });
+      ring(emerged);
+    };
+  },
+
+
+  // Caldo's canteen: a great pot simmering behind him, ladles on their hooks, a string of flags and steam that curls up
+  caldo(holder) {
+    const wall = new Sketch().arc([0, 1.5, 0], 0, 1.86, 0, Math.PI * 2, 48, '#ffc81c', [1, 1], false).arc([0, 1.5, 0.004], 0, 1.79, 0, Math.PI * 2, 48, '#143a9c', [1, 1], false).arc([0, 1.5, 0.008], 0, 1.7, 0, Math.PI * 2, 48, '#38b6f0', [0.85, 0], false);
+    // Tiles
+    for (let i = -4; i <= 4; i++) for (const way of [0, 1]) { const at = i * 0.36, far = Math.sqrt(1.76 * 1.76 - at * at); wall.ribbon(way ? [[at, 1.5 - far, 0.012], [at, 1.5 + far, 0.012]] : [[-far, 1.5 + at, 0.012], [far, 1.5 + at, 0.012]], () => 0.012, way ? [1, 0, 0] : [0, 1, 0], '#9fe0ff', () => 0.35); }
+    const back = put(holder, wall);
+    back.position.z = -1.8;
+    const pot = new Sketch();
+    const slab = (s: Sketch, x0: number, y0: number, x1: number, y1: number, z: number, tone: string): void => { s.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], tone).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], tone); };
+    for (const side of [-1, 1]) pot.arc([side * 1.16, 1.1, 0], 0.1, 0.24, 0, Math.PI * 2, 20, '#0b0f4a', [1, 1], false).arc([side * 1.16, 1.1, 0.002], 0.135, 0.205, 0, Math.PI * 2, 20, '#ffc81c', [1, 1], false);
+    for (const [grow, z, tone] of [[0.045, 0.004, '#0b0f4a'], [0, 0.008, '#e0574a']] as const) { slab(pot, -1.08 - grow, 0.5, 1.08 + grow, 1.5 + grow, z, tone); pot.arc([0, 0.5, z], 0, 1.08 + grow, Math.PI, Math.PI * 2, 26, tone, [1, 1], false); }
+    slab(pot, -1.0, 0.6, -0.8, 1.36, 0.012, '#ff8f78');
+    slab(pot, -1.16, 1.42, 1.16, 1.58, 0.012, '#0b0f4a');
+    slab(pot, -1.12, 1.45, 1.12, 1.55, 0.016, '#ffc81c');
+    const stew = put(holder, pot);
+    stew.position.z = -1.5;
+    const soup = put(holder, (() => { const s = new Sketch(); for (let i = 0; i < 7; i++) s.arc([-0.9 + i * 0.3, 0, 0], 0, 0.2 + (i % 2) * 0.05, 0, Math.PI, 12, i % 2 ? '#ff8a2a' : '#ffa53c', [1, 1], false); return s; })());
+    soup.position.set(0, 1.56, -1.54);
+    const tools = [-1, 1].map((side) => {
+      const s = new Sketch().ribbon([[0, 0, 0], [0, -0.55, 0]], () => 0.045, [1, 0, 0], '#0b0f4a', () => 1).ribbon([[0, 0, 0.004], [0, -0.55, 0.004]], () => 0.024, [1, 0, 0], '#dff2ff', () => 1).arc([0, -0.62, 0], 0, 0.19, Math.PI, Math.PI * 2, 16, '#0b0f4a', [1, 1], false).arc([0, -0.63, 0.004], 0, 0.155, Math.PI, Math.PI * 2, 16, '#dff2ff', [1, 1], false).arc([0, 0.02, 0], 0.03, 0.08, 0, Math.PI * 2, 12, '#ffc81c', [1, 1], false);
+      const mesh = put(holder, s);
+      mesh.position.set(side * 1.3, 2.5, -1.4);
+      return mesh;
+    });
+    const flags = Array.from({ length: 7 }, (_, i) => {
+      const f = (i / 6) * 2 - 1;
+      const tone = ['#ffc81c', '#ff6b57', '#ffffff'][i % 3];
+      const mesh = put(holder, new Sketch().leaf([-0.17, 0, 0], [0.17, 0, 0], [0, -0.34, 0], '#0b0f4a').leaf([-0.13, -0.015, 0.004], [0.13, -0.015, 0.004], [0, -0.28, 0.004], tone));
+      mesh.position.set(f * 1.25, 2.72 + f * f * 0.22, -1.35);
+      mesh.rotation.z = f * 0.3;
+      return mesh;
+    });
+    const steam = Array.from({ length: 7 }, (_, i) => put(holder, cloudlet(new Sketch(), [0, 0, 0], 0.17, [[-0.5, 0, 0.55], [0.5, 0, 0.5], [0, 0.35, 0.62]], ['', i % 2 ? '#cfeaff' : '#ffe6c4', '#ffffff'])));
+    const ring = floorRing(holder, '#3fc0ff', '#ffc81c');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, stew, soup]) mesh.material.opacity = here;
+      if (!quiet) soup.position.y = 1.56 + Math.sin(total * 5) * 0.03;
+      tools.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.rotation.z = Math.sin(total * 1.7 + i * 2) * 0.12;
+      });
+      flags.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.scale.y = 1 + Math.sin(total * 3 + i) * 0.1;
+      });
+      steam.forEach((mesh, i) => {
+        const f = quiet ? (i * 0.29) % 1 : (total * 0.22 + i * 0.29) % 1;
+        mesh.position.set(Math.sin(i * 2.1) * 0.85 + Math.sin(f * 6 + i) * 0.12, 1.65 + f * 1.3, -1.3);
+        mesh.scale.setScalar(0.6 + f * 0.9);
+        mesh.material.opacity = here * Math.sin(f * Math.PI) * 0.85;
+      });
+      ring(emerged);
+    };
+  },
+
+
+
+  // Leque's little stage: green curtains drawn back, a huge paper fan open behind him and tickets drifting down like applause
+  leque(holder) {
+    const back = put(holder, new Sketch().arc([0, 1.5, 0], 0, 1.86, 0, Math.PI * 2, 48, '#ffc824', [1, 1], false).arc([0, 1.5, 0.004], 0, 1.79, 0, Math.PI * 2, 48, '#0c3f3a', [1, 1], false).arc([0, 1.1, 0.008], 0, 1.35, 0, Math.PI * 2, 48, '#1fbf8a', [0.7, 0], false));
+    back.position.z = -1.8;
+    const fan = new Sketch();
+    const [A0, A1, N] = [0.12 * Math.PI, 0.88 * Math.PI, 12];
+    fan.arc([0, 0, 0], 0.3, 1.92, A0 - 0.03, A1 + 0.03, 36, '#0a1238', [1, 1], false);
+    for (let i = 0; i < N; i++) {
+      const [a, m, b] = [THREE.MathUtils.lerp(A0, A1, i / N), THREE.MathUtils.lerp(A0, A1, (i + 0.5) / N), THREE.MathUtils.lerp(A0, A1, (i + 1) / N)];
+      fan.arc([0, 0, 0.004], 0.72, 1.86, a, m, 3, '#17d392', [1, 1], false).arc([0, 0, 0.004], 0.72, 1.86, m, b, 3, '#0fae7e', [1, 1], false);
+      fan.arc([0, 0, 0.004], 0.3, 0.7, a, m, 3, '#ffd75a', [1, 1], false).arc([0, 0, 0.004], 0.3, 0.7, m, b, 3, '#e8a51c', [1, 1], false);
+      fan.arc([Math.cos(m) * 1.62, Math.sin(m) * 1.62, 0.008], 0, 0.075, 0, Math.PI * 2, 12, i % 2 ? '#fff6d8' : '#ffc824', [1, 1], false);
+    }
+    const paper = put(holder, fan);
+    paper.position.set(0, 0.95, -1.6);
+    const curtains = [-1, 1].map((side) => {
+      const s = new Sketch();
+      for (let i = 0; i < 4; i++) {
+        const [t0, t1] = [side * (1.62 - i * 0.2), side * (1.42 - i * 0.2)];
+        const [b0, b1] = [side * (1.62 - i * 0.07), side * (1.55 - i * 0.07)];
+        const tone = i % 2 ? '#2f8f1c' : '#4cbf2a';
+        s.leaf([t0, 0, 0], [t1, 0, 0], [b1, -1.3, 0], tone).leaf([t0, 0, 0], [b1, -1.3, 0], [b0, -1.3, 0], tone);
+        s.leaf([b0, -1.3, 0], [b1, -1.3, 0], [side * (1.5 - i * 0.12), -2.2, 0], tone).leaf([b0, -1.3, 0], [side * (1.5 - i * 0.12), -2.2, 0], [side * (1.62 - i * 0.12), -2.2, 0], tone);
+      }
+      s.arc([side * 1.5, -1.3, 0.006], 0, 0.13, 0, Math.PI * 2, 14, '#0a1238', [1, 1], false).arc([side * 1.5, -1.3, 0.01], 0, 0.1, 0, Math.PI * 2, 14, '#ffc824', [1, 1], false);
+      const mesh = put(holder, s);
+      mesh.position.set(0, 2.75, -1.4);
+      return mesh;
+    });
+    const slips = Array.from({ length: 12 }, (_, i) => {
+      const s = new Sketch();
+      for (const [w, h, z, tone] of [[0.12, 0.075, 0, '#0a1238'], [0.098, 0.053, 0.004, i % 3 ? '#fff6d8' : '#ffc824'], [0.055, 0.01, 0.008, i % 3 ? '#e0703a' : '#8a5200']] as const) s.leaf([-w, -h, z], [w, -h, z], [w, h, z], tone).leaf([-w, -h, z], [w, h, z], [-w, h, z], tone);
+      return put(holder, s);
+    });
+    const ring = floorRing(holder, '#5ce6a8', '#ffc824');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      back.material.opacity = here;
+      paper.material.opacity = here;
+      paper.scale.set(quiet ? 1 : 0.12 + 0.88 * Math.min(1, here * 1.1), 1, 1);
+      if (!quiet) paper.rotation.z = Math.sin(total * 1.2) * 0.025;
+      curtains.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.rotation.z = (i ? 1 : -1) * Math.sin(total * 1.4) * 0.012;
+      });
+      slips.forEach((mesh, i) => {
+        const f = quiet ? (i * 0.31) % 1 : (total * 0.17 + i * 0.31) % 1;
+        mesh.position.set(Math.sin(i * 2.4) * 1.3 + Math.sin(f * 8 + i) * 0.14, 2.9 - f * 2.5, i % 2 ? -1.1 : -1.3);
+        mesh.rotation.set(quiet ? 0 : f * 6, 0, quiet ? i : Math.sin(f * 9 + i) * 0.9);
+        mesh.material.opacity = here * Math.sin(f * Math.PI);
+      });
+      ring(emerged);
+    };
+  },
+
+
+
+  // Pino's workshop on the bridge: a fuse board behind him, strings of bulbs that light one by one, and one left dark for the fireflies
+  pino(holder) {
+    const slab = (s: Sketch, x0: number, y0: number, x1: number, y1: number, z: number, tone: string): void => { s.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], tone).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], tone); };
+    const bolt = (s: Sketch, g: number, z: number, tone: string): void => { s.leaf([0.1 + g, 0.36 + g, z], [-0.16 - g * 1.3, -0.05 - g, z], [0.06, -0.02, z], tone).leaf([-0.1 - g, -0.36 - g * 1.6, z], [0.16 + g * 1.3, 0.05 + g, z], [-0.06, 0.02, z], tone); };
+    const back = put(holder, new Sketch().arc([0, 1.5, 0], 0, 1.86, 0, Math.PI * 2, 48, '#ffd01e', [1, 1], false).arc([0, 1.5, 0.004], 0, 1.79, 0, Math.PI * 2, 48, '#2a1650', [1, 1], false).arc([0, 1.4, 0.008], 0, 1.5, 0, Math.PI * 2, 48, '#8a4a9c', [0.8, 0], false));
+    back.position.z = -1.8;
+    // The board: fuses in two rows and the big switch sign
+    const panel = new Sketch();
+    slab(panel, -1.2, 0.45, 1.2, 2.2, 0, '#1c0c3a');
+    slab(panel, -1.14, 0.51, 1.14, 2.14, 0.004, '#6b3a50');
+    slab(panel, -1.06, 0.59, 1.06, 2.06, 0.008, '#8c5068');
+    for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const [x, y] = [side * 0.8, 0.86 + i * 0.44];
+      slab(panel, x - 0.17, y - 0.17, x + 0.17, y + 0.17, 0.012, '#1c0c3a');
+      slab(panel, x - 0.14, y - 0.14, x + 0.14, y + 0.14, 0.016, '#cfdbec');
+      slab(panel, x - 0.045, y - 0.1, x + 0.045, y + 0.1, 0.02, i === 1 ? '#ff6b57' : '#39c98a');
+    }
+    panel.arc([0, 1.72, 0.012], 0, 0.5, 0, Math.PI * 2, 30, '#1c0c3a', [1, 1], false).arc([0, 1.72, 0.016], 0, 0.45, 0, Math.PI * 2, 30, '#ffd01e', [1, 1], false);
+    const board = put(holder, panel);
+    board.position.z = -1.6;
+    const sign = put(holder, (() => { const s = new Sketch(); bolt(s, 0.035, 0, '#c47a04'); bolt(s, 0, 0.004, '#fffbe2'); return s; })());
+    sign.position.set(0, 1.72, -1.55);
+    const cord = new Sketch();
+    const sag = (f: number): number => 2.5 + (f * 2 - 1) ** 2 * 0.42;
+    cord.ribbon(Array.from({ length: 17 }, (_, i): [number, number, number] => [(i / 8 - 1) * 1.5, sag(i / 16), 0]), () => 0.022, [0, 1, 0], '#1c0c3a', () => 1);
+    const wire = put(holder, cord);
+    wire.position.z = -1.45;
+    const bulbs = Array.from({ length: 9 }, (_, i) => {
+      const f = (i + 0.5) / 9;
+      const dark = i === 6;
+      const s = new Sketch();
+      if (!dark) s.arc([0, -0.17, -0.004], 0, 0.27, 0, Math.PI * 2, 18, '#ffe45c', [0.55, 0], false);
+      s.arc([0, -0.17, 0], 0, 0.125, 0, Math.PI * 2, 18, '#1c0c3a', [1, 1], false).arc([0, -0.17, 0.004], 0, 0.095, 0, Math.PI * 2, 18, dark ? '#7f6a9c' : '#fff3a0', [1, 1], false);
+      slab(s, -0.05, -0.08, 0.05, 0.02, 0.006, '#1c0c3a');
+      const mesh = put(holder, s);
+      mesh.position.set((f * 2 - 1) * 1.5, sag(f), -1.4);
+      return mesh;
+    });
+    const flies = Array.from({ length: 6 }, () => put(holder, new Sketch().arc([0, 0, 0], 0, 0.11, 0, Math.PI * 2, 14, '#b8ff5c', [0.6, 0], false).arc([0, 0, 0.004], 0, 0.035, 0, Math.PI * 2, 10, '#f4ffd0', [1, 1], false)));
+    const ring = floorRing(holder, '#ffe45c', '#ffa51e');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, board, wire, sign]) mesh.material.opacity = here;
+      if (!quiet) sign.scale.setScalar(1 + Math.sin(total * 6) * 0.05);
+      bulbs.forEach((mesh, i) => {
+        const lit = quiet ? 1 : Math.min(1, Math.max(0, here * 11 - i));
+        mesh.material.opacity = Math.min(here, 0.35 + lit);
+        if (!quiet) mesh.rotation.z = Math.sin(total * 1.8 + i) * 0.12;
+      });
+      flies.forEach((mesh, i) => {
+        const a = (quiet ? 0 : total * 1.1) + (i / flies.length) * Math.PI * 2;
+        mesh.position.set(0.67 + Math.cos(a) * (0.24 + (i % 2) * 0.1), 2.4 + Math.sin(a * 1.3) * 0.2, -1.25);
+        mesh.material.opacity = here * (quiet ? 0.9 : 0.6 + Math.sin(total * 4 + i * 2) * 0.35);
+      });
+      ring(emerged);
+    };
+  },
+
+
+
+
+  // Soneca's sleeping car: a round window on the night, curtains, a bunk with a quilt, and little moons on strings
+  soneca(holder) {
+    const back = put(holder, new Sketch().arc([0, 1.5, 0], 0, 1.86, 0, Math.PI * 2, 48, '#c3a6ff', [1, 1], false).arc([0, 1.5, 0.004], 0, 1.79, 0, Math.PI * 2, 48, '#160c40', [1, 1], false).arc([0, 1.2, 0.008], 0, 1.6, 0, Math.PI * 2, 48, '#5a3cc4', [0.9, 0], false));
+    back.position.z = -1.8;
+    // Hills that go by outside
+    const hills = put(holder, (() => { const s = new Sketch(); for (const [x, r, tone] of [[-1.0, 0.62, '#2c1a70'], [0.95, 0.7, '#2c1a70'], [-0.1, 0.78, '#3a2490']] as const) s.arc([x, 0.55, 0], 0, r, 0, Math.PI, 20, tone, [1, 1], false); return s; })());
+    hills.position.z = -1.7;
+    const stars = Array.from({ length: 12 }, (_, i) => {
+      const a = i * 2.4;
+      const r = 0.55 + ((i * 7) % 11) * 0.1;
+      const mesh = put(holder, new Sketch().arc([0, 0, 0], 0, 0.028 + (i % 3) * 0.012, 0, Math.PI * 2, 8, i % 4 ? '#ffffff' : '#ffe98a', [1, 1], false));
+      mesh.position.set(Math.cos(a) * r, 1.75 + Math.abs(Math.sin(a)) * r * 0.85, -1.72);
+      return mesh;
+    });
+    const drapes = [-1, 1].map((side) => {
+      const s = new Sketch();
+      for (let i = 0; i < 4; i++) {
+        const [a, b] = [side * (1.74 - i * 0.17), side * (1.57 - i * 0.17)];
+        const [c, d] = [side * (1.74 - i * 0.09), side * (1.65 - i * 0.09)];
+        const tone = i % 2 ? '#7450ee' : '#9a74ff';
+        s.leaf([a, 2.75, 0], [b, 2.75, 0], [d, 0.55, 0], tone).leaf([a, 2.75, 0], [d, 0.55, 0], [c, 0.55, 0], tone);
+      }
+      s.ribbon([[side * 1.76, 1.2, 0.006], [side * 1.33, 1.28, 0.006]], () => 0.05, [0, 1, 0], '#ffd826', () => 1);
+      const mesh = put(holder, s);
+      mesh.position.z = -1.5;
+      return mesh;
+    });
+    const bunk = put(holder, (() => {
+      const s = new Sketch();
+      const slab = (x0: number, y0: number, x1: number, y1: number, z: number, tone: string): void => { s.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], tone).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], tone); };
+      slab(-1.3, 0.12, 1.3, 0.62, 0, '#1c0c4a');
+      slab(-1.25, 0.17, 1.25, 0.57, 0.004, '#8a5a34');
+      for (let i = 0; i < 9; i++) s.arc([-1.08 + i * 0.27, 0.58, 0.008], 0, 0.175, 0, Math.PI, 12, i % 2 ? '#ffc6e4' : '#e2d0ff', [1, 1], false);
+      return s;
+    })());
+    bunk.position.z = -1.35;
+    const moons = [-1.05, -0.5, 0.5, 1.05].map((x, n) => {
+      const s = new Sketch().ribbon([[0, 0.9, 0], [0, 0.2, 0]], () => 0.012, [1, 0, 0], '#c3a6ff', () => 0.8);
+      for (const [grow, z, tone] of [[0.022, 0, '#1c0c4a'], [0, 0.004, '#ffd826']] as const) for (let i = 0; i < 12; i++) {
+        const at = (j: number, out: number): [number, number, number] => { const f = j / 12; const a = -2.5 + 3.2 * f; const w = 0.018 + 0.07 * Math.sin(Math.PI * f) + grow; const r = 0.14 + (out ? w : -w); return [Math.cos(a) * r, 0.05 + Math.sin(a) * r, z]; };
+        s.leaf(at(i, 0), at(i, 1), at(i + 1, 1), tone).leaf(at(i, 0), at(i + 1, 1), at(i + 1, 0), tone);
+      }
+      const mesh = put(holder, s);
+      mesh.position.set(x, 2.12 + (n % 3 ? 0.22 : 0), -1.42);
+      return mesh;
+    });
+    const ring = floorRing(holder, '#c3a6ff', '#ffd826');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, hills, bunk]) mesh.material.opacity = here;
+      if (!quiet) hills.position.x = Math.sin(total * 0.35) * 0.12;
+      stars.forEach((mesh, i) => (mesh.material.opacity = here * (quiet ? 0.9 : 0.55 + Math.sin(total * 2.4 + i * 1.7) * 0.4)));
+      drapes.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.position.x = (i ? 1 : -1) * Math.sin(total * 1.1) * 0.02;
+      });
+      moons.forEach((mesh, i) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.rotation.z = Math.sin(total * 1.3 + i * 1.4) * 0.14;
+      });
+      ring(emerged);
+    };
+  },
+
+
+
+
+
+  // Garoa's desert in bloom: a warm sky with one friendly cloud, dunes, cacti in flower and rain that falls just there
+  garoa(holder) {
+    const drop = (s: Sketch, r: number, z: number, tone: string): void => { s.arc([0, 0, z], 0, r, 0, Math.PI * 2, 14, tone, [1, 1], false).leaf([-r * 0.86, r * 0.5, z], [r * 0.86, r * 0.5, z], [0, r * 2.3, z], tone); };
+    const back = put(holder, new Sketch().arc([0, 1.5, 0], 0, 1.86, 0, Math.PI * 2, 48, '#46d0ff', [1, 1], false).arc([0, 1.5, 0.004], 0, 1.79, 0, Math.PI * 2, 48, '#2a6fc4', [1, 1], false).arc([0, 1.1, 0.008], 0, 1.6, 0, Math.PI * 2, 48, '#ffd3a0', [1, 0], false));
+    back.position.z = -1.8;
+    const land = put(holder, (() => {
+      const s = new Sketch();
+      for (const [x, y, r, tone] of [[-0.85, 0.2, 0.78, '#e08a4c'], [0.9, 0.15, 0.85, '#e08a4c'], [0, -0.15, 0.98, '#f5ab62']] as const) s.arc([x, y, 0], 0, r, 0, Math.PI, 26, tone, [1, 1], false);
+      return s;
+    })());
+    land.position.z = -1.65;
+    const cacti = [-1.12, 1.15].map((x, i) => {
+      const s = new Sketch();
+      for (const [g, z, tone] of [[0.035, 0, '#1a0c3e'], [0, 0.004, '#2fa45c']] as const) {
+        s.ribbon([[0, 0, z], [0, 0.95 + g, z]], () => 0.13 + g, [1, 0, 0], tone, () => 1).arc([0, 0.95, z], 0, 0.13 + g, 0, Math.PI, 14, tone, [1, 1], false);
+        s.ribbon([[0, 0.42, z], [0.3, 0.42, z]], () => 0.075 + g, [0, 1, 0], tone, () => 1).ribbon([[0.3, 0.36, z], [0.3, 0.72, z]], () => 0.075 + g, [1, 0, 0], tone, () => 1).arc([0.3, 0.72, z], 0, 0.075 + g, 0, Math.PI, 12, tone, [1, 1], false);
+      }
+      for (const [fx, fy] of [[0, 1.08], [0.3, 0.8]]) {
+        for (let p = 0; p < 5; p++) { const a = (p / 5) * Math.PI * 2 + 0.3; s.arc([fx + Math.cos(a) * 0.075, fy + Math.sin(a) * 0.075, 0.01], 0, 0.06, 0, Math.PI * 2, 10, '#ff6fa0', [1, 1], false); }
+        s.arc([fx, fy, 0.014], 0, 0.045, 0, Math.PI * 2, 10, '#ffe45c', [1, 1], false);
+      }
+      const mesh = put(holder, s);
+      mesh.position.set(x, 0.55, -1.45);
+      mesh.scale.x = i ? -1 : 1;
+      return mesh;
+    });
+    const cloud = put(holder, cloudlet(new Sketch(), [0, 0, 0], 0.46, [[-1.2, -0.1, 0.62], [-0.6, 0.1, 0.8], [0.6, 0.08, 0.82], [1.2, -0.1, 0.6], [0, 0.35, 0.95]], ['', '#bfe4ff', '#ffffff']));
+    cloud.position.set(0, 2.72, -1.4);
+    const rain = Array.from({ length: 14 }, (_, i) => { const s = new Sketch(); drop(s, 0.062, 0, '#1a5cb8'); drop(s, 0.044, 0.004, i % 3 ? '#46d0ff' : '#e4fbff'); return put(holder, s); });
+    const ring = floorRing(holder, '#46d0ff', '#ff8fa8');
+    return (_dt, total, emerged, silhouette, quiet) => {
+      const here = quiet ? 1 : Math.min(1, silhouette * 0.8 + emerged * 0.5);
+      for (const mesh of [back, land, cloud]) mesh.material.opacity = here;
+      if (!quiet) cloud.position.x = Math.sin(total * 0.7) * 0.08;
+      cacti.forEach((mesh) => {
+        mesh.material.opacity = here;
+        if (!quiet) mesh.scale.y = 1 + Math.sin(total * 2 + mesh.position.x) * 0.02;
+      });
+      rain.forEach((mesh, i) => {
+        const f = quiet ? (i * 0.37) % 1 : (total * 0.55 + i * 0.37) % 1;
+        mesh.position.set(((i * 0.618) % 1) * 2.2 - 1.1, 2.45 - f * 1.9, i % 2 ? -1.25 : -1.38);
+        mesh.material.opacity = here * Math.min(1, f * 8) * (1 - Math.max(0, f - 0.85) / 0.15);
+      });
+      ring(emerged);
+    };
+  },
+
+
   // Zizi's way home: a path through the night whose lanterns light up one pair after another, up to a small lit house
   zizi(holder) {
     const HILL = '#2b2460';

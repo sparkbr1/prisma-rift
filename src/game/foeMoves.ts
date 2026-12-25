@@ -17,6 +17,8 @@ interface Beat {
   t: number;
   /** Where the blow falls as we see it: -1 left, 1 right, 0 in the middle or everywhere */
   side: number;
+  /** Cora only: how far the lit answers hold her wings open, 0 to 1 */
+  open: number;
 }
 type ReadyBeat = { ready: number; hit: number };
 
@@ -62,6 +64,30 @@ const wings = (rig: AnimatedRig, open: number, size: number): void =>
   });
 /** Strain at the end of the preparation */
 const tremble = ({ up, t }: Beat): number => Math.sin(t * 46) * Math.max(0, up - 0.7) * 0.05;
+
+/** Dona Nani and her printed copies: the two curled arms go up and come down as a pair of stamps */
+const pressDown: FoeGesture['pose'] = (rig, b) => {
+  const { up, blow, side } = b;
+  sides(rig.leftWing && rig.rightWing && [rig.leftWing, rig.rightWing], (arm, s) => {
+    const k = side === 0 || s === side ? 1 : 0.55;
+    // Spread wide: raised straight up they would frame the head like ears
+    arm.rotation.z += s * (0.1 * up - 0.7 * blow) * k + tremble(b);
+    arm.position.x += s * (0.15 * up + 0.05 * blow) * k;
+    arm.scale.multiplyScalar(1 + 0.2 * up * k);
+    arm.rotation.x += (0.5 * blow - 0.12 * up) * k;
+    arm.position.y += (0.05 * up - 0.06 * blow) * k;
+    arm.position.z += 0.2 * blow * k;
+  });
+  sides(rig.arms, (leg, s) => (leg.rotation.y -= s * 0.12 * blow));
+  rig.body.scale.y *= 1 + 0.07 * up - 0.15 * blow;
+  rig.body.scale.x *= 1 - 0.03 * up + 0.07 * blow;
+  rig.body.position.z += 0.14 * blow - 0.06 * up;
+  rig.body.rotation.z += side * (0.05 * blow - 0.05 * up);
+  if (rig.head) {
+    rig.head.rotation.x += 0.24 * blow - 0.14 * up;
+    rig.head.rotation.y += side * 0.16 * (up + blow);
+  }
+};
 
 const GESTURES: Partial<Record<EnemyArchetype, FoeGesture>> = {
   // Lifts both fists over its shoulders and brings them down on the floor
@@ -319,6 +345,124 @@ const GESTURES: Partial<Record<EnemyArchetype, FoeGesture>> = {
     },
   },
 
+  // Digs in and lowers its horns while the boiler builds up steam and the lamp lights the line ahead; then the whole train leaves
+  // Curls both arms up with a sheet over each, then stamps them down
+  boss_nani: {
+    wide: 0.8,
+    pose: pressDown,
+    build(stage, rig) {
+      const sheet = new Sketch();
+      for (const [w, h, z, color] of [[0.27, 0.34, 0, '#3b1d5c'], [0.24, 0.31, 0.01, '#fffaf0']] as const) sheet.leaf([-w, -h, z], [w, -h, z], [w, h, z], color, 1).leaf([-w, -h, z], [w, h, z], [-w, h, z], color, 1);
+      for (const y of [0.18, 0.09]) sheet.leaf([-0.16, y, 0.02], [0.16, y, 0.02], [0.16, y + 0.03, 0.02], '#b9a4d6', 1).leaf([-0.16, y, 0.02], [0.16, y + 0.03, 0.02], [-0.16, y + 0.03, 0.02], '#b9a4d6', 1);
+      star(sheet.arc([0, -0.12, 0.02], 0, 0.13, 0, Math.PI * 2, 18, '#e11d48', [1, 1], false), [0, -0.12, 0.03], 0.08, 0.04, 5, '#ffe4e6', 1);
+      // Ink pressed out along the floor
+      const splash = new Sketch().arc([0, 0, 0], 0.2, 0.52, 0, Math.PI * 2, 26, '#e11d48', [0.85, 0]).arc([0, 0.005, 0], 0.1, 0.24, 0, Math.PI * 2, 22, '#fda4af', [0.9, 0]);
+      const both = [-1, 1].map((s) => ({ s, page: stage.add(sheet, rig.body, 4), ink: stage.add(splash, undefined, 1) }));
+      return ({ up, blow, t, side }) => {
+        for (const { s, page, ink } of both) {
+          const mine = side === 0 || s === side ? 1 : 0.55;
+          page.visible = up > 0.05;
+          page.position.set(s * (0.86 + 0.1 * up), 1.05 + 0.62 * up * mine, 0.16);
+          page.rotation.set(-0.12, s * -0.2, s * (-0.16 + Math.sin(t * 6) * 0.05));
+          page.scale.setScalar(Math.max(0.001, 0.3 + 0.75 * up * mine));
+          page.material.opacity = rise(up, 0.05, 0.35);
+          ink.visible = blow > 0.02;
+          ink.position.set(s * 0.86, 0.02, 0.62);
+          ink.scale.setScalar(1.7 - 0.9 * blow);
+          ink.material.opacity = blow;
+        }
+      };
+    },
+  },
+  // Closed wings are the song held in; each answer lights them open a little, and the third one leaves them open
+  boss_cora: {
+    wide: 0.8,
+    pose(rig, b) {
+      const { up, blow, side, open, t } = b;
+      sides(rig.leftWing && rig.rightWing && [rig.leftWing, rig.rightWing], (wing, s) => {
+        const mine = side === 0 || s === side ? 1 : 0.6;
+        // Shut tight while she gathers the note, wide when it leaves
+        const spread = Math.max(open * (1 - 0.25 * up), (0.42 * up + blow) * mine);
+        wing.rotation.z += s * (1.32 * spread + Math.sin(t * 30) * 0.05 * Math.max(up, blow));
+        wing.rotation.y += s * 0.22 * spread;
+        wing.position.z += 0.05 * spread;
+        wing.scale.multiplyScalar(1 + 0.06 * spread);
+      });
+      sides(rig.arms, (hand, s) => {
+        hand.rotation.z += s * (0.5 * up + 0.9 * blow);
+        hand.position.x += s * 0.06 * blow;
+        hand.position.y += 0.05 * up;
+      });
+      rig.ears?.forEach((feeler) => (feeler.rotation.x += 0.3 * blow - 0.3 * up));
+      rig.body.position.y += 0.1 * up + 0.05 * blow;
+      rig.body.position.z += 0.16 * blow - 0.08 * up;
+      rig.body.scale.y *= 1 + 0.05 * up - 0.04 * blow;
+      if (rig.head) rig.head.rotation.x += 0.16 * blow - 0.2 * up;
+    },
+    build(stage, rig) {
+      // The song: rings that leave the wings one behind the other
+      const ring = new Sketch().arc([0, 0, 0], 0.25, 0.3, 0, Math.PI * 2, 34, '#ffffff', [1, 1], false).arc([0, 0, -0.004], 0.19, 0.25, 0, Math.PI * 2, 34, '#c026d3', [0.1, 0.95], false).arc([0, 0, -0.004], 0.3, 0.36, 0, Math.PI * 2, 34, '#ffb71e', [0.95, 0.1], false);
+      const count = stage.light ? 1 : 2;
+      const rings = [-1, 1].flatMap((s) => Array.from({ length: count }, (_, i) => ({ s, i, mesh: stage.add(ring, rig.body, 3 + i) })));
+      return ({ up, blow, t, side }) => {
+        for (const { s, i, mesh } of rings) {
+          const mine = side === 0 || s === side ? 1 : 0.55;
+          const k = (t * 0.9 + i / count) % 1;
+          mesh.visible = Math.max(up, blow) > 0.05;
+          mesh.position.set(s * (0.62 + 0.2 * blow), 0.72, 0.3 + 0.3 * k * blow);
+          mesh.scale.setScalar(mine * (blow > 0 ? 0.7 + 0.9 * (1 - blow) + 0.3 * i : 1.25 - 0.75 * k));
+          mesh.material.opacity = Math.max(blow, rise(up, 0.05, 0.4) * beat(k, 0, 0.2, 0.75, 1));
+        }
+      };
+    },
+  },
+  boss_bruma: {
+    wide: 0.8,
+    pose(rig, b) {
+      const { up, blow, side } = b;
+      rig.body.position.z += 0.46 * blow - 0.2 * up;
+      rig.body.position.y += 0.07 * blow;
+      rig.body.rotation.x += 0.07 * up - 0.1 * blow;
+      rig.body.rotation.y += side * 0.16 * (up + blow);
+      rig.body.rotation.z += tremble(b) * 0.7;
+      rig.body.scale.z *= 1 - 0.06 * up + 0.06 * blow;
+      if (rig.head) {
+        rig.head.rotation.x += 0.4 * up - 0.26 * blow;
+        rig.head.position.y -= 0.07 * up;
+        rig.head.position.z += 0.05 * up + 0.06 * blow;
+      }
+    },
+    build(stage, rig) {
+      // Whistle steam over the funnel, one puff behind the other
+      const puffs = Array.from({ length: stage.light ? 3 : 5 }, (_, i) => {
+        const s = new Sketch();
+        for (const [grow, z, color] of [[1.16, 0, '#7c93a8'], [1, 0.01, '#ffffff']] as const)
+          for (const [x, y, r] of [[0, 0, 0.17], [-0.14, -0.05, 0.11], [0.14, -0.04, 0.12], [0.05, 0.1, 0.12]] as const) s.arc([x, y, z], 0, r * grow, 0, Math.PI * 2, 12, color, [1, 1], false);
+        return { i, mesh: stage.add(s, rig.body, 2 + i * 0.1) };
+      });
+      const lamp = stage.add(star(new Sketch().arc([0, 0, 0], 0.1, 0.36, 0, Math.PI * 2, 24, '#ffd23d', [0.95, 0], false), [0, 0, 0.01], 0.4, 0.05, 4, '#fff8c8', 1), rig.body, 4);
+      lamp.position.set(0, 0.44, 0.74);
+      // The light it throws on the rails
+      const beam = new Sketch();
+      for (const [near, far, color, alpha] of [[0.16, 0.62, '#ffc42e', 0.5], [0.08, 0.34, '#fff3b0', 0.7]] as const) beam.leaf([-near, 0.012, 0.8], [far, 0.012, 2.1], [near, 0.012, 0.8], color, [alpha, 0, alpha]).leaf([-near, 0.012, 0.8], [-far, 0.012, 2.1], [far, 0.012, 2.1], color, [alpha, 0, 0]);
+      const light = stage.add(beam, undefined, 1);
+      return ({ up, blow, t }) => {
+        const steam = Math.max(up, blow);
+        for (const { i, mesh } of puffs) {
+          const k = (t * (0.9 + 0.8 * blow) + i / puffs.length) % 1;
+          mesh.visible = steam > 0.08;
+          mesh.position.set(Math.sin(i * 2.3) * 0.12 * k, 1.56 + 0.62 * k, -0.08 - (0.25 + 0.7 * blow) * k);
+          mesh.scale.setScalar((0.45 + 0.9 * k) * (0.6 + 0.4 * steam));
+          mesh.material.opacity = beat(k, 0, 0.12, 0.55, 1) * rise(steam, 0.08, 0.4);
+        }
+        lamp.visible = steam > 0.05;
+        lamp.scale.setScalar(0.5 + 0.7 * steam + Math.sin(t * 8) * 0.03 * up);
+        lamp.material.opacity = rise(steam, 0.05, 0.5);
+        light.material.opacity = Math.max(rise(up, 0.15, 0.7), blow);
+      };
+    },
+  },
+
   // Gathers bolts in its raised hands, then throws them at the floor
   boss_storm_sovereign: {
     wide: 0.74,
@@ -503,6 +647,121 @@ const MOB_POSES: Partial<Record<EnemyArchetype, FoeGesture['pose']>> = {
       tail.scale.multiplyScalar(1 + 0.24 * up + 0.12 * blow);
     });
   },
+  // Pulls its tips back like a paper plane in the hand, then glides out in one straight line
+  letter_gull(rig, { up, blow, t }) {
+    rig.body.position.y += 0.16 * up + 0.05 * blow;
+    rig.body.position.z += 0.8 * blow - 0.3 * up;
+    rig.body.rotation.x += 0.3 * blow - 0.24 * up;
+    rig.body.rotation.z += Math.sin(t * 34) * 0.04 * Math.max(0, up - 0.5);
+    rig.body.scale.x *= 1 - 0.14 * blow;
+    sides(rig.leftWing && rig.rightWing && [rig.leftWing, rig.rightWing], (tip, side) => {
+      tip.rotation.z += side * (0.42 * up - 0.3 * blow);
+      tip.rotation.y += side * (0.3 * up + 0.5 * blow);
+    });
+  },
+  // Arms up like a signal while the flower opens wide, then pushes with both of them
+  cactus_sprout(rig, { up, blow }) {
+    rig.body.scale.y *= 1 + 0.07 * up - 0.12 * blow;
+    rig.body.scale.x *= 1 - 0.04 * up + 0.08 * blow;
+    rig.body.position.y += 0.03 * up + 0.16 * Math.sin(Math.PI * blow);
+    rig.body.position.z += 0.36 * blow - 0.1 * up;
+    rig.body.rotation.x += 0.16 * blow - 0.12 * up;
+    sides(rig.arms, (arm, side) => {
+      arm.rotation.z += side * (0.5 * up - 0.2 * blow);
+      arm.rotation.x += 0.9 * blow - 0.12 * up;
+    });
+    rig.tails?.forEach((flower) => {
+      flower.scale.multiplyScalar(1 + 0.36 * up + 0.12 * blow);
+      flower.rotation.x += 0.3 * blow - 0.2 * up;
+    });
+  },
+  // Digs its claws in and lowers the cone at us, then charges head first
+  mole_drill(rig, { up, blow, t }) {
+    rig.body.position.z += 0.7 * blow - 0.24 * up;
+    rig.body.position.y += 0.05 * blow;
+    rig.body.scale.y *= 1 - 0.09 * up;
+    rig.body.scale.z *= 1 + 0.08 * blow;
+    if (rig.head) {
+      rig.head.rotation.x += 0.42 * up + 0.52 * blow;
+      rig.head.rotation.z += Math.sin(t * 40) * 0.05 * up;
+      rig.head.position.z += 0.08 * blow;
+    }
+    sides(rig.arms, (arm, side) => {
+      arm.rotation.x += 0.24 * up - 0.45 * blow;
+      arm.rotation.z += side * 0.14 * up;
+    });
+  },
+  // Leans back on its heels, jumps high and comes down flat: a stamp
+  toc_stamp({ body }, { up, blow, t }) {
+    body.position.y += 0.1 * up + 0.62 * Math.sin(Math.PI * Math.min(1, blow * 1.02));
+    body.position.z += 0.36 * blow - 0.1 * up;
+    body.rotation.x += 0.18 * blow - 0.26 * up;
+    body.rotation.z += Math.sin(t * 26) * 0.05 * up;
+    body.scale.y *= 1 + 0.1 * up - 0.24 * blow ** 6;
+    body.scale.x *= 1 - 0.05 * up + 0.12 * blow ** 6;
+  },
+  // Folds its wings like a sheet of paper, then opens them all at once and darts, swaying from side to side
+  dobra_paper(rig, { up, blow, t }) {
+    wings(rig, 1.05 * up - 0.35 * blow, 1 + 0.14 * blow);
+    rig.body.position.y += 0.2 * up - 0.06 * blow;
+    rig.body.position.z += 0.72 * blow - 0.16 * up;
+    rig.body.position.x += Math.sin(t * 11) * 0.16 * blow;
+    rig.body.rotation.x += 0.46 * blow - 0.2 * up;
+    rig.body.rotation.z += Math.sin(t * 11) * 0.22 * blow;
+    rig.tails?.forEach((feelers) => (feelers.rotation.x -= 0.4 * up + 0.5 * blow));
+  },
+  // Draws the roller back, spines on end, then runs it over the floor
+  rolo_ink(rig, { up, blow, t }) {
+    rig.body.position.z += 0.62 * blow - 0.24 * up;
+    rig.body.rotation.x += 0.16 * blow - 0.12 * up;
+    rig.body.position.y += 0.04 * Math.abs(Math.sin(t * 16)) * blow;
+    sides(rig.arms, (push) => {
+      push.position.z += 0.12 * blow - 0.1 * up;
+      push.rotation.x += 0.05 * blow - 0.1 * up;
+    });
+    if (rig.lights) rig.lights.rotation.x += 5 * blow - 1.2 * up;
+    rig.ears?.forEach((spines) => {
+      spines.scale.multiplyScalar(1 + 0.12 * up);
+      spines.rotation.x += 0.12 * up + Math.sin(t * 34) * 0.025 * up;
+    });
+  },
+  nani_proof: pressDown,
+  // Winds itself up low on its feet with the blades turning, then whirls along the line
+  seed_spinner(rig, { up, blow, t }) {
+    rig.body.rotation.y += Math.PI * (4 * blow - 0.35 * up);
+    rig.body.position.z += 0.66 * blow - 0.18 * up;
+    rig.body.position.y += 0.12 * up + 0.16 * Math.sin(Math.PI * blow);
+    rig.body.position.x += Math.sin(t * 9) * 0.14 * blow;
+    rig.body.rotation.z += Math.sin(t * 24) * 0.07 * up;
+    rig.body.scale.y *= 1 - 0.1 * up;
+    rig.tails?.forEach((blades) => (blades.rotation.y += Math.PI * (4 * up + 8 * blow)));
+  },
+  // Sinks under its hat while the drop on top swells, then jumps and shakes it all off
+  dew_cap(rig, { up, blow, t }) {
+    rig.body.scale.y *= 1 - 0.2 * up - 0.16 * blow ** 6;
+    rig.body.scale.x *= 1 + 0.09 * up + 0.1 * blow ** 6;
+    rig.body.scale.z *= 1 + 0.09 * up + 0.1 * blow ** 6;
+    rig.body.position.y += 0.52 * Math.sin(Math.PI * Math.min(1, blow * 1.02));
+    rig.body.position.z += 0.26 * blow - 0.06 * up;
+    rig.body.rotation.z += Math.sin(t * 30) * 0.04 * up;
+    rig.tails?.forEach((drop) => {
+      drop.scale.multiplyScalar(1 + 0.45 * up - 0.3 * blow);
+      drop.rotation.z += Math.sin(t * 14) * 0.2 * up;
+    });
+  },
+  // Leans far back, crest up, and knocks with the whole body
+  pecker_knock(rig, { up, blow, t }) {
+    rig.body.rotation.x += 0.5 * blow - 0.3 * up;
+    rig.body.position.y += 0.1 * up + 0.12 * blow;
+    rig.body.position.z += 0.42 * blow - 0.12 * up;
+    rig.body.rotation.z += Math.sin(t * 28) * 0.03 * up;
+    wings(rig, 0.5 * up + 0.7 * blow, 1 + 0.12 * up);
+    rig.ears?.forEach((crest) => {
+      crest.scale.multiplyScalar(1 + 0.14 * up);
+      crest.rotation.x += 0.28 * up - 0.2 * blow;
+    });
+    rig.tails?.forEach((tail) => (tail.rotation.x += 0.35 * up - 0.4 * blow));
+  },
   // Rears up with a full chest and open wings, then throws the head forward and spits
   drake_ash(rig, { up, blow }) {
     rig.body.rotation.x += 0.34 * blow - 0.34 * up;
@@ -513,6 +772,18 @@ const MOB_POSES: Partial<Record<EnemyArchetype, FoeGesture['pose']>> = {
     wings(rig, 0.6 * up - 0.3 * blow, 1 + 0.28 * up);
   },
 };
+
+/** Bitola's charge met nobody and the cone went into the salt: upside down, feet in the air, pushing at the floor. `k` from 0 to 1 */
+function jam(rig: AnimatedRig, k: number, t: number, still: boolean): void {
+  const tug = still ? 0 : Math.sin(t * 15) * k;
+  rig.body.rotation.z += Math.PI * k + tug * 0.07;
+  rig.body.position.y += rig.body.scale.y * 0.74 * k + Math.sin(Math.PI * k) * 0.3;
+  if (rig.head) rig.head.rotation.x -= 0.1 * k;
+  sides(rig.arms, (arm, side) => {
+    arm.rotation.x -= 2.5 * k;
+    arm.rotation.z += side * (0.3 * k + tug * 0.12);
+  });
+}
 
 const FREED_S = 1.35;
 const CALM_S = 0.42;
@@ -547,6 +818,30 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
     if (archetype === 'wisp_storm') {
       body.position.y += 2.3 * away;
       body.position.x += Math.sin(k * 7) * 0.22 * side;
+    } else if (archetype === 'nani_proof') {
+      // Only paper: it thins to a sheet and flutters away
+      body.scale.x *= Math.max(0.05, 1 - 1.2 * rise(k, 0, 0.6));
+      body.rotation.y += side * 2.4 * k;
+      body.rotation.z += Math.sin(k * 15) * 0.3;
+      body.position.x += side * 0.5 * Math.sin(k * 9);
+      body.position.y += 1.8 * away;
+    } else if (archetype === 'letter_gull' || archetype === 'dobra_paper') {
+      // Off to be delivered: banks and climbs away, tips beating
+      body.rotation.z -= side * 0.4 * rise(k, 0, 0.3);
+      body.rotation.y += side * 0.7 * rise(k, 0, 0.4);
+      body.position.x += side * 1.9 * away;
+      body.position.y += 1.9 * away;
+      body.position.z -= 0.6 * away;
+      sides(rig.leftWing && rig.rightWing && [rig.leftWing, rig.rightWing], (tip, s) => (tip.rotation.z += s * Math.sin(k * 34) * 0.35));
+    } else if (archetype === 'seed_spinner') {
+      // A seed on the wind: straight up, turning
+      body.rotation.y += side * 22 * k * k;
+      body.position.y += 2.4 * away;
+      body.position.x += side * 0.7 * away + Math.sin(k * 8) * 0.16;
+    } else if (archetype === 'mole_drill') {
+      // Goes home the way it came: down
+      body.rotation.y += side * 5 * k * k;
+      body.position.y += 0.3 * beat(k, 0, 0.12, 0.16, 0.34) - 1.5 * rise(k, 0.2, 0.9);
     } else if (archetype === 'puffer_pearl') {
       // Lets the air out and whirls away like a loose balloon
       const thin = 1 - 0.3 * rise(k, 0, 0.5);
@@ -558,7 +853,7 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
       body.position.y += 1.7 * away + Math.cos(k * 13) * 0.16 - 0.16;
       body.position.z -= 0.5 * away;
       wings(rig, Math.sin(k * 44) * 0.6, 1);
-    } else if (archetype === 'drake_ash') {
+    } else if (archetype === 'drake_ash' || archetype === 'pecker_knock') {
       body.rotation.y += side * 2.3 * rise(k, 0, 0.3);
       body.position.set(body.position.x + side * 1.9 * away, body.position.y + 1.7 * away, -1 * away);
       wings(rig, Math.sin(k * 40) * 0.6, 1.2);
@@ -572,6 +867,16 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
     }
   }
   return 1 - rise(k, 0.72, 1);
+}
+
+/** Freed, Cora keeps her wings open and beats them slowly: a hundred years closed. `from` is how open the fight left them. */
+export function openFreedWings(rig: AnimatedRig, t: number, from: number, still: boolean): void {
+  const spread = still ? 1 : from + (1 - from) * rise(t, 0.3, 1.1);
+  const flutter = still ? 0 : Math.sin(t * 5) * 0.09 * rise(t, 0.3, 1.1);
+  sides(rig.leftWing && rig.rightWing && [rig.leftWing, rig.rightWing], (wing, s) => {
+    wing.rotation.z = s * (1.32 * spread + flutter);
+    wing.rotation.y += s * 0.22 * spread;
+  });
 }
 
 /** The healing crystal comes apart: the prism, now clear, rises like a lantern while the base sinks into the floor */
@@ -673,7 +978,7 @@ export class FoeMove {
   private show?: (b: Beat) => void;
   private wave?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
-  private readonly beat: Beat = { up: 0, blow: 0, t: 0, side: 0 };
+  private readonly beat: Beat = { up: 0, blow: 0, t: 0, side: 0, open: 0 };
   /** The mob's everyday attack, which no warning announces */
   private readonly lesser: ReadyBeat = { ready: 0, hit: 0 };
   /** The warning that falls next */
@@ -684,10 +989,15 @@ export class FoeMove {
   private shown = false;
   private frozen = false;
   private fume?: Fume;
+  /** Head down in the salt: when it got stuck, how far in it is and the salt around it */
+  private jammedAt = -Infinity;
+  private jammed = 0;
+  private salt?: Stage;
 
   static for(e: BattleEnemy, rig: AnimatedRig, light: boolean): FoeMove | undefined {
     if (!rig.baked) return undefined;
-    const pose = MOB_POSES[e.archetype];
+    // A boss that comes back as a captain or a common foe keeps its pose, without the effects
+    const pose = MOB_POSES[e.archetype] ?? GESTURES[e.archetype]?.pose;
     const gesture = e.isBoss ? GESTURES[e.archetype] : pose && { pose };
     return gesture && new FoeMove(gesture, e, rig, light);
   }
@@ -722,11 +1032,13 @@ export class FoeMove {
   }
 
   /** Reads the fight. A broken guard drops the gesture; ice holds the body where it was. */
-  follow(e: BattleEnemy, warnings: readonly TelegraphZone[]): void {
+  follow(e: BattleEnemy, warnings: readonly TelegraphZone[], lights = 0): void {
     const b = this.beat;
     const now = e.bobPhase / PACE;
     const dt = Math.max(0, now - b.t);
     b.t = now;
+    const open = e.archetype === 'boss_cora' ? (lights >= 3 ? 1 : lights * 0.16) : 0;
+    b.open += THREE.MathUtils.clamp(open - b.open, -dt * 2.5, dt * 2.5);
     let next: TelegraphZone | undefined;
     for (const w of warnings) if (w.sourceUid === e.uid && (!next || w.duration - w.elapsed < next.duration - next.elapsed)) next = w;
     const fell = this.pending !== undefined && !warnings.some((w) => w.id === this.pending);
@@ -740,6 +1052,11 @@ export class FoeMove {
     if (e.enraged && !this.furious) this.roarAt = now;
     this.furious = e.enraged;
     this.frozen = e.freezeTimer > 0;
+    if (e.archetype === 'mole_drill') {
+      if (e.staggerTimer <= 0) this.jammedAt = -Infinity;
+      else if (this.jammedAt === -Infinity) this.jammedAt = now;
+      this.jammed = Math.min(rise(now - this.jammedAt, 0, 0.24), rise(e.staggerTimer, 0, 0.36));
+    }
 
     const { lesser } = this;
     if (!this.frozen || e.staggerTimer > 0) {
@@ -774,12 +1091,18 @@ export class FoeMove {
     const b = this.beat;
     const howl = (b.t - this.roarAt) / ROAR_S;
     const loud = howl < 1 ? beat(howl, 0, 0.16, 0.62, 1) * (1 - this.busy) : 0;
+    if (this.jammed > 0) jam(this.rig, still ? 1 : this.jammed, b.t, still);
+    if (this.jammed > 0 || this.salt) {
+      this.salt ??= this.heap();
+      this.salt.root.visible = this.jammed > 0;
+      this.salt.root.scale.setScalar(this.rig.body.scale.x * (still ? 1 : Math.max(0.001, this.jammed)));
+    }
     if (!still) {
       if (loud > 0) roar(this.rig, loud, b.t);
       const { ready, hit } = this.lesser;
-      const pose = this.busy > 0 || ready + hit === 0 ? b : { up: LESSER * ready * (1 - hit), blow: LESSER * hit, t: b.t, side: 0 };
-      if (pose.up + pose.blow > 0) this.act(pose);
-    }
+      const pose = this.busy > 0 || ready + hit === 0 ? b : { up: LESSER * ready * (1 - hit), blow: LESSER * hit, t: b.t, side: 0, open: b.open };
+      if (pose.up + pose.blow + pose.open > 0) this.act(pose);
+    } else if (b.open > 0) this.act({ up: 0, blow: 0, t: 0, side: 0, open: b.open });
     if (!this.gesture.build) return;
     if (this.furious) (this.fume ??= new Fume(this.rig, this.gesture.wide ?? 0.7)).play(b.t, still, !this.frozen);
     // Under the ice the body keeps its pose, but fire, bolts and cold go out
@@ -791,7 +1114,7 @@ export class FoeMove {
 
     const stage = (this.stage ??= this.prepare());
     // Without motion the effect only fades in as the blow gets closer
-    this.show?.(!active ? { up: 0, blow: 0, t: b.t, side: b.side } : still ? { up: b.up > 0 ? 1 : 0, blow: b.blow > 0 ? 1 : 0, t: 0, side: b.side } : b);
+    this.show?.(!active ? { up: 0, blow: 0, t: b.t, side: b.side, open: b.open } : still ? { up: b.up > 0 ? 1 : 0, blow: b.blow > 0 ? 1 : 0, t: 0, side: b.side, open: b.open } : b);
     if (still) stage.fade(this.busy);
     if (this.wave) {
       this.wave.scale.setScalar(still ? 1 : 0.5 + 0.9 * howl);
@@ -816,6 +1139,17 @@ export class FoeMove {
     });
   }
 
+  /** The salt that holds the cone */
+  private heap(): Stage {
+    const stage = new Stage(this.light);
+    const s = new Sketch();
+    for (const [x, z, r] of [[-0.3, 0.12, 0.13], [0.28, 0.14, 0.12], [-0.12, 0.26, 0.11], [0.12, 0.28, 0.1], [-0.44, -0.02, 0.09], [0.43, 0, 0.1], [0, -0.16, 0.16], [0.24, -0.12, 0.12], [-0.24, -0.12, 0.13]])
+      s.solid([x, 0, z], [[0, r * 1.15], [r * 0.7, r * 0.85], [r * 1.3, 0]], 6, ['#b9b3d6', '#ece8f7', '#ffffff'], { ink: this.light ? '' : '#1d1626', edge: 0.014, spin: x * 7 });
+    stage.add(s, undefined, 1);
+    this.rig.root.add(stage.root);
+    return stage;
+  }
+
   private prepare(): Stage {
     const stage = new Stage(this.light);
     stage.root.scale.copy(this.home[0].scale);
@@ -836,5 +1170,6 @@ export class FoeMove {
     this.rest();
     this.stage?.dispose();
     this.fume?.dispose();
+    this.salt?.dispose();
   }
 }

@@ -820,8 +820,8 @@ export interface SceneryProps {
   dispose(): void;
 }
 
-/** Arena props: same baked format as the creatures, but unlit. `mood` recolors each linear vertex color in place. */
-export function buildSceneryProps(mesh: CreatureMesh, mood?: (color: THREE.Color, up: number) => void): SceneryProps {
+/** Arena props: same baked format as the creatures, but unlit. `mood` recolors each linear vertex color in place, except in the parts named in `plain`. */
+export function buildSceneryProps(mesh: CreatureMesh, mood?: (color: THREE.Color, up: number) => void, plain: string[] = []): SceneryProps {
   const paint = new THREE.MeshBasicMaterial({ vertexColors: true });
   const inkColor = new THREE.Color(mesh.ink);
   mood?.(inkColor, 0);
@@ -838,7 +838,7 @@ export function buildSceneryProps(mesh: CreatureMesh, mood?: (color: THREE.Color
     for (const [layer, shared] of layers) {
       if (layer === LIGHT_INK) continue;
       let geo = shared;
-      if (mood && layer !== INK_LAYER) {
+      if (mood && layer !== INK_LAYER && !plain.includes(name)) {
         geo = shared.clone();
         const { color: colors, normal } = geo.attributes;
         for (let i = 0; i < colors.count; i++) {

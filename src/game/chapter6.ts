@@ -56,8 +56,8 @@ export const CHAPTER6_STAGES: StageDef[] = [
     tip: 'Arraste um aliado até a flor aberta: ela dá escudo!',
     rule: { name: 'Via Livre', desc: 'Uma flor se abre de tempos em tempos. O aliado que chegar nela ganha escudo.', bloomEvery: 9 },
     recommendedLevel: 30,
-    statScale: 24.6,
-    atkScale: 26.8,
+    statScale: 25.1,
+    atkScale: 27.35,
     miniBoss: 'Brotim Teimoso',
     waves: [
       [
@@ -132,8 +132,8 @@ export const CHAPTER6_STAGES: StageDef[] = [
     tip: 'O trem avisa antes de passar. Faça um Elo para desviar o próximo!',
     rule: { name: 'Troca de Via', desc: 'O trem cruza a plataforma. Um Elo o desvia, e ele quebra parte dos escudos inimigos.', trainEvery: 10 },
     recommendedLevel: 30,
-    statScale: 26.4,
-    atkScale: 28.6,
+    statScale: 26.1,
+    atkScale: 28.2,
     miniBoss: 'Vigia do Cais',
     waves: [
       [
@@ -210,7 +210,7 @@ export const CHAPTER6_STORY: Record<number, { intro: StoryScene; outro: StorySce
         { name: 'Vico', text: 'Três luzes. Mas aqui no trilho eu conto quatro batidas.' },
         { name: 'Tuca', text: 'Vou tentar a alavanca do correio. Um tiro só!' },
         { text: 'A alavanca vira. Uma revoada de Selinhos cobre a plataforma.' },
-        { name: 'Tuca', text: 'Pegue o orbe com selo! Ele enche o Prisma do aliado mais próximo.' },
+        { name: 'Tuca', text: 'Pegue o orbe com selo! Quem pegar fica com o Prisma cheio.' },
       ],
     },
     outro: {
@@ -250,7 +250,7 @@ export const CHAPTER6_STORY: Record<number, { intro: StoryScene; outro: StorySce
       lines: [
         { text: 'Um passo. A toupeira abaixa a cabeça. O teto solta uma chuva de sal.' },
         { name: 'Malho', text: 'Bitola está protegendo o túnel. Eu seguro a viga!' },
-        { name: 'Malho', text: 'Saia da faixa. Quando a broca prender no sal, é a sua chance!' },
+        { name: 'Malho', text: 'Todo mundo fora da faixa! Se a broca errar todos, ela prende no sal.' },
       ],
     },
     outro: {
@@ -300,7 +300,7 @@ export const CHAPTER6_STORY: Record<number, { intro: StoryScene; outro: StorySce
       title: 'A Última Parada',
       lines: [
         { text: 'O apito se cala. Uma quarta batida. Bruma encosta o focinho no trilho.' },
-        { name: 'Dona Bruma', text: 'Ainda querem que eu vá buscar vocês?' },
+        { name: 'Dona Bruma', portrait: 'boss_bruma', text: 'Ainda querem que eu vá buscar vocês?' },
         { name: 'Ratinho', text: 'A gente só queria que você abrisse a porta.' },
         { text: 'Bitola abre a saída. Bruma baixa a grade do peito como uma rampa.' },
         { frame: 'chegamos_bem', text: 'O ratinho entrega a Vico a carta que vai mandar amanhã.' },

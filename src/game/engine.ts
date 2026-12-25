@@ -21,7 +21,7 @@ import type { MobVariant,
   RelicId,
   ResonanceComboDef,
   RiftOrb,
-  BloomPad,
+  BloomPad, FloorMark,
   RiftOrbKind,
   SaveState,
   SpellVfx,
@@ -89,6 +89,13 @@ const ELO_BREAK = 2.2;
 /** Com menos Elos há menos congelamento e cura; os inimigos batem um pouco menos para compensar. */
 const ENEMY_DAMAGE = 0.8;
 
+export interface Contribution {
+  id: CreatureVisualId;
+  damage: number;
+  heal: number;
+  guard: number;
+}
+
 export interface BattleEndSummary {
   victory: boolean;
   stage: StageDef;
@@ -102,6 +109,10 @@ export interface BattleEndSummary {
   clutchDodges?: number;
   /** Aliados de pé no fim e total da equipe, sem contar guardiões. */
   aliveCount: number;
+  /** O que cada um fez, com o Guardião no fim. Num Elo, o valor se divide entre quem ligou. */
+  contrib: Contribution[];
+  /** Quem terminou a luta caído. */
+  fallen: CreatureVisualId[];
   totalSquad: number;
   overSummons: number;
   skillsUsed: number;
@@ -169,6 +180,15 @@ const ENEMY_SPECS: Record<
   letter_gull: { name: 'Selinho', element: 'eter', hp: 1550, breakShield: 0, atk: 58, speed: 36, radius: 22 },
   cactus_sprout: { name: 'Brotim', element: 'brisa', hp: 1850, breakShield: 0, atk: 60, speed: 24, radius: 25 },
   mole_drill: { name: 'Bitola', element: 'faisca', hp: 2300, breakShield: 0, atk: 68, speed: 22, radius: 30 },
+  toc_stamp: { name: 'Toc', element: 'chama', hp: 1700, breakShield: 0, atk: 59, speed: 30, radius: 24 },
+  dobra_paper: { name: 'Dobra', element: 'brisa', hp: 1500, breakShield: 0, atk: 58, speed: 36, radius: 22 },
+  rolo_ink: { name: 'Rolo', element: 'eter', hp: 2300, breakShield: 0, atk: 68, speed: 20, radius: 30 },
+  boss_nani: { name: 'Dona Nani', element: 'mare', hp: 27000, breakShield: 3200, atk: 118, speed: 18, radius: 54 },
+  seed_spinner: { name: 'Pião', element: 'brisa', hp: 1550, breakShield: 0, atk: 59, speed: 38, radius: 22 },
+  dew_cap: { name: 'Pingo', element: 'mare', hp: 1750, breakShield: 0, atk: 60, speed: 27, radius: 24 },
+  pecker_knock: { name: 'Toco', element: 'faisca', hp: 2250, breakShield: 0, atk: 69, speed: 26, radius: 28 },
+  boss_cora: { name: 'Cora', element: 'eter', hp: 30000, breakShield: 3300, atk: 120, speed: 18, radius: 54 },
+  nani_proof: { name: 'Cópia de Nani', element: 'eter', hp: 3600, breakShield: 760, atk: 52, speed: 22, radius: 34 },
   boss_bruma: { name: 'Dona Bruma', element: 'mare', hp: 25000, breakShield: 3200, atk: 118, speed: 20, radius: 54 },
   boss_elia: { name: 'Élia', element: 'eter', hp: 24500, breakShield: 3100, atk: 116, speed: 20, radius: 50 },
   crystal_totem: { name: 'Cristal Curativo', element: 'eter', hp: 1450, breakShield: 0, atk: 0, speed: 0, radius: 22 },
@@ -274,12 +294,30 @@ export class BattleEngine {
   private bloomTimer = 4;
   private trainTimer = 6;
   public bloom: BloomPad | null = null;
+  /** Capítulo 7. `stamp` é o aliado carimbado e o tempo que falta para estourar. */
+  public floor: FloorMark[] = [];
+  public stamp: { uid: string; left: number } | null = null;
+  public platesDown = false;
+  private stampTimer = 5;
+  private inkTimer = 4;
+  private inkTick = 0;
+  private decoyReadyAt = 0;
+  private decoy: BattleUnit | null = null;
+  /** Capítulo 8. `lights` são as respostas acesas contra Cora, de 0 a 3. */
+  public lights = 0;
+  private ruleTimer = 4;
+  private ruleTick = 0;
+  private rootsFree = false;
   private firstOrbSpawned = false;
   private attackCounters = new Map<string, number>();
   private lastDodgeRewardAt = new Map<string, number>();
   private lastCooldownHintMs = 0;
   private damageSlot = 0;
   private pendingStrike: (() => void) | null = null;
+  /** De quem é o dano, a cura e o escudo deste instante. Vazio: de ninguém (queimadura, bênção, orbe). */
+  private credit: CreatureVisualId[] = [];
+  private tally = new Map<CreatureVisualId, Contribution>();
+  private burnBy = new Map<string, CreatureVisualId>();
   /** Efeitos marcados para daqui a pouco, no tempo de luta (heroKits.ts). */
   private delayed: { at: number; run: () => void }[] = [];
   private hitGuards = new Map<string, { until: number; onHit: (attacker: BattleEnemy | null) => void }>();
@@ -598,6 +636,11 @@ export class BattleEngine {
   }
 
   private spawnWave(index: number): void {
+    this.dropPlates();
+    if (this.stage.rule?.rootEvery) {
+      this.rootsFree = false;
+      this.floor = [];
+    }
     this.waveIndex = index;
     const wave = this.stage.waves[index];
     if (!wave) return;
@@ -736,6 +779,7 @@ export class BattleEngine {
     const vitalMult = u.relicId === 'emerald_vital' ? 1.25 : 1.0;
     const breakMult = u.relicId === 'topaz_breaker' ? 1.5 : 1.0;
 
+    this.credit = [u.def.id];
     const ownSkill = HERO_SKILLS[u.def.id];
     if (ownSkill) {
       ownSkill(this.kit(), u);
@@ -790,6 +834,7 @@ export class BattleEngine {
       u.prisma = Math.min(100, u.prisma + 8);
       this.addFloatingText(u.x, u.y - 34, `${elMeta.icon} ${u.def.skillName.toUpperCase()}!`, elMeta.color, 1.1);
     }
+    this.credit = [];
     return true;
   }
 
@@ -809,19 +854,34 @@ export class BattleEngine {
         const actual = Math.min(u.maxHp - u.hp, amount);
         if (!u.alive || actual <= 0) return;
         u.hp += actual;
+        this.score('heal', actual);
         this.addFloatingText(u.x, u.y - 24, `+${actual}`, '#10b981', 0.95);
         this.spawnBurst(u.x, u.y, '#34d399', 6);
       },
       shield: (u, amount) => {
-        if (u.alive) u.shield = Math.max(u.shield, Math.min(Math.round(u.maxHp * 0.55), u.shield + amount));
+        if (!u.alive) return;
+        const before = u.shield;
+        u.shield = Math.max(u.shield, Math.min(Math.round(u.maxHp * 0.55), u.shield + amount));
+        this.score('guard', u.shield - before);
       },
       later: (u, seconds, run, acrossWaves = false) => {
         const wave = this.waveIndex;
+        const credit = this.credit;
         this.delayed.push({ at: this.elapsed + seconds, run: () => {
-          if (u.alive && (acrossWaves || wave === this.waveIndex)) run();
+          if (!u.alive || (!acrossWaves && wave !== this.waveIndex)) return;
+          this.credit = credit;
+          run();
+          this.credit = [];
         } });
       },
-      guard: (u, seconds, onHit) => void this.hitGuards.set(u.uid, { until: this.elapsed + seconds, onHit }),
+      guard: (u, seconds, onHit) => {
+        const credit = this.credit;
+        this.hitGuards.set(u.uid, { until: this.elapsed + seconds, onHit: (attacker) => {
+          this.credit = credit;
+          onHit(attacker);
+          this.credit = [];
+        } });
+      },
       mark: (x, y, color) => this.spawnRing(x, y, color, 60),
       strike: (e, damage, breakPower, color) => this.damageEnemy(e, damage, color, true, breakPower),
     });
@@ -916,10 +976,12 @@ export class BattleEngine {
 
   public pointerMove(x: number, y: number): void {
     if (this.finished || this.pendingBlessings || this.victorySlowTimer > 0 || this.dragMode === 'none') return;
+    if (this.dragMode === 'unit') this.touchDrops(this.pointerX, this.pointerY, x, y);
     this.pointerX = x;
     this.pointerY = y;
 
-    if (this.dragMode === 'unit' && this.dragUnit && this.dragUnit.prisma >= 100 && this.linkedUnits.length < 3) {
+    // Carimbado não vira Elo no caminho: o arraste dele é para levar a marca ao inimigo.
+    if (this.dragMode === 'unit' && this.dragUnit && this.dragUnit.uid !== this.stamp?.uid && this.dragUnit.prisma >= 100 && this.linkedUnits.length < 3) {
       for (const u of this.units) {
         if (!u.alive || u.isGuardian || u.prisma < 100) continue;
         if (this.linkedUnits.includes(u)) continue;
@@ -940,6 +1002,8 @@ export class BattleEngine {
 
   /** Solta o gesto sem executar nada. */
   public pointerCancel(): void {
+    // Soltou no meio do caminho: a conta das gotas recomeça.
+    for (const m of this.floor) if (m.kind === 'dropOn') m.kind = 'drop';
     this.dragMode = 'none';
     this.dragUnit = null;
     this.linkedUnits = [];
@@ -993,6 +1057,12 @@ export class BattleEngine {
           const startY = this.dragUnit.y;
           const clampedX = Math.max(38, Math.min(ARENA_W - 38, x));
           const clampedY = Math.max(205, Math.min(ARENA_H - 110, y));
+          if (this.floor.some((m) => m.kind === 'root' && m.x === startX && m.y === startY)) {
+            this.addFloatingText(startX, startY - 34, '🌱 PRESO! Faça um Elo', '#fcd34d', 1.05);
+            this.pointerCancel();
+            return;
+          }
+          this.stitchCrack(startX, clampedX);
           const danger = this.getPointTelegraphDanger(startX, startY);
           const nowSafe = !this.isPointInTelegraph(clampedX, clampedY);
 
@@ -1034,6 +1104,12 @@ export class BattleEngine {
     this.lastDodgeRewardAt.set(unit.uid, this.elapsed);
 
     this.perfectDodges += 1;
+    if (this.stage.rule?.carbonCopy && this.elapsed >= this.decoyReadyAt) {
+      this.decoyReadyAt = this.elapsed + 8;
+      this.decoy = { ...unit, uid: 'decoy', targetX: unit.x, targetY: unit.y };
+      this.floor.push({ kind: 'decoy', x: unit.x, y: unit.y, radius: 34, life: 3.5 });
+      this.addFloatingText(unit.x, unit.y - 54, '📄 ISCA! Atrai os golpes', '#0284c7', 1.05);
+    }
     const hasFrost = this.activeBlessings.has('frost_dodge');
     const bonusPrisma = isClutch ? (hasFrost ? 46 : 30) : hasFrost ? 40 : 20;
     unit.prisma = Math.min(100, unit.prisma + bonusPrisma);
@@ -1172,6 +1248,9 @@ export class BattleEngine {
 
     this.combosUsed += 1;
     this.divertTrain();
+    this.freshInk();
+    this.freeRoots();
+    this.lightUp();
     this.addPortalGems(isTriple ? 2 : 1);
     if (!this.save.discoveredCombos.includes(combo.id)) {
       this.save.discoveredCombos.push(combo.id);
@@ -1190,6 +1269,7 @@ export class BattleEngine {
     };
 
     this.pendingStrike = () => {
+      this.credit = chain.map((u) => u.def.id);
       sound.playCombo(isTriple);
       this.addHitStop(isTriple ? 0.115 : 0.07);
       this.addShake(isTriple ? 16 : 11);
@@ -1326,6 +1406,7 @@ export class BattleEngine {
 
     this.portalGems = 0;
     this.overSummons += 1;
+    this.liftPlates();
     sound.playCutIn();
     sound.playPortalSummon();
     this.emitSpellVfx('portal_rift', x, y, def.primaryColor, def.accentColor, 1.55);
@@ -1342,6 +1423,7 @@ export class BattleEngine {
     };
 
     this.pendingStrike = () => {
+      this.credit = [def.id];
       this.addHitStop(0.11);
       this.addShake(17);
       this.vibrate([20, 30, 28]);
@@ -1424,6 +1506,20 @@ export class BattleEngine {
     const strike = this.pendingStrike;
     this.pendingStrike = null;
     strike?.();
+    this.credit = [];
+  }
+
+  private score(what: 'damage' | 'heal' | 'guard', amount: number): void {
+    if (amount <= 0) return;
+    // Cura e escudo de um Elo contam para quem tem esse papel; sem ninguém do papel, divide entre todos.
+    const role = what === 'heal' ? 'tecelao' : what === 'guard' ? 'bastiao' : null;
+    const experts = role ? this.credit.filter((id) => this.units.some((u) => u.def.id === id && u.def.role === role)) : [];
+    const share = experts.length ? experts : this.credit;
+    for (const id of share) {
+      const row = this.tally.get(id) ?? { id, damage: 0, heal: 0, guard: 0 };
+      row[what] += amount / share.length;
+      this.tally.set(id, row);
+    }
   }
 
   private healSquad(healAmount: number, shieldAmount: number): void {
@@ -1432,10 +1528,13 @@ export class BattleEngine {
       if (healAmount > 0) {
         const actual = Math.min(u.maxHp - u.hp, healAmount);
         u.hp += actual;
+        this.score('heal', actual);
         if (actual > 0) this.addFloatingText(u.x, u.y - 24, `+${actual}`, '#10b981', 0.95);
       }
       if (shieldAmount > 0) {
+        const before = u.shield;
         u.shield = Math.min(Math.round(u.maxHp * 0.55), u.shield + shieldAmount);
+        this.score('guard', u.shield - before);
       }
       this.spawnBurst(u.x, u.y, '#34d399', 6);
     }
@@ -1456,11 +1555,12 @@ export class BattleEngine {
     if (enemy.breakShield <= 0 || amount <= 0) return;
     enemy.breakShield = Math.max(0, enemy.breakShield - amount);
     if (enemy.breakShield <= 0) {
+      if (enemy.archetype === 'nani_proof') enemy.hp = 0;
       enemy.staggerTimer = 5.5;
       this.reactToHit(enemy, 1);
       // Quebrar o escudo interrompe o golpe que ele preparava.
       if (this.cancelAttacks(enemy)) {
-        this.bossAlert = { text: enemy.archetype === 'boss_nauria' ? '🌊 MARÉ INTERROMPIDA!' : enemy.archetype === 'boss_bruma' ? '🚂 APITO EM SILÊNCIO!' : '✦ GOLPE INTERROMPIDO!', timer: 1, maxTimer: 1, color: '#059669' };
+        this.bossAlert = { text: enemy.archetype === 'boss_nauria' ? '🌊 MARÉ INTERROMPIDA!' : enemy.archetype === 'boss_bruma' ? '🚂 APITO EM SILÊNCIO!' : enemy.archetype === 'boss_nani' ? '🖨️ PRENSA TRAVADA!' : '✦ GOLPE INTERROMPIDO!', timer: 1, maxTimer: 1, color: '#059669' };
       }
       enemy.atkCooldown = 2.0;
       this.addHitStop(0.11);
@@ -1496,6 +1596,8 @@ export class BattleEngine {
       this.shredBreakShield(enemy, breakPower);
     }
     let mult = enemy.armorBreakTimer > 0 ? 1.28 : 1.0;
+    if (this.platesDown) mult *= 0.5;
+    if (enemy.archetype === 'boss_cora' && this.lights >= 3) mult *= 2;
     if (enemy.staggerTimer > 0) {
       mult *= 1.75; // Massive reward for breaking boss/elite shields!
     } else if (enemy.breakShield > 0) {
@@ -1505,7 +1607,9 @@ export class BattleEngine {
     const dmg = Math.max(1, Math.round(rawDamage * mult));
     // Nenhum mob cai antes de o jogador aprender os três gestos.
     const floor = this.tutorial || this.tutorialQueue.length > 0 ? 1 : 0;
+    const before = enemy.hp;
     enemy.hp = Math.max(floor, enemy.hp - dmg);
+    this.score('damage', before - enemy.hp);
     enemy.hitFlash = 0.14;
     this.reactToHit(enemy, isCrit ? 0.7 : 0.25);
     if (isCrit && this.elapsed - this.lastImpactStopAt > 0.3) {
@@ -1649,6 +1753,9 @@ export class BattleEngine {
       this.updateHazard(dt);
       this.updateTrain(dt);
       this.updateBloom(dt);
+      this.updateStamp(dt);
+      this.updateFloor(dt);
+      this.updateRoots(dt);
       this.updateTelegraphs(dt);
       this.updateProjectiles(dt);
     }
@@ -1736,10 +1843,10 @@ export class BattleEngine {
       this.letterTimer -= dt;
       if (this.letterTimer <= 0 && !this.orbs.some((o) => o.kind === 'letter')) {
         this.letterTimer = letterEvery;
-        const spot = this.freeSpot(90);
+        const spot = this.freeSpot(80);
         if (spot) {
           this.orbs.push({ id: nextId('orb'), kind: 'letter', x: spot[0], y: spot[1], life: 9, maxLife: 9, bobPhase: 0 });
-          this.spawnRing(spot[0], spot[1], '#f43f5e', 56);
+          this.spawnRing(spot[0], spot[1], '#fde047', 56);
         }
       }
     }
@@ -1818,7 +1925,9 @@ export class BattleEngine {
   private updateUnits(dt: number): void {
     const prismaRateMult =
       (this.activeBlessings.has('prisma_haste') ? 1.38 : 1.0) * (this.stage.rule?.prismaMult ?? 1);
-    const skillDt = dt * (this.stage.rule?.skillRechargeMult ?? 1);
+    // Sozinha na primeira fase, a Kitsune não tem Elo para preencher a espera: a técnica volta antes.
+    const solo = this.stage.id === 1 && ownedSquad(this.save).length === 1 ? 1.3 : 1;
+    const skillDt = dt * solo * (this.stage.rule?.skillRechargeMult ?? 1);
 
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i];
@@ -1977,6 +2086,7 @@ export class BattleEngine {
           this.spawnRing(e.x, e.y, elCol, 48);
           this.spawnBurst(e.x, e.y, elCol, 11);
           if (e.variant === 'explosivo') this.explodeMob(e);
+          if (e.archetype === 'nani_proof') this.tearProof();
         }
         this.enemies.splice(i, 1);
         continue;
@@ -1991,7 +2101,11 @@ export class BattleEngine {
       if (e.burnTimer > 0) {
         e.burnTimer -= dt;
         if (Math.random() < dt * 3.2) {
+          // Fogo de Elo ou de técnica em área conta para o herói de Chama do time.
+          const by = this.burnBy.get(e.uid) ?? this.units.find((u) => u.def.element === 'chama')?.def.id;
+          this.credit = by ? [by] : [];
           this.damageEnemy(e, Math.round(e.maxHp * 0.01 + 22), '#f97316', false, 18);
+          this.credit = [];
         }
       }
 
@@ -2059,6 +2173,10 @@ export class BattleEngine {
                       ? 'bell_larva'
                       : e.archetype === 'boss_bruma'
                         ? 'letter_gull'
+                        : e.archetype === 'boss_nani'
+                          ? 'nani_proof'
+                          : e.archetype === 'boss_cora'
+                            ? 'seed_spinner'
                         : 'wolf_ember';
         const spec = ENEMY_SPECS[minionType];
         const sides = e.archetype === 'boss_crystal_archon' ? [1] : [-1, 1];
@@ -2066,6 +2184,7 @@ export class BattleEngine {
           const mx = Math.max(54, Math.min(ARENA_W - 54, e.x + side * 95));
           const my = Math.min(240, e.y + 38);
           const mHp = Math.round(spec.hp * 0.8 * scale);
+          const mShield = Math.round(spec.breakShield * Math.min(2.2, 1 + (scale - 1) * 0.65));
           this.enemies.push({
             uid: nextId('enemy'),
             archetype: minionType,
@@ -2077,8 +2196,8 @@ export class BattleEngine {
             radius: spec.radius,
             hp: mHp,
             maxHp: mHp,
-            breakShield: 0,
-            maxBreakShield: 0,
+            breakShield: mShield,
+            maxBreakShield: mShield,
             staggerTimer: 0,
             atk: Math.round(spec.atk * this.enemyAtkScale()),
             speed: spec.speed,
@@ -2227,6 +2346,10 @@ export class BattleEngine {
             this.tideAttack(e, target);
           } else if (e.archetype === 'boss_bruma') {
             this.trainCharge(e, target);
+          } else if (e.archetype === 'boss_nani') {
+            this.pressRun(e, target);
+          } else if (e.archetype === 'boss_cora') {
+            this.wingSong(e, target);
           } else if (e.archetype === 'boss_elia') {
             this.pushEchoRing(e, target, '🔔 CANTIGA DE CASA', 1.8, e.enraged);
             this.bossAlert = { text: `⚠ ÉLIA: 🔔 CANTIGA DE CASA${e.enraged ? ' DUPLA' : ''}!`, timer: 1.85, maxTimer: 1.85, color: '#7c3aed' };
@@ -2274,8 +2397,8 @@ export class BattleEngine {
             this.pushEchoRing(e, target, undefined, 1.45);
             continue;
           }
-          // O Baiacu solta um jato e o Selinho plana em linha reta; os outros mobs marcam um círculo.
-          const jet = e.archetype === 'puffer_pearl' || e.archetype === 'letter_gull';
+          // O Baiacu solta um jato, e Selinho, Dobra e Pião avançam em linha reta; os outros mobs marcam um círculo.
+          const jet = e.archetype === 'puffer_pearl' || e.archetype === 'letter_gull' || e.archetype === 'dobra_paper' || e.archetype === 'seed_spinner';
           this.telegraphs.push({
             id: nextId('tel'),
             kind: jet ? 'line' : 'circle',
@@ -2374,12 +2497,270 @@ export class BattleEngine {
     for (const e of this.enemies) this.shredBreakShield(e, 500);
   }
 
+  /** Devolução: o carimbado estoura no fim da contagem, ou passa a marca ao inimigo em que encostar durante o arraste. */
+  private updateStamp(dt: number): void {
+    const every = this.stage.rule?.stampEvery;
+    if (!every) return;
+    if (!this.stamp) {
+      this.stampTimer -= dt;
+      const allies = this.units.filter((u) => u.alive && !u.isGuardian);
+      const target = allies[Math.floor(Math.random() * allies.length)];
+      if (this.stampTimer > 0 || !target || this.enemies.length === 0) return;
+      this.stampTimer = every;
+      this.stamp = { uid: target.uid, left: 6 };
+      this.spawnRing(target.x, target.y, '#8b5cf6', 60);
+      if (!this.bossAlert) this.bossAlert = { text: '📮 CARIMBADO! Arraste até um inimigo', timer: 2.2, maxTimer: 2.2, color: '#b45309' };
+      return;
+    }
+    this.stamp.left -= dt;
+    const u = this.units.find((a) => a.uid === this.stamp?.uid && a.alive);
+    if (!u) {
+      this.stamp = null;
+      return;
+    }
+    // Só o arraste devolve: inimigo que chega perto sozinho não resolve pelo jogador.
+    const hit = u.dashTimer > 0 ? this.enemies.find((e) => e.hp > 0 && Math.hypot(e.x - u.x, e.y - u.y) <= e.radius + 52) : undefined;
+    if (hit) {
+      this.stamp = null;
+      this.credit = [u.def.id];
+      this.damageEnemy(hit, Math.round(u.atk * 5), '#f43f5e', true, 700);
+      this.credit = [];
+      this.addFloatingText(hit.x, hit.y - hit.radius - 34, '📮 DEVOLVIDO!', '#f59e0b', 1.25);
+      this.spawnRing(hit.x, hit.y, '#f43f5e', 90);
+    } else if (this.stamp.left <= 0) {
+      this.stamp = null;
+      this.spawnRing(u.x, u.y, '#ef4444', 80);
+      this.damageUnit(u, Math.round(80 * this.enemyAtkScale()));
+    }
+  }
+
+  /** Tinta, alavancas e a cópia de papel: tudo o que fica no chão no capítulo 7. */
+  private updateFloor(dt: number): void {
+    const rule = this.stage.rule;
+    const allies = this.units.filter((u) => u.alive && !u.isGuardian);
+    for (const m of this.floor) m.life -= dt;
+    this.floor = this.floor.filter((m) => m.life > 0);
+    if (this.decoy && !this.floor.some((m) => m.kind === 'decoy')) this.decoy = null;
+
+    if (rule?.inkEvery && this.enemies.length > 0) {
+      this.inkTimer -= dt;
+      const at = allies[Math.floor(Math.random() * allies.length)];
+      if (this.inkTimer <= 0 && at && this.floor.length < 3) {
+        this.inkTimer = rule.inkEvery;
+        this.floor.push({ kind: 'ink', x: at.x, y: at.y, radius: 48, life: 11 });
+        this.spawnRing(at.x, at.y, '#7c3aed', 70);
+        // O primeiro golpe da poça espera um instante: dá tempo de sair.
+        this.inkTick = Math.max(this.inkTick, 1.2);
+      }
+      this.inkTick -= dt;
+      if (this.inkTick <= 0) {
+        this.inkTick = 0.8;
+        for (const u of allies) {
+          const m = this.floor.find((f) => (f.kind === 'ink' || f.kind === 'cure') && Math.hypot(u.x - f.x, u.y - f.y) <= f.radius);
+          if (m?.kind === 'ink') this.damageUnit(u, Math.round(17 * this.enemyAtkScale()));
+          else if (m) {
+            const heal = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * 0.05));
+            u.hp += heal;
+            if (heal > 0) this.addFloatingText(u.x, u.y - 24, `+${heal}`, '#10b981', 0.95);
+          }
+        }
+      }
+    }
+
+    if (this.platesDown) {
+      for (const m of this.floor) {
+        if (m.kind !== 'lever' || !allies.some((u) => Math.hypot(u.x - m.x, u.y - m.y) <= m.radius)) continue;
+        m.kind = 'leverOn';
+        this.spawnRing(m.x, m.y, '#10b981', 70);
+        sound.playOrbCollect('heal');
+      }
+      if (!this.floor.some((m) => m.kind === 'lever')) this.liftPlates();
+    }
+  }
+
+  private dropPlates(): void {
+    if (!this.stage.rule?.plates) return;
+    this.platesDown = true;
+    this.floor = [62, ARENA_W - 62].map((x) => ({ kind: 'lever', x, y: 480, radius: 44, life: 1e9 }));
+    this.bossAlert = { text: '🗄️ Inimigos protegidos! Leve aliados às 2 alavancas', timer: 2.2, maxTimer: 2.2, color: '#b45309' };
+  }
+
+  private liftPlates(): void {
+    if (!this.platesDown) return;
+    this.platesDown = false;
+    this.floor = [];
+    this.bossAlert = { text: '🗄️ CHAPAS ERGUIDAS!', timer: 1.2, maxTimer: 1.2, color: '#059669' };
+    this.addShake(8);
+    for (const e of this.enemies) this.shredBreakShield(e, 700);
+  }
+
+  private freshInk(): void {
+    let turned = false;
+    for (const m of this.floor) {
+      if (m.kind !== 'ink') continue;
+      m.kind = 'cure';
+      m.life = 6;
+      turned = true;
+      this.spawnRing(m.x, m.y, '#10b981', 80);
+    }
+    if (turned) this.addFloatingText(ARENA_W / 2, 300, '✚ TINTA VIROU CURA!', '#10b981', 1.15);
+  }
+
+  /** Uma cópia a menos: a prensa perde força, mas quem liberta Nani é o jogador. */
+  private tearProof(): void {
+    const nani = this.enemies.find((e) => e.archetype === 'boss_nani' && e.hp > 0);
+    if (!nani) return;
+    const loss = Math.round(nani.maxHp * 0.09);
+    nani.hp = Math.max(1, nani.hp - loss);
+    this.reactToHit(nani, 1);
+    this.addFloatingText(nani.x, nani.y - nani.radius - 30, `📄 CÓPIA RASGADA! -${loss}`, '#f59e0b', 1.25);
+  }
+
+  /** Dona Nani carimba dois aliados de uma vez, ou três na fúria. */
+  private pressRun(e: BattleEnemy, target: BattleUnit): void {
+    const attackName = '🖨️ TIRAGEM DUPLA';
+    const marks = [target, ...this.units.filter((a) => a.alive && a !== target)].slice(0, e.enraged ? 3 : 2);
+    marks.forEach((a, i) => {
+      this.telegraphs.push({
+        id: nextId('tel'), kind: 'circle', x: a.x, y: a.y, radius: 62,
+        duration: 1.8 + i * 0.35, elapsed: 0, damage: Math.round(e.atk * 1.75), sourceUid: e.uid, color: '#ef4444', attackName,
+      });
+    });
+    this.bossAlert = { text: `⚠ DONA NANI: ${attackName}!`, timer: 1.85, maxTimer: 1.85, color: '#9d174d' };
+  }
+
+  /** Capítulo 8: rachadura, gotas, raízes e broto. Uma marca por vez, com o mesmo relógio. */
+  private updateRoots(dt: number): void {
+    const rule = this.stage.rule;
+    const every = rule?.crackEvery ?? rule?.dropsEvery ?? rule?.rootEvery ?? rule?.sproutEvery;
+    if (!rule || !every) return;
+    const allies = this.units.filter((u) => u.alive && !u.isGuardian);
+    if (this.floor.length === 0) {
+      this.ruleTimer -= dt;
+      const at = allies[Math.floor(Math.random() * allies.length)];
+      if (this.ruleTimer > 0 || !at || this.enemies.length === 0) return;
+      if (rule.rootEvery && (this.rootsFree || this.isPointInTelegraph(at.x, at.y))) return;
+      this.ruleTimer = every;
+      this.ruleTick = 1.2;
+      if (rule.crackEvery) {
+        this.floor.push({ kind: 'crack', x: Math.max(92, Math.min(ARENA_W - 92, at.x)), y: 370, radius: 34, life: 9 });
+      } else if (rule.dropsEvery) {
+        // No corredor do meio, livre dos lugares onde os heróis começam.
+        const tilt = (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 24);
+        [-1, 0, 1].forEach((i) => this.floor.push({ kind: 'drop', x: ARENA_W / 2 + i * tilt, y: 385 + i * 88, radius: 36, life: 9 }));
+      } else if (rule.rootEvery) {
+        this.floor.push({ kind: 'root', x: at.x, y: at.y, radius: 34, life: 5 });
+      } else {
+        const spot = this.freeSpot(70) ?? [ARENA_W / 2, 300];
+        this.floor.push({ kind: 'sprout', x: spot[0], y: spot[1], radius: 58, life: 6.5 });
+        if (!this.bossAlert) this.bossAlert = { text: '🌱 VENTO! Leve um aliado até o broto', timer: 1.8, maxTimer: 1.8, color: '#b45309' };
+      }
+      for (const m of this.floor) this.spawnRing(m.x, m.y, '#fbbf24', 60);
+      return;
+    }
+    this.ruleTick -= dt;
+    if (this.ruleTick > 0) return;
+    const m = this.floor[0];
+    if (m.kind === 'crack') {
+      this.ruleTick = 0.8;
+      for (const u of allies) if (Math.abs(u.x - m.x) <= m.radius) this.damageUnit(u, Math.round(17 * this.enemyAtkScale()));
+    } else if (m.kind === 'sprout') {
+      this.ruleTick = 1;
+      if (!allies.some((u) => Math.hypot(u.x - m.x, u.y - m.y) <= m.radius)) return;
+      this.spawnRing(m.x, m.y, '#fbbf24', 90);
+      for (const u of allies) {
+        const heal = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * 0.035));
+        u.hp += heal;
+        if (heal > 0) this.addFloatingText(u.x, u.y - 24, `+${heal}`, '#10b981', 0.95);
+      }
+    }
+  }
+
+  /** Ponto de Luz: o arraste que passa de uma margem à outra costura a rachadura e protege o time. */
+  private stitchCrack(fromX: number, toX: number): void {
+    const m = this.floor.find((f) => f.kind === 'crack');
+    if (!m || (fromX - m.x) * (toX - m.x) >= 0 || Math.abs(toX - m.x) <= m.radius) return;
+    this.floor = [];
+    this.addFloatingText(m.x, 340, '✨ COSTURADA! ESCUDO!', '#f59e0b', 1.2);
+    this.spawnRing(m.x, m.y, '#fbbf24', 120);
+    sound.playOrbCollect('heal');
+    for (const u of this.units) {
+      if (u.alive && !u.isGuardian) u.shield = Math.max(u.shield, Math.min(Math.round(u.maxHp * 0.55), u.shield + Math.round(u.maxHp * 0.14)));
+    }
+  }
+
+  /** Gota Suspensa: conta as gotas pelo caminho do dedo; a terceira faz chover. */
+  private touchDrops(fromX: number, fromY: number, toX: number, toY: number): void {
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const len = dx * dx + dy * dy || 1;
+    for (const m of this.floor) {
+      if (m.kind !== 'drop') continue;
+      const k = Math.max(0, Math.min(1, ((m.x - fromX) * dx + (m.y - fromY) * dy) / len));
+      if (Math.hypot(m.x - fromX - dx * k, m.y - fromY - dy * k) > m.radius) continue;
+      m.kind = 'dropOn';
+      this.spawnRing(m.x, m.y, '#38bdf8', 56);
+      sound.playLinkNode(this.floor.filter((f) => f.kind === 'dropOn').length);
+    }
+    if (!this.floor.length || this.floor.some((m) => m.kind !== 'dropOn')) return;
+    this.floor = [];
+    this.credit = this.dragUnit ? [this.dragUnit.def.id] : [];
+    this.addFloatingText(ARENA_W / 2, 250, '💧 CHUVA!', '#0284c7', 1.35);
+    this.addShake(9);
+    const power = Math.round((this.dragUnit?.atk ?? 100) * 3.2);
+    for (const e of this.enemies) this.damageEnemy(e, power, '#38bdf8', true, 420);
+    this.credit = [];
+  }
+
+  /** Nó de Madeira: o primeiro Elo da onda solta todos e segura as raízes até a próxima. */
+  private freeRoots(): void {
+    if (!this.stage.rule?.rootEvery || this.rootsFree) return;
+    this.rootsFree = true;
+    this.floor = [];
+    this.addFloatingText(ARENA_W / 2, 300, '🌿 RAÍZES SOLTAS!', '#10b981', 1.2);
+  }
+
+  /** Três Respostas: cada Elo contra Cora acende uma luz que não se apaga. */
+  private lightUp(): void {
+    if (!this.stage.rule?.threeLights || this.lights >= 3 || !this.enemies.some((e) => e.archetype === 'boss_cora')) return;
+    this.lights += 1;
+    this.bossAlert = this.lights < 3
+      ? { text: `✨ ${this.lights} DE 3 LUZES ACESAS`, timer: 1.5, maxTimer: 1.5, color: '#b45309' }
+      : { text: '✨ CORA ABRIU AS ASAS! DANO DOBRADO!', timer: 2.4, maxTimer: 2.4, color: '#059669' };
+  }
+
+  /** Cora alterna duas faixas abertas para os lados e uma no centro, sobre o alvo. */
+  private wingSong(e: BattleEnemy, target: BattleUnit): void {
+    const wide = this.attackCounters.get(e.uid) ?? 0;
+    this.attackCounters.set(e.uid, wide + 1);
+    const attackName = '🎶 CANTO DE CEM ANOS';
+    const ends = wide % 2 === 0 ? [70, ARENA_W - 70] : [target.x];
+    for (const x2 of ends) {
+      this.telegraphs.push({
+        id: nextId('tel'), kind: 'line', x: e.x, y: e.y, x2, y2: ARENA_H - 50, radius: 50, width: ends.length > 1 ? 84 : 112,
+        duration: 1.9, elapsed: 0, damage: Math.round(e.atk * 1.8), sourceUid: e.uid, color: '#a855f7', attackName,
+      });
+    }
+    // Na fúria, o centro responde logo depois das asas.
+    if (e.enraged && ends.length > 1) {
+      this.telegraphs.push({
+        id: nextId('tel'), kind: 'line', x: ARENA_W / 2, y: 96, x2: ARENA_W / 2, y2: ARENA_H - 40, radius: 50, width: 96,
+        duration: 2.9, elapsed: 0, damage: Math.round(e.atk * 1.8), sourceUid: e.uid, color: '#a855f7', attackName,
+      });
+    }
+    this.bossAlert = { text: `⚠ CORA: ${attackName}!`, timer: 1.85, maxTimer: 1.85, color: '#7e22ce' };
+  }
+
   /** Um ponto da arena longe de todos os aliados: chegar nele pede um arraste. */
   private freeSpot(gap: number): number[] | undefined {
     const allies = this.units.filter((a) => a.alive && !a.isGuardian);
-    const spots = [[80, 290], [310, 290], [195, 300], [195, 380], [70, 440], [320, 440], [195, 460]]
+    const spots = [[195, 412], [195, 350], [105, 470], [285, 470], [195, 480], [195, 300], [80, 290], [310, 290]]
       .filter(([x, y]) => allies.every((a) => Math.hypot(a.x - x, a.y - y) > gap));
-    return spots[Math.floor(Math.random() * spots.length)];
+    // De preferência longe dos inimigos e dos orbes: ali o objeto some atrás deles.
+    const clear = spots.filter(([x, y]) => [...this.enemies, ...this.orbs].every((o) => Math.hypot(o.x - x, o.y - y) > 60));
+    const near = clear.filter(([, y]) => y >= 340);
+    const pick = near.length ? near : clear.length ? clear : spots;
+    return pick[Math.floor(Math.random() * pick.length)];
   }
 
   /** Via Livre: a flor abre longe do time, espera alguns segundos e dá escudo ao primeiro que chegar. */
@@ -2487,6 +2868,17 @@ export class BattleEngine {
       this.bossAlert = { text: `★ ${e.name.toUpperCase()}: ${attackName}!`, timer: 1.6, maxTimer: 1.6, color };
       return;
     }
+    if (e.archetype === 'pecker_knock') {
+      const attackName = '🪵 TRÊS BICADAS';
+      for (let i = 0; i < 3; i++) {
+        this.telegraphs.push({
+          id: nextId('tel'), kind: 'line', x: e.x, y: e.y, x2: target.x, y2: target.y + 40, radius: 40, width: 50,
+          duration: 1.6 + i * 0.5, elapsed: 0, damage: Math.round(e.atk * 0.75), sourceUid: e.uid, color, attackName,
+        });
+      }
+      this.bossAlert = { text: `★ ${e.name.toUpperCase()}: ${attackName}!`, timer: 1.6, maxTimer: 1.6, color };
+      return;
+    }
     const others = this.units.filter((u) => u.alive && u.uid !== target.uid);
     const base = { elapsed: 0, sourceUid: e.uid, color, damage: Math.round(e.atk * 1.6) };
     let attackName: string;
@@ -2496,14 +2888,14 @@ export class BattleEngine {
     } else if (e.archetype === 'crab_frost') {
       attackName = '❄️ PINÇA GLACIAL';
       this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'cross', x: target.x, y: target.y, radius: 70, width: 40, duration: 1.8 });
-    } else if (e.archetype === 'puffer_pearl') {
-      attackName = '🫧 JATO DE PÉROLA';
+    } else if (e.archetype === 'puffer_pearl' || e.archetype === 'dobra_paper' || e.archetype === 'seed_spinner') {
+      attackName = e.archetype === 'puffer_pearl' ? '🫧 JATO DE PÉROLA' : e.archetype === 'dobra_paper' ? '📄 VOO EM DOBRO' : '🌀 GIRO DUPLO';
       for (const u of [target, ...others].slice(0, 2)) {
         this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'line', x: e.x, y: e.y, x2: u.x, y2: ARENA_H - 60, radius: 40, width: 34, duration: 1.7 });
       }
     } else {
-      const hits = e.archetype === 'drake_ash' ? 1 : e.archetype === 'wisp_storm' ? 2 : 3;
-      attackName = hits === 1 ? '☄️ MERGULHO DE CINZAS' : hits === 2 ? '⚡ FAÍSCA DUPLA' : '🌿 CHUVA DE ESPOROS';
+      const hits = e.archetype === 'drake_ash' ? 1 : e.archetype === 'wisp_storm' || e.archetype === 'toc_stamp' ? 2 : 3;
+      attackName = hits === 1 ? '☄️ MERGULHO DE CINZAS' : hits === 2 ? e.archetype === 'toc_stamp' ? '📮 CARIMBO DUPLO' : '⚡ FAÍSCA DUPLA' : e.archetype === 'rolo_ink' ? '🖋️ RESPINGOS' : e.archetype === 'dew_cap' ? '💧 CHUVA DE GOTAS' : '🌿 CHUVA DE ESPOROS';
       for (const u of [target, ...others].slice(0, hits)) {
         this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'circle', x: u.x, y: u.y, radius: hits === 1 ? 84 : 54, duration: 1.7 });
       }
@@ -2588,8 +2980,14 @@ export class BattleEngine {
           if (p.hitIds?.has(e.uid)) continue;
           if (Math.hypot(p.x - e.x, p.y - e.y) <= e.radius + p.radius) {
             const breakDmg = Math.round((isSkillBolt ? p.damage * 1.45 : p.damage * 0.25) * (p.breakMult ?? 1));
+            const shooter = this.units.find((u) => u.uid === p.sourceUid);
+            this.credit = shooter ? [shooter.def.id] : [];
             this.damageEnemy(e, p.damage, p.color, isSkillBolt, breakDmg);
-            if (p.element === 'chama') e.burnTimer = Math.max(e.burnTimer, 2.2);
+            this.credit = [];
+            if (p.element === 'chama') {
+              e.burnTimer = Math.max(e.burnTimer, 2.2);
+              if (shooter) this.burnBy.set(e.uid, shooter.def.id);
+            }
             if (p.pierce && p.hitIds) {
               p.hitIds.add(e.uid);
             } else {
@@ -2600,8 +2998,8 @@ export class BattleEngine {
         }
         if (consumed) this.projectiles.splice(i, 1);
       } else {
-        let consumed = false;
-        for (const u of this.units) {
+        let consumed = Boolean(this.decoy && Math.hypot(p.x - this.decoy.x, p.y - this.decoy.y) <= 22 + p.radius);
+        for (const u of consumed ? [] : this.units) {
           if (!u.alive) continue;
           if (Math.hypot(p.x - u.x, p.y - u.y) <= 22 + p.radius) {
             this.damageUnit(u, p.damage, undefined, p.sourceUid);
@@ -2659,6 +3057,8 @@ export class BattleEngine {
   }
 
   private findNearestAlly(x: number, y: number): BattleUnit | null {
+    // Papel-carbono: a cópia não está em `units`, então os golpes nela não machucam ninguém.
+    if (this.decoy) return this.decoy;
     // Active Taunt from Bastiao tank draws all enemy aggro!
     const taunter = this.units.find((u) => u.alive && u.tauntTimer > 0);
     if (taunter) return taunter;
@@ -2784,12 +3184,14 @@ export class BattleEngine {
     }
 
     let aliveCount = 0;
+    const fallen: CreatureVisualId[] = [];
     let totalSquad = 0;
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (u.isGuardian) continue;
       totalSquad++;
       if (u.alive) aliveCount++;
+      else fallen.push(u.def.id);
     }
     const rank: 'S' | 'A' | 'B' =
       victory && aliveCount === totalSquad && (this.combosUsed >= 2 || this.perfectDodges >= 1)
@@ -2810,6 +3212,11 @@ export class BattleEngine {
       perfectDodges: this.perfectDodges,
       clutchDodges: this.clutchDodges,
       aliveCount,
+      fallen,
+      contrib: [...new Set(this.units.map((u) => u.def.id)), ...this.tally.keys()]
+        .filter((id, i, all) => all.indexOf(id) === i)
+        .map((id) => this.tally.get(id) ?? { id, damage: 0, heal: 0, guard: 0 })
+        .map((c) => ({ id: c.id, damage: Math.round(c.damage), heal: Math.round(c.heal), guard: Math.round(c.guard) })),
       totalSquad,
       overSummons: this.overSummons,
       skillsUsed: this.skillsUsed,

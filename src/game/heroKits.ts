@@ -255,6 +255,69 @@ export const HERO_SKILLS: Record<string, (h: KitHost, u: BattleUnit) => void> = 
       if (e) h.hit(u, e, 1 + hits * 0.3, 80 + hits * 50);
     });
   },
+  forno(h, u) {
+    u.tauntTimer = TAUNT;
+    for (const a of team(h)) h.shield(a, Math.round(u.maxHp * 0.24 * vital(u)));
+    // Fora os Protetores: cada um já tem a própria guarda.
+    const kept = team(h).filter((a) => a.def.role !== 'bastiao').sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
+    if (!kept) return;
+    h.mark(kept.x, kept.y, u.def.accentColor);
+    let ready = true;
+    h.guard(kept, TAUNT, () => {
+      if (!ready || !u.alive) return;
+      ready = false;
+      h.shield(kept, Math.round(u.maxHp * 0.3 * vital(u)));
+      h.mark(kept.x, kept.y, u.def.accentColor);
+    });
+  },
+  caldo(h, u) {
+    const a = mostHurt(h);
+    charge(h, 10, true);
+    if (!a) return;
+    const serve = (k: number): void => {
+      h.heal(a, Math.round(u.maxHp * k * vital(u)));
+      h.mark(a.x, a.y, u.def.accentColor);
+    };
+    serve(0.27);
+    h.later(u, 0.8, () => {
+      if (a.alive && a.hp < a.maxHp * 0.5) serve(0.15);
+    }, true);
+  },
+  leque(h, u) {
+    const front = foes(h).filter((f) => f.y < u.y + 20).sort((a, b) => near(u.x, u.y)(b) - near(u.x, u.y)(a)).slice(0, 4);
+    front.forEach((f, i) => {
+      h.hit(u, f, 2.6, 80);
+      if (i < 2 && f.hp > 0 && !f.isBoss) f.y = Math.max(110, f.y - 42);
+    });
+    // Contra um inimigo só, o vento volta.
+    if (front.length === 1 && front[0].hp > 0) h.hit(u, front[0], 2.2, 80);
+  },
+  pino(h, u) {
+    u.tauntTimer = TAUNT;
+    for (const a of team(h)) h.shield(a, Math.round(u.maxHp * 0.16 * vital(u)));
+    let ready = true;
+    h.guard(u, TAUNT, () => {
+      if (!ready) return;
+      ready = false;
+      for (const a of team(h)) h.shield(a, Math.round(u.maxHp * (a === u ? 0.16 : 0.08) * vital(u)));
+      h.mark(u.x, u.y, u.def.accentColor);
+    });
+  },
+  soneca(h, u) {
+    const a = mostHurt(h);
+    charge(h, 10, true);
+    if (!a) return;
+    const rock = (): void => {
+      h.heal(a, Math.round(u.maxHp * 0.125 * vital(u)));
+      h.mark(a.x, a.y, u.def.accentColor);
+    };
+    rock();
+    for (let i = 1; i < 5; i++) h.later(u, i * 0.8, rock, true);
+  },
+  garoa(h, u) {
+    for (const a of team(h)) if (Math.hypot(a.x - u.x, a.y - u.y) <= 170) h.heal(a, Math.round(u.maxHp * 0.23 * vital(u)));
+    charge(h, 10, true);
+  },
   giro(h, u) {
     u.tauntTimer = TAUNT;
     for (const a of team(h)) h.shield(a, Math.round(u.maxHp * 0.31 * vital(u)));
@@ -325,4 +388,10 @@ export const HERO_TRAITS: Record<string, { damageTaken?: number; startPrisma?: n
   malho: { damageTaken: 0.8 },
   boia: { damageTaken: 0.8 },
   solon: { damageTaken: 0.9 },
+  forno: { damageTaken: 0.8 },
+  caldo: { damageTaken: 0.85 },
+  leque: { startPrisma: 20 },
+  pino: { damageTaken: 0.8 },
+  soneca: { startPrisma: 20 },
+  garoa: { damageTaken: 0.85 },
 };

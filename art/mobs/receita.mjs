@@ -92,3 +92,37 @@ export const crackY = (y, s, down = s * 1.2) => [
   [[s, y + s * 0.62, 3], [s * 0.7, y + s * 0.24, s * 0.2], [s * 0.4, y + s * 0.22, s * 0.22], [0, y - s * 0.08, s * 0.3]],
   [[0, y + s * 0.1, s * 0.3], [s * 0.1, y - down * 0.35, s * 0.24], [-s * 0.05, y - down * 0.6, s * 0.2], [0, y - down, 2]],
 ];
+
+/**
+ * Rosto dos capítulos 7 e 8: olho grande com íris e brilho, na luta com sobrancelha brava e boca de quem reclama;
+ * livre, com olho sorridente (`laugh`) ou aberto e boca de alegria. Medidas em pixels da prancha, `U` por unidade.
+ */
+export const look = ({ projector, brush }, on, { U = 500, x, y, rx, ry, iris, night, skin, mouth, laugh, sad, brow = 1, lift = 0, lash }) => {
+  const surface = projector(on), mouthOn = mouth && projector(mouth.on ?? on), [dark, light] = iris;
+  for (const part of ['gaze', 'calm']) {
+    const b = brush(U, part, 'paint', surface), angry = part === 'gaze', e = rx * 0.12 + 2;
+    if (angry || !laugh) {
+      b.spot(night, 0.005 + lift, x, y, rx + e, ry + e, undefined, 20);
+      b.spot('#ffffff', 0.0075 + lift, x, y - 1, rx, ry, undefined, 20);
+      b.spot(dark, 0.01 + lift, x - rx * 0.12, y - 1, rx * 0.74, ry * 0.86, undefined, 18);
+      b.spot(light, 0.0125 + lift, x - rx * 0.12, y - ry * 0.38, rx * 0.58, ry * 0.42, undefined, 14);
+      b.spot(night, 0.015 + lift, x - rx * 0.12, y + 1, rx * 0.4, ry * 0.5, undefined, 14);
+      for (const s of [1, -1]) b.spot('#ffffff', 0.018 + lift, s * (x - rx * 0.12) - rx * 0.2, y + ry * 0.42, rx * 0.26, ry * 0.24, [1], 10);
+      if (angry && !sad) {
+        const [a, c, w] = [x - rx * 1.25, x + rx * 1.3, rx * 0.34 * brow];
+        b.band(skin, 0.0165 + lift, [[a, y + ry * 0.18], [x, y + ry * 0.55], [c, y + ry * 0.95]], [[a, y + ry * 1.2], [x, y + ry * 1.22], [c, y + ry * 1.25]], 10, 1);
+        b.band(night, 0.0205 + lift, [[a - 2, y + ry * 0.12], [x, y + ry * 0.5], [c, y + ry * 0.92]], [[a + 2, y + ry * 0.12 + w], [x, y + ry * 0.5 + w * 1.15], [c + 4, y + ry * 0.92 + w * 0.8]], 10, 1);
+      } else if (angry) b.band(night, 0.0085 + lift, [[x - rx * 0.9, y + ry * 1.62], [x, y + ry * 1.45], [x + rx * 1.1, y + ry * 1.12]], [[x - rx * 0.8, y + ry * 1.62 + rx * 0.24], [x, y + ry * 1.45 + rx * 0.28], [x + rx * 1.15, y + ry * 1.12 + rx * 0.12]], 8, 1);
+      if (lash) b.band(night, 0.0195 + lift, [[x + rx * 0.7, y + ry * 0.62], [x + rx * 1.65, y + ry * 0.95]], [[x + rx * 0.35, y + ry * 0.95], [x + rx * 1.6, y + ry * 1.05]], 4, 1);
+    } else b.band(night, 0.01 + lift, [[x - rx, y - ry * 0.18], [x - rx * 0.55, y + ry * 0.38], [x, y + ry * 0.52], [x + rx * 0.55, y + ry * 0.38], [x + rx, y - ry * 0.18]], [[x - rx * 1.2, y - ry * 0.02], [x - rx * 0.62, y + ry * 0.62], [x, y + ry * 0.82], [x + rx * 0.62, y + ry * 0.62], [x + rx * 1.2, y - ry * 0.02]], 14, 1);
+    if (!mouth) continue;
+    const m = brush(U, part, 'paint', mouthOn), { y: my, w, h } = mouth, wine = mouth.wine ?? '#7a1030';
+    if (angry) {
+      m.band(wine, 0.0085, [[-w * 0.85, my - h * 0.42], [-w * 0.5, my + h * 0.36], [0, my + h * 0.5], [w * 0.5, my + h * 0.36], [w * 0.85, my - h * 0.42]], [[-w * 0.85, my - h * 0.46], [-w * 0.4, my - h * 0.36], [0, my - h * 0.32], [w * 0.4, my - h * 0.36], [w * 0.85, my - h * 0.46]], 14, 2, [1]);
+      m.band('#ff7a82', 0.011, [[-w * 0.5, my - h * 0.3], [0, my + h * 0.1], [w * 0.5, my - h * 0.3]], [[-w * 0.5, my - h * 0.36], [0, my - h * 0.27], [w * 0.5, my - h * 0.36]], 10, 1, [1]);
+    } else {
+      m.band(wine, 0.0085, [[-w, my + h * 0.5], [0, my + h * 0.42], [w, my + h * 0.5]], [[-w, my + h * 0.46], [-w * 0.68, my - h * 0.3], [0, my - h * 0.6], [w * 0.68, my - h * 0.3], [w, my + h * 0.46]], 14, 2, [1]);
+      m.band('#ff7a82', 0.011, [[-w * 0.5, my - h * 0.26], [0, my - h * 0.04], [w * 0.5, my - h * 0.26]], [[-w * 0.46, my - h * 0.36], [0, my - h * 0.5], [w * 0.46, my - h * 0.36]], 10, 1, [1]);
+    }
+  }
+};

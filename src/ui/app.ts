@@ -74,7 +74,7 @@ import { TechniqueShow } from '../game/skillMoves';
 import {
   CREATURE_STORY,
   SECRET_LEVEL,
-  STAGE_STORY,
+  STAGE_STORY, TALKERS,
   TOWER_STORY,
   isSecretUnlocked,
   type SavedPortrait,
@@ -162,6 +162,10 @@ import amigoWispStorm from '../assets/ui/amigos/wisp_storm.webp';
 import amigoPufferPearl from '../assets/ui/amigos/puffer_pearl.webp';
 import amigoLetterGull from '../assets/ui/amigos/letter_gull.webp';
 import amigoCactusSprout from '../assets/ui/amigos/cactus_sprout.webp';
+import amigoTocStamp from '../assets/ui/amigos/toc_stamp.webp';
+import amigoDobraPaper from '../assets/ui/amigos/dobra_paper.webp';
+import amigoSeedSpinner from '../assets/ui/amigos/seed_spinner.webp';
+import amigoDewCap from '../assets/ui/amigos/dew_cap.webp';
 import amigoBellLarva from '../assets/ui/amigos/bell_larva.webp';
 import amigoDrakeAsh from '../assets/ui/amigos/drake_ash.webp';
 import amigoGolemMoss from '../assets/ui/amigos/golem_moss.webp';
@@ -193,6 +197,7 @@ import icoPasseVitoria from '../assets/ui/passe/vitoria.webp';
 type TabId = 'battle' | 'summon' | 'team';
 type BattleMode = 'campaign' | 'tower';
 type BgKey =
+  | 'kitsune_natal'
   | 'lobby'
   | 'portal'
   | 'equipe'
@@ -222,6 +227,19 @@ type BgKey =
   | 'fase_23'
   | 'fase_24'
   | 'fase_25'
+  | 'fase_26'
+  | 'fase_28'
+  | 'fase_29'
+  | 'fase_31'
+  | 'fase_32'
+  | 'fase_33'
+  | 'fase_34'
+  | 'fase_35'
+  | 'fase_36'
+  | 'fase_37'
+  | 'fase_38'
+  | 'fase_39'
+  | 'fase_40'
   | 'passe_mare'
   | 'logo';
 
@@ -359,6 +377,10 @@ function getWaveRequiredMeshIds(stage: StageDef, waveIndex: number): MeshId[] {
         ids.add('bell_larva');
       } else if (entry.archetype === 'boss_bruma') {
         ids.add('letter_gull');
+      } else if (entry.archetype === 'boss_nani') {
+        ids.add('nani_proof');
+      } else if (entry.archetype === 'boss_cora') {
+        ids.add('seed_spinner');
       } else {
         ids.add('wolf_ember');
       }
@@ -410,6 +432,15 @@ const ENEMY_META: Record<EnemyArchetype, { label: string; color: string; accent:
   cactus_sprout: { label: 'Brotim', color: '#4ade80', accent: '#fb923c', shape: 'slime' },
   mole_drill: { label: 'Bitola', color: '#78350f', accent: '#60a5fa', shape: 'crab' },
   boss_bruma: { label: 'Dona Bruma', color: '#155e75', accent: '#fbbf24', shape: 'boss' },
+  toc_stamp: { label: 'Toc', color: '#b45309', accent: '#ef4444', shape: 'slime' },
+  dobra_paper: { label: 'Dobra', color: '#f1f5f9', accent: '#38bdf8', shape: 'wisp' },
+  rolo_ink: { label: 'Rolo', color: '#475569', accent: '#a855f7', shape: 'crab' },
+  boss_nani: { label: 'Dona Nani', color: '#be185d', accent: '#f8fafc', shape: 'boss' },
+  seed_spinner: { label: 'Pião', color: '#65a30d', accent: '#fde68a', shape: 'wisp' },
+  dew_cap: { label: 'Pingo', color: '#3b82f6', accent: '#e0f2fe', shape: 'slime' },
+  pecker_knock: { label: 'Toco', color: '#dc2626', accent: '#fbbf24', shape: 'wisp' },
+  boss_cora: { label: 'Cora', color: '#6d28d9', accent: '#fbbf24', shape: 'boss' },
+  nani_proof: { label: 'Cópia', color: '#be185d', accent: '#a855f7', shape: 'boss' },
   boss_elia: { label: 'Élia', color: '#6d28d9', accent: '#fde68a', shape: 'boss' },
 };
 
@@ -617,6 +648,10 @@ const FRIEND_IMAGES: Partial<Record<string, string>> = {
   bell_larva: amigoBellLarva,
   letter_gull: amigoLetterGull,
   cactus_sprout: amigoCactusSprout,
+  toc_stamp: amigoTocStamp,
+  dobra_paper: amigoDobraPaper,
+  seed_spinner: amigoSeedSpinner,
+  dew_cap: amigoDewCap,
   drake_ash: amigoDrakeAsh,
   golem_moss: amigoGolemMoss,
   serpent_frost: amigoSerpentFrost,
@@ -825,6 +860,21 @@ const STAGE_BG_KEYS: Partial<Record<number, BgKey>> = {
   23: 'fase_23',
   24: 'fase_24',
   25: 'fase_25',
+  26: 'fase_26',
+  27: 'fase_26',
+  28: 'fase_28',
+  29: 'fase_29',
+  30: 'fase_26',
+  31: 'fase_31',
+  32: 'fase_32',
+  33: 'fase_33',
+  34: 'fase_34',
+  35: 'fase_35',
+  36: 'fase_36',
+  37: 'fase_37',
+  38: 'fase_38',
+  39: 'fase_39',
+  40: 'fase_40',
 };
 
 function isAlbumComboDiscovered(discovered: readonly string[], combo: ResonanceComboDef): boolean {
@@ -850,6 +900,23 @@ function readPortalVisitedFlag(): boolean {
     return typeof localStorage !== 'undefined' && localStorage.getItem(PORTAL_VISITED_KEY) === '1';
   } catch {
     return false;
+  }
+}
+
+const CHRISTMAS_KEY = 'prisma_rift_natal';
+
+/** Ano do Natal em curso (18/12 a 06/01), ou 0 fora da época. Só muda o visual: não dá prêmio. */
+function christmasYear(now = new Date()): number {
+  const day = (now.getMonth() + 1) * 100 + now.getDate();
+  if (day >= 1218) return now.getFullYear();
+  return day <= 106 ? now.getFullYear() - 1 : 0;
+}
+
+function sawChristmasCard(year: number): boolean {
+  try {
+    return localStorage.getItem(CHRISTMAS_KEY) === String(year);
+  } catch {
+    return true;
   }
 }
 
@@ -1275,7 +1342,8 @@ function getStageVariants(stage: StageDef): MobVariant[] {
 }
 
 const BG_LOADERS: Record<BgKey, () => Promise<{ default: string }>> = {
-  lobby: () => import('../assets/ui/fundos/lobby.webp'),
+  lobby: () => christmasYear() ? import('../assets/ui/fundos/lobby_natal.webp') : import('../assets/ui/fundos/lobby.webp'),
+  kitsune_natal: () => import('../assets/ui/natal/kitsune_natal.webp'),
   portal: () => import('../assets/ui/fundos/portal.webp'),
   equipe: () => import('../assets/ui/fundos/equipe.webp'),
   torre: () => import('../assets/ui/historia/torre.webp'),
@@ -1304,6 +1372,19 @@ const BG_LOADERS: Record<BgKey, () => Promise<{ default: string }>> = {
   fase_23: () => import('../assets/ui/fundos/fase_23.webp'),
   fase_24: () => import('../assets/ui/fundos/fase_24.webp'),
   fase_25: () => import('../assets/ui/fundos/fase_25.webp'),
+  fase_26: () => import('../assets/ui/fundos/fase_26.webp'),
+  fase_28: () => import('../assets/ui/fundos/fase_28.webp'),
+  fase_29: () => import('../assets/ui/fundos/fase_29.webp'),
+  fase_31: () => import('../assets/ui/fundos/fase_31.webp'),
+  fase_32: () => import('../assets/ui/fundos/fase_32.webp'),
+  fase_33: () => import('../assets/ui/fundos/fase_33.webp'),
+  fase_34: () => import('../assets/ui/fundos/fase_34.webp'),
+  fase_35: () => import('../assets/ui/fundos/fase_35.webp'),
+  fase_36: () => import('../assets/ui/fundos/fase_36.webp'),
+  fase_37: () => import('../assets/ui/fundos/fase_37.webp'),
+  fase_38: () => import('../assets/ui/fundos/fase_38.webp'),
+  fase_39: () => import('../assets/ui/fundos/fase_39.webp'),
+  fase_40: () => import('../assets/ui/fundos/fase_40.webp'),
   passe_mare: () => import('../assets/ui/passe/passe_mare.webp'),
   logo: () => import('../assets/ui/logo/prisma_rift.webp'),
 };
@@ -1459,6 +1540,19 @@ const STORY_ASSET_LOADERS: Record<StoryAssetKey, () => Promise<{ default: string
   jardim_dos_casulos: () => import('../assets/ui/historia/jardim_dos_casulos.webp'),
   galeria_dos_mapas: () => import('../assets/ui/historia/galeria_dos_mapas.webp'),
   praia_dos_guizos: () => import('../assets/ui/historia/praia_dos_guizos.webp'),
+  o_verso_da_carta: () => import('../assets/ui/historia/o_verso_da_carta.webp'),
+  a_marca_no_papel: () => import('../assets/ui/historia/a_marca_no_papel.webp'),
+  guarda_chuva_amarelo: () => import('../assets/ui/historia/guarda_chuva_amarelo.webp'),
+  busto_boss_nani: () => import('../assets/ui/historia/busto_boss_nani.webp'),
+  as_nervuras: () => import('../assets/ui/historia/as_nervuras.webp'),
+  o_ultimo_broto: () => import('../assets/ui/historia/o_ultimo_broto.webp'),
+  agora_cabe_a_sua: () => import('../assets/ui/historia/agora_cabe_a_sua.webp'),
+  busto_boss_cora: () => import('../assets/ui/historia/busto_boss_cora.webp'),
+  busto_menina: () => import('../assets/ui/historia/busto_menina.webp'),
+  busto_ratinho: () => import('../assets/ui/historia/busto_ratinho.webp'),
+  busto_rolo_ink: () => import('../assets/ui/historia/busto_rolo_ink.webp'),
+  busto_pecker_knock: () => import('../assets/ui/historia/busto_pecker_knock.webp'),
+  busto_boss_bruma: () => import('../assets/ui/historia/busto_boss_bruma.webp'),
   busto_boss_elia: () => import('../assets/ui/historia/busto_boss_elia.webp'),
   busto_boss_nauria: () => import('../assets/ui/historia/busto_boss_nauria.webp'),
   busto_boss_solar_dragon: () => import('../assets/ui/historia/busto_boss_solar_dragon.webp'),
@@ -3208,6 +3302,7 @@ export class PrismaRiftApp {
 
   private showTitleScreen = !hasSeenTitle();
   private settingsOpen = false;
+  private christmasOpen = false;
   private eloAlbumOpen = false;
   private bagTab: 'Amigos' | 'Itens' | null = null;
   /** Montar equipe: a vaga e o herói já tocados. */
@@ -3689,6 +3784,7 @@ export class PrismaRiftApp {
       this.saveConflict ||
         this.pendingBattleWait ||
         this.settingsOpen ||
+        this.christmasOpen ||
         this.heroTab || this.bagTab || this.teamEdit || this.expandedStageId ||
         this.eloAlbumOpen ||
         this.milestonesOpen ||
@@ -3726,6 +3822,12 @@ export class PrismaRiftApp {
       return;
     }
     // 2. Open modal layers (topmost first)
+    if (this.christmasOpen) {
+      this.christmasOpen = false;
+      this.render(true);
+      this.syncBackGuard();
+      return;
+    }
     if (this.settingsOpen) {
       this.settingsOpen = false;
       if (this.engine) {
@@ -4244,6 +4346,7 @@ export class PrismaRiftApp {
         this.story ||
         this.saveConflict ||
         this.settingsOpen ||
+        this.christmasOpen ||
         this.eloAlbumOpen ||
         this.milestonesOpen ||
         this.summonOddsOpen ||
@@ -4387,6 +4490,7 @@ export class PrismaRiftApp {
       return;
     }
 
+    if (!this.isAccountLoading()) this.maybeOpenChristmasCard();
     const inArena = Boolean(this.engine);
     const acctLoading = this.isAccountLoading();
 
@@ -4523,6 +4627,7 @@ export class PrismaRiftApp {
         ${this.pendingBattleWait ? this.renderBattleMeshWaitModal(this.pendingBattleWait.stage, Boolean(this.pendingBattleWait.failed)) : ''}
         ${this.saveConflict ? this.renderSaveConflictModal(this.saveConflict) : ''}
         ${this.settingsOpen ? this.renderSettingsModal() : ''}
+        ${this.christmasOpen ? this.renderChristmasCard() : ''}
         ${this.eloAlbumOpen ? this.renderEloAlbumModal() : ''}
         ${this.milestonesOpen ? this.renderMilestonesModal() : ''}
         ${this.summonOddsOpen ? this.renderSummonOddsModal() : ''}
@@ -4558,6 +4663,14 @@ export class PrismaRiftApp {
     if (this.pendingBattleWait) this.bindBattleMeshWaitEvents();
     if (this.saveConflict) this.bindSaveConflictEvents();
     if (this.settingsOpen) this.bindSettingsModalEvents();
+    if (this.christmasOpen) {
+      const ok = this.root.querySelector<HTMLButtonElement>('#btn-christmas-ok');
+      ok?.addEventListener('click', () => {
+        sound.playSelect();
+        this.christmasOpen = false;
+        this.render(true);
+      });
+    }
     if (this.eloAlbumOpen) this.bindEloAlbumEvents();
     if (this.milestonesOpen) this.bindMilestonesEvents();
     if (this.summonOddsOpen) this.bindSummonOddsEvents();
@@ -4853,7 +4966,7 @@ export class PrismaRiftApp {
           <span class="chapter-tab-label">Cap. ${ch.id}</span>
           <span class="chapter-tab-prog num-tabular">${
             progressOn
-              ? `${!chAnyUnlocked ? '🔒 ' : ''}${uiIcon(icoEstrelaCheia, 'star-mini-ico')}${chStars}/${chMaxStars}`
+              ? !chAnyUnlocked ? '🔒' : `${uiIcon(icoEstrelaCheia, 'star-mini-ico')}${chStars}/${chMaxStars}`
               : `${chDone ? '✓ ' : !chAnyUnlocked ? '🔒 ' : ''}${chCleared}/${chTotal}`
           }</span>
         </button>
@@ -5069,7 +5182,7 @@ export class PrismaRiftApp {
         `
         : '';
 
-    const passLobbyStripHtml = progressOn
+    const passLobbyStripHtml = progressOn && this.save.clearedStages.length > 0
       ? (() => {
           const today = passDay();
           const outdated = passOutdated(this.save);
@@ -5119,7 +5232,7 @@ export class PrismaRiftApp {
     const activeChapterMaxStars = activeChapter.stageIds.length * 3;
 
     return `
-      <div class="lobby-top-scene" data-bg-key="lobby">
+      <div class="lobby-top-scene${christmasYear() ? ' is-snowing' : ''}" data-bg-key="lobby">
         ${modeSwitcher}
 
         <div class="leader-hero">
@@ -5691,7 +5804,8 @@ export class PrismaRiftApp {
         <div class="chamfer-banner-lg">
           <h2>Equipe ativa · ${team.length}/4${guardian ? ' + Guardião' : ''}</h2>
         </div>
-        ${team.length === 4 && Object.keys(this.save.owned).length > 4 ? '<button type="button" id="btn-edit-team" class="cel-btn emerald compact-btn">⇄ Montar equipe</button>' : `<div class="chamfer-subtag">${team.length === 1 ? 'Vença a primeira fenda para ganhar 2 aliados' : team.length < 4 ? 'Vença o Bosque dos Uivos para completar o time' : !guardian ? 'Vença o Lago de Cristal para ganhar um Guardião' : 'Toque para ver e evoluir'}</div>`}
+        ${team.length === 4 ? '<button type="button" id="btn-edit-team" class="cel-btn emerald compact-btn">⇄ Montar equipe</button>' : ''}
+        ${team.length === 4 && guardian ? '' : `<div class="chamfer-subtag">${team.length === 1 ? 'Vença a primeira fenda para ganhar 2 aliados' : team.length < 4 ? 'Vença o Bosque dos Uivos para completar o time' : 'Vença o Lago de Cristal para ganhar um Guardião'}</div>`}
 
         <div class="squad-grid">
           ${squadSlots}
@@ -5795,6 +5909,7 @@ export class PrismaRiftApp {
         ? `Agora toque em quem entra no lugar de <strong>${CREATURES[team[slot]].name}</strong>.`
         : 'Toque numa vaga e depois num herói. Qualquer mistura vale!';
     const advice = adviseTeam(this.save);
+    const styleOn = TEAM_STYLES.find((s) => buildTeam(this.save, s.roles).join() === team.join());
     return this.renderDetailSheet('Montar equipe', '', '', `
       <div class="edit-field">
         ${line('Frente', 0)}${line('Trás', 2)}
@@ -5802,13 +5917,13 @@ export class PrismaRiftApp {
       </div>
       <div class="edit-styles" role="group" aria-label="Times prontos com os seus mais fortes">
         <span>Time pronto:</span>
-        ${TEAM_STYLES.map((s) => `<button type="button" data-team-style="${s.id}" aria-pressed="${buildTeam(this.save, s.roles).join() === team.join()}">${s.name}</button>`).join('')}
+        ${TEAM_STYLES.map((s) => `<button type="button" data-team-style="${s.id}" aria-pressed="${s === styleOn}">${s.name}</button>`).join('')}
       </div>
       <div class="edit-advice">
         <strong>${advice.title}</strong>
         <p>${advice.text}</p>
         ${advice.tip ? `<p class="edit-tip"><b>Dica:</b> ${advice.tip.text}</p>` : ''}
-        ${advice.tip?.hero ? `<button type="button" id="btn-edit-tip" class="cel-btn emerald compact-btn">${team.includes(advice.tip.hero) ? 'Trocar de lugar' : `Colocar ${CREATURES[advice.tip.hero].name}`}</button>` : ''}
+        ${advice.tip?.hero && !styleOn ? `<button type="button" id="btn-edit-tip" class="cel-btn emerald compact-btn">${team.includes(advice.tip.hero) ? 'Trocar de lugar' : `Colocar ${CREATURES[advice.tip.hero].name}`}</button>` : ''}
       </div>
       <details class="edit-help">
         <summary>Como montar um bom time?</summary>
@@ -6083,7 +6198,10 @@ export class PrismaRiftApp {
     const host = this.root.querySelector<HTMLElement>('#story-host');
     if (!host || !this.story) return;
     const { scene, step, onDone } = this.story;
-    const line = scene.lines[step];
+    const line = { ...scene.lines[step] };
+    // Herói citado pelo nome também mostra o rosto. Fora do elenco desta versão, segue só o nome.
+    if (!line.who && !line.portrait && line.name) line.who = CREATURE_LIST.find((c) => c.name === line.name)?.id;
+    if (!line.who && line.name) line.portrait ??= TALKERS[line.name];
     const isLast = step === scene.lines.length - 1;
     const speaker = line.who ? CREATURES[line.who].name : line.name;
     const activeFrame = this.getActiveStoryFrame(scene, step);
@@ -6288,6 +6406,27 @@ export class PrismaRiftApp {
     `;
   }
 
+  /** Quem fez o quê na luta: os destaques à vista, os números de todos num toque. */
+  private renderContributions(summary: BattleEndSummary): string {
+    const rows = summary.contrib;
+    if (summary.totalSquad < 2 || !rows.length) return '';
+    const top = (key: 'damage' | 'heal' | 'guard') => rows.reduce((a, b) => (b[key] > a[key] ? b : a));
+    const fmt = (n: number) => (n >= 10000 ? `${Math.round(n / 1000)} mil` : n.toLocaleString('pt-BR'));
+    const heroes = ([['damage', 'Mais dano'], ['guard', 'Mais proteção'], ['heal', 'Mais cura']] as const)
+      .map(([key, label]) => ({ key, label, row: top(key) }))
+      .filter(({ key, row }) => row[key] > 0);
+    const max = Math.max(1, top('damage').damage);
+    return `
+      <details class="result-contrib" ontoggle="if(this.open)this.scrollIntoView({block:'nearest'})">
+        <summary>${heroes.map(({ label, row }) => `<span class="contrib-top">${renderFramedPortrait(row.id, 'contrib-frame', '', true)}<small>${label}</small><b>${CREATURES[row.id].name.split(' ')[0]}</b></span>`).join('')}<span class="contrib-more">Ver todos</span></summary>
+        <div class="contrib-list num-tabular">
+          ${[...rows].sort((a, b) => b.damage - a.damage).map((r) => `
+            <div class="contrib-row"><b>${CREATURES[r.id].name}</b><span class="contrib-bar"><i style="width:${Math.round((r.damage / max) * 100)}%"></i></span>
+            <small>Dano ${fmt(r.damage)}${r.guard ? ` · Escudo ${fmt(r.guard)}` : ''}${r.heal ? ` · Cura ${fmt(r.heal)}` : ''}</small></div>`).join('')}
+        </div>
+      </details>`;
+  }
+
   private getRankExplanation(summary: BattleEndSummary): {
     allAlive: boolean;
     techMet: boolean;
@@ -6357,12 +6496,42 @@ export class PrismaRiftApp {
     }, Number.POSITIVE_INFINITY);
     const canAffordUpgrade = this.save.essence >= minUpgradeCost;
 
+    // Abaixo do nível e sem Essência: aponta o que está parado, em vez de repetir "evolua".
+    if (avgLevel < recLevel && !canAffordUpgrade) {
+      const team = ownedSquad(this.save);
+      const used = Object.values(this.save.equippedRelics);
+      const relic = (Object.keys(this.save.relics) as RelicId[]).find((id) => this.save.relics[id] > used.filter((u) => u === id).length);
+      const bare = team.find((id) => !this.save.equippedRelics[id]);
+      if (relic && bare) {
+        return {
+          title: 'Você tem uma Relíquia guardada',
+          tip: `${CREATURES[bare].name} está sem nenhuma. Toque em Treinar time e equipe ${relicName(relic)}: o efeito vale já na próxima luta.`,
+        };
+      }
+      if (isPortalOpen(this.save) && this.save.crystals >= 160) {
+        return {
+          title: 'O Portal pode ajudar',
+          tip: `Você tem ${this.save.crystals.toLocaleString('pt-BR')} Cristais. ${this.save.crystals >= 1600 ? 'Dá para 10 invocações' : 'Dá para invocar'} e tentar trazer um novo aliado para o time.`,
+        };
+      }
+      if (FRIENDS.some((f) => bagCount(this.save, f.id) > 0)) {
+        return {
+          title: 'Treine com os Amigos da Fenda',
+          tip: 'Os Amigos na sua Mochila sobem o nível dos heróis. Toque em Treinar time, escolha um herói e treine com eles.',
+        };
+      }
+      const missing = adviseTeam(this.save).tip;
+      if (missing?.text.startsWith('Falta')) return { title: 'Ajuste a equipe', tip: missing.text };
+    }
+
     if (avgLevel <= recLevel - 2 || (avgLevel < recLevel && canAffordUpgrade)) {
       return {
         title: 'Fortaleça sua equipe',
-        tip: `Seu time está no nível médio ${avgLevel} (indicado: nível ${recLevel}+). Toque em Treinar time para evoluir com Essência ou equipar Relíquias.`,
+        tip: `Seu time está no nível médio ${avgLevel} (indicado: nível ${recLevel}+). ${canAffordUpgrade ? 'Toque em Treinar time para evoluir com Essência.' : 'Repita fases já vencidas para juntar Essência e subir de nível.'}`,
       };
     }
+    const place = adviseTeam(this.save).tip?.text;
+    if (place?.includes('está atrás')) return { title: 'Protetor na frente!', tip: `${place} Troque em Equipe.` };
     if (summary.perfectDodges === 0) {
       return {
         title: 'Esquive da área vermelha',
@@ -6372,7 +6541,7 @@ export class PrismaRiftApp {
     if (summary.combosUsed === 0) {
       return {
         title: 'Ative Elos de Ressonância',
-        tip: 'Quando 2 aliados tiverem Prisma cheio, arraste de um ao outro (ou toque em Disparar Elo) para causar dano alto e quebrar escudos.',
+        tip: 'Quando 2 aliados tiverem Prisma cheio, arraste de um ao outro (ou toque em ELO) para causar dano alto e quebrar escudos.',
       };
     }
     if (summary.skillsUsed < 2) {
@@ -6387,7 +6556,7 @@ export class PrismaRiftApp {
     if (wave < waves.length - 1 && !waves[wave]?.some((entry) => entry.isBoss || entry.isCaptain)) {
       return {
         title: wave < 2 ? 'Segure o começo' : 'Aguente até o fim',
-        tip: `Seu time caiu na onda ${wave + 1} de ${waves.length}. Use as técnicas logo que a onda chegar e chame o Guardião assim que ele estiver pronto: não precisa guardar para o fim.`,
+        tip: `Seu time caiu na onda ${wave + 1} de ${waves.length}. Use as técnicas logo que a onda chegar${ownedGuardian(this.save) ? ' e chame o Guardião assim que ele estiver pronto' : ' e faça um Elo sempre que o Prisma encher'}: não precisa guardar para o fim.`,
       };
     }
     return {
@@ -6657,6 +6826,32 @@ export class PrismaRiftApp {
           })()
         : '';
 
+    // Prêmio primeiro; as estrelas já dizem o que faltou, então a nota só repete os critérios na Torre.
+    const rewardHtml = rankInfo ? `
+                <div class="reward-panel">
+                  <div class="reward-panel-head">
+                    <span class="reward-panel-title">RECOMPENSAS</span>
+                    ${!quiet ? '<span class="result-tap-hint">Toque para acelerar</span>' : ''}
+                  </div>
+                  <div class="reward-pills num-tabular">
+                    <div class="reward-pill gold">${uiIcon(icoCristal, 'inline-ico')}<span>+<span data-count-target="${summary.reward}">${crystalDisplay}</span> Cristais</span></div>
+                    <div class="reward-pill cyan">${uiIcon(icoEssencia, 'inline-ico')}<span>+<span data-count-target="${summary.essenceReward}">${essenceDisplay}</span> Essência</span></div>
+                  </div>
+                  ${relicHtml}
+                  ${dropsHtml}
+                </div>
+    ` : '';
+    const rankHtml = rankInfo ? `
+                <div class="rank-explain-card rank-${rank.toLowerCase()}">
+                  ${resultStarsHtml ? '' : `<div class="rank-criteria-row">
+                    <span class="rank-crit ${rankInfo.allAlive ? 'is-met' : 'is-miss'}">${rankInfo.allAlive ? '✓' : '○'} Todos vivos</span>
+                    <span class="rank-crit ${rankInfo.techMet ? 'is-met' : 'is-miss'}">${rankInfo.techMet ? '✓' : '○'} ${summary.totalSquad > 1 ? '2 Elos ou ' : ''}1 Esquiva perfeita</span>
+                  </div>`}
+                  ${rankInfo.missingForS && resultStarsHtml ? '' : `<div class="rank-explain-line">${rankInfo.headline}</div>`}
+                  ${rankInfo.missingForS ? `<div class="rank-missing-line">${rankInfo.missingForS}</div>` : ''}
+                </div>
+    ` : '';
+
     return `
       <div id="battle-result-modal" class="overlay-modal result-overlay" role="dialog" aria-modal="true" aria-label="Resultado da batalha">
         <div class="ritual-box result-celebrate ${summary.victory ? 'is-victory' : 'is-defeat'} ${quiet ? 'is-anim-done' : ''}">
@@ -6700,32 +6895,13 @@ export class PrismaRiftApp {
           </div>
 
           ${giftHtml}
+          ${rewardHtml}
           ${resultStarsHtml}
 
           ${
             summary.victory && rankInfo
               ? `
-                <div class="rank-explain-card rank-${rank.toLowerCase()}">
-                  <div class="rank-criteria-row">
-                    <span class="rank-crit ${rankInfo.allAlive ? 'is-met' : 'is-miss'}">${rankInfo.allAlive ? '✓' : '○'} Todos vivos</span>
-                    <span class="rank-crit ${rankInfo.techMet ? 'is-met' : 'is-miss'}">${rankInfo.techMet ? '✓' : '○'} ${summary.totalSquad > 1 ? '2 Elos ou ' : ''}1 Esquiva perfeita</span>
-                  </div>
-                  <div class="rank-explain-line">${rankInfo.headline}</div>
-                  ${rankInfo.missingForS ? `<div class="rank-missing-line">${rankInfo.missingForS}</div>` : ''}
-                </div>
-
-                <div class="reward-panel">
-                  <div class="reward-panel-head">
-                    <span class="reward-panel-title">RECOMPENSAS</span>
-                    ${!quiet ? '<span class="result-tap-hint">Toque para acelerar</span>' : ''}
-                  </div>
-                  <div class="reward-pills num-tabular">
-                    <div class="reward-pill gold">${uiIcon(icoCristal, 'inline-ico')}<span>+<span data-count-target="${summary.reward}">${crystalDisplay}</span> Cristais</span></div>
-                    <div class="reward-pill cyan">${uiIcon(icoEssencia, 'inline-ico')}<span>+<span data-count-target="${summary.essenceReward}">${essenceDisplay}</span> Essência</span></div>
-                  </div>
-                  ${relicHtml}
-                  ${dropsHtml}
-                </div>
+                ${rankHtml}
               `
               : `
                 ${defeatInsistenceHtml}
@@ -6753,6 +6929,8 @@ export class PrismaRiftApp {
             ${guardianAtResult && !gifts.includes(guardianAtResult) ? `<div class="stat-tile"><strong>${summary.overSummons}</strong><span>Guardiões</span></div>` : ''}
           </div>
 
+          ${this.renderContributions(summary)}
+          ${summary.fallen.length ? `<div class="result-fallen"><span>${summary.fallen.length === 1 ? 'Caiu na luta' : 'Caíram na luta'}</span>${summary.fallen.map((id) => `<div>${renderFramedPortrait(id, 'fallen-frame', '', true)}<small>${CREATURES[id].name}</small></div>`).join('')}</div>` : ''}
           ${newCombosHtml}
           ${chapterBannerHtml}
           ${savePromptHtml}
@@ -7791,6 +7969,30 @@ export class PrismaRiftApp {
       ${chapters || '<p>Vença a primeira fase para rever as cenas aqui.</p>'}</details>`;
   }
 
+  /** Uma vez por Natal, só no lobby livre e depois da primeira vitória. */
+  private maybeOpenChristmasCard(): void {
+    const year = christmasYear();
+    if (!year || this.christmasOpen || this.engine || this.activeTab !== 'battle' || !this.save.clearedStages.length) return;
+    if (this.hasBlockingModal() || sawChristmasCard(year)) return;
+    try {
+      localStorage.setItem(CHRISTMAS_KEY, String(year));
+    } catch {
+      return;
+    }
+    this.christmasOpen = true;
+  }
+
+  private renderChristmasCard(): string {
+    const art = bgUrlCache.kitsune_natal;
+    return `<div class="overlay-modal christmas-overlay" role="dialog" aria-modal="true" aria-label="Feliz Natal">
+      <div class="ritual-box christmas-card">
+        <img class="christmas-kitsune" data-img-key="kitsune_natal" ${art ? `src="${art}"` : ''} alt="Kitsune Sol de gorro e cachecol" />
+        <h2 class="modal-heading">Feliz Natal, Invocador!</h2>
+        <p class="modal-sub">“Acendi minhas três caudas pra você achar o caminho de casa.”</p>
+        <button id="btn-christmas-ok" class="cel-btn primary full-btn" type="button">Feliz Natal, Kitsune!</button>
+      </div></div>`;
+  }
+
   private renderSettingsModal(): string {
     const showVib = canVibrate();
     return `
@@ -8395,6 +8597,9 @@ export class PrismaRiftApp {
   }
 
   private bindBattleLobbyEvents(autoScrollNext = false): void {
+    const tabs = this.root.querySelector<HTMLElement>('.chapter-tabs');
+    const activeTab = tabs?.querySelector<HTMLElement>('.chapter-tab.active');
+    if (tabs && activeTab) tabs.scrollLeft = activeTab.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - activeTab.offsetWidth) / 2;
     if (autoScrollNext && this.battleMode === 'campaign' && !this.hasBlockingModal()) {
       const nextCard = this.root.querySelector<HTMLElement>('.stage-card.is-next');
       const bodyEl = this.root.querySelector<HTMLElement>('#screen-body');

@@ -1,12 +1,12 @@
 import { createMeshDownloads, wait } from './meshDownloads';
 import { getCreaturePortrait3D, giveUpOnMesh, registerCreatureMesh, type CreatureMesh } from './models3d';
-import { CHAPTER6_ON, EXPANSION } from './release';
+import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, EXPANSION } from './release';
 import type { CreatureVisualId, EnemyArchetype } from './types';
 
 /** Heroes that are modelled but not in the game yet: their files are only fetched when asked for by name */
-export type ComingHero = 'kirion' | 'nerissa' | 'noctis' | 'mochi' | 'rokuro' | 'kaze' | 'salamira' | 'kuro' | 'pinguito' | 'folhito' | 'nimbus' | 'zizi' | 'lila' | 'bule' | 'alba' | 'giro' | 'nalu' | 'vico' | 'tuca' | 'fito';
+export type ComingHero = 'kirion' | 'nerissa' | 'noctis' | 'mochi' | 'rokuro' | 'kaze' | 'salamira' | 'kuro' | 'pinguito' | 'folhito' | 'nimbus' | 'zizi' | 'lila' | 'bule' | 'alba' | 'giro' | 'nalu' | 'vico' | 'tuca' | 'fito' | 'boia' | 'malho' | 'vulco' | 'solon' | 'forno' | 'caldo' | 'leque' | 'pino' | 'soneca' | 'garoa';
 /** The foes of chapter 5 wait for its release in the same way */
-const COMING: ReadonlySet<string> = new Set<ComingHero | EnemyArchetype>(['kirion', 'nerissa', 'noctis', 'mochi', 'rokuro', 'kaze', 'salamira', 'kuro', 'pinguito', 'folhito', 'nimbus', 'zizi', 'lila', 'bule', 'alba', 'giro', 'nalu', 'vico', 'tuca', 'fito', ...(EXPANSION ? [] : (['bell_larva', 'boss_elia'] as const)), ...(CHAPTER6_ON ? [] : (['letter_gull', 'cactus_sprout', 'mole_drill', 'boss_bruma'] as const))]);
+const COMING: ReadonlySet<string> = new Set<ComingHero | EnemyArchetype>(['kirion', 'nerissa', 'noctis', 'mochi', 'rokuro', 'kaze', 'salamira', 'kuro', 'pinguito', 'folhito', 'nimbus', 'zizi', 'lila', 'bule', 'alba', 'giro', 'nalu', 'vico', 'tuca', 'fito', 'boia', 'malho', 'vulco', 'solon', 'forno', 'caldo', 'leque', 'pino', 'soneca', 'garoa', ...(EXPANSION ? [] : (['bell_larva', 'boss_elia'] as const)), ...(CHAPTER6_ON ? [] : (['letter_gull', 'cactus_sprout', 'mole_drill', 'boss_bruma'] as const)), ...(CHAPTER7_ON ? [] : (['toc_stamp', 'dobra_paper', 'rolo_ink', 'boss_nani', 'nani_proof'] as const)), ...(CHAPTER8_ON ? [] : (['seed_spinner', 'dew_cap', 'pecker_knock', 'boss_cora'] as const))]);
 
 export type MeshId = CreatureVisualId | EnemyArchetype | ComingHero;
 
@@ -42,11 +42,19 @@ const MESH_FILES: Record<MeshId, () => Promise<CreatureMesh>> = {
   boss_nauria: () => import('./bossNauriaMesh').then((m) => m.BOSS_NAURIA),
   bell_larva: () => import('./bellLarvaMesh').then((m) => m.BELL_LARVA),
   boss_elia: () => import('./bossEliaMesh').then((m) => m.BOSS_ELIA),
-  // Capítulo 6: modelos emprestados até chegarem os dele (art/capitulo6).
-  letter_gull: () => import('./wispStormMesh').then((m) => m.WISP_STORM),
-  cactus_sprout: () => import('./slimeMossMesh').then((m) => m.SLIME_MOSS),
-  mole_drill: () => import('./crabFrostMesh').then((m) => m.CRAB_FROST),
-  boss_bruma: () => import('./golemMossMesh').then((m) => m.GOLEM_MOSS),
+  letter_gull: () => import('./letterGullMesh').then((m) => m.LETTER_GULL),
+  cactus_sprout: () => import('./cactusSproutMesh').then((m) => m.CACTUS_SPROUT),
+  mole_drill: () => import('./moleDrillMesh').then((m) => m.MOLE_DRILL),
+  boss_bruma: () => import('./bossBrumaMesh').then((m) => m.BOSS_BRUMA),
+  toc_stamp: () => import('./tocStampMesh').then((m) => m.TOC_STAMP),
+  dobra_paper: () => import('./dobraPaperMesh').then((m) => m.DOBRA_PAPER),
+  rolo_ink: () => import('./roloInkMesh').then((m) => m.ROLO_INK),
+  boss_nani: () => import('./bossNaniMesh').then((m) => m.BOSS_NANI),
+  nani_proof: () => import('./naniProofMesh').then((m) => m.NANI_PROOF),
+  seed_spinner: () => import('./seedSpinnerMesh').then((m) => m.SEED_SPINNER),
+  dew_cap: () => import('./dewCapMesh').then((m) => m.DEW_CAP),
+  pecker_knock: () => import('./peckerKnockMesh').then((m) => m.PECKER_KNOCK),
+  boss_cora: () => import('./bossCoraMesh').then((m) => m.BOSS_CORA),
   kirion: () => import('./kirionMesh').then((m) => m.KIRION),
   nerissa: () => import('./nerissaMesh').then((m) => m.NERISSA),
   noctis: () => import('./noctisMesh').then((m) => m.NOCTIS),
@@ -67,6 +75,16 @@ const MESH_FILES: Record<MeshId, () => Promise<CreatureMesh>> = {
   vico: () => import('./vicoMesh').then((m) => m.VICO),
   tuca: () => import('./tucaMesh').then((m) => m.TUCA),
   fito: () => import('./fitoMesh').then((m) => m.FITO),
+  boia: () => import('./boiaMesh').then((m) => m.BOIA),
+  malho: () => import('./malhoMesh').then((m) => m.MALHO),
+  vulco: () => import('./vulcoMesh').then((m) => m.VULCO),
+  solon: () => import('./solonMesh').then((m) => m.SOLON),
+  forno: () => import('./fornoMesh').then((m) => m.FORNO),
+  caldo: () => import('./caldoMesh').then((m) => m.CALDO),
+  leque: () => import('./lequeMesh').then((m) => m.LEQUE),
+  pino: () => import('./pinoMesh').then((m) => m.PINO),
+  soneca: () => import('./sonecaMesh').then((m) => m.SONECA),
+  garoa: () => import('./garoaMesh').then((m) => m.GAROA),
 };
 
 /** The title shows these three. main.ts already imports them by this same address, so their first request joins that one. */

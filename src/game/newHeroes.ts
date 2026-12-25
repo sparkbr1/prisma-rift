@@ -9,6 +9,8 @@ import type { CreatureDef } from './types';
 export type RescueHeroId = 'lila' | 'bule' | 'nalu' | 'alba' | 'giro';
 /** Terceiro elenco: os que saem no Portal. */
 export type ThirdCastId = 'vico' | 'tuca' | 'fito' | 'malho' | 'boia' | 'vulco' | 'solon';
+/** Quarto elenco: seis comuns aprovados em 24/12. Esperam o 3D. */
+export type FourthCastId = 'forno' | 'caldo' | 'leque' | 'pino' | 'soneca' | 'garoa';
 
 export type NewHeroId =
   | 'folhito'
@@ -24,7 +26,8 @@ export type NewHeroId =
   | 'mochi'
   | 'noctis'
   | RescueHeroId
-  | ThirdCastId;
+  | ThirdCastId
+  | FourthCastId;
 
 export type NewHeroDef = Omit<CreatureDef, 'id'> & { id: NewHeroId; skillText: string };
 
@@ -277,7 +280,7 @@ export const NEW_HEROES: { [Id in NewHeroId]: NewHeroDef & { id: Id } } = {
     skillName: 'Fornalha da Noite Partida',
     skillText: 'Ao chegar, junta o fogo dos inimigos em chamas e explode no que tiver mais vida. O calor protege e acelera o grupo.',
     battleShout: 'Ainda sinto o calor daquela noite!',
-    summonQuote: 'Guardei esta brasa por mil noites. Ela acendeu quando você chamou.',
+    summonQuote: 'Guardei a última brasa da Noite Partida. Quando você chamou, ela brilhou mais forte.',
     lobbyQuote: 'Chegue perto. Aqui ninguém passa frio.',
     expression: 'imperial', passiveName: 'Brasa Antiga', passiveDesc: 'Cada inimigo em chamas deixa a explosão mais forte, até quatro. Depois, todos queimam.',
     primaryColor: '#dc2626', secondaryColor: '#292524', accentColor: '#fbbf24',
@@ -292,6 +295,72 @@ export const NEW_HEROES: { [Id in NewHeroId]: NewHeroDef & { id: Id } } = {
     lobbyQuote: 'Guardo as horas pequenas. São as que mais fazem falta.',
     expression: 'imperial', passiveName: 'Sombra Curta', passiveDesc: 'Sofre 10% menos dano.',
     primaryColor: '#5b21b6', secondaryColor: '#fef3c7', accentColor: '#22d3ee',
+  },
+  forno: {
+    id: 'forno', name: 'Forno', title: 'O Padeiro da Estação', element: 'chama', role: 'bastiao', rarity: 3,
+    hp: 1080, atk: 54, range: 140, atkSpeed: 0.88, prismaGain: 18,
+    skillName: 'Luva Quente',
+    skillText: 'Atrai os golpes, protege o grupo e apara com a luva o próximo golpe no Atacante ou Curandeiro mais ferido.',
+    battleShout: 'Pode passar. Eu seguro a porta!',
+    summonQuote: 'Cheguei antes do sol. O pão também!',
+    lobbyQuote: 'O primeiro pão é de quem acordou com fome.',
+    expression: 'cheerful', passiveName: 'Casca Grossa', passiveDesc: 'Sofre 20% menos dano.',
+    primaryColor: '#dc2626', secondaryColor: '#fef3c7', accentColor: '#fb923c',
+  },
+  caldo: {
+    id: 'caldo', name: 'Caldo', title: 'O Cozinheiro da Cantina', element: 'mare', role: 'tecelao', rarity: 3,
+    hp: 760, atk: 46, range: 240, atkSpeed: 0.95, prismaGain: 20,
+    skillName: 'Repeteco',
+    skillText: 'Cura o aliado mais ferido e acelera o grupo. Se ele continuar abaixo da metade da vida, serve outra dose.',
+    battleShout: 'Uma concha? Essa é só a prova!',
+    summonQuote: 'Senta, a sopa está quase. Ela sempre está quase!',
+    lobbyQuote: 'Hoje tem prato novo! Bom... o nome é novo.',
+    expression: 'cheerful', passiveName: 'Papo Cheio', passiveDesc: 'Sofre 15% menos dano.',
+    primaryColor: '#2563eb', secondaryColor: '#ecfeff', accentColor: '#fb923c',
+  },
+  leque: {
+    id: 'leque', name: 'Leque', title: 'O Orador dos Ventos', element: 'brisa', role: 'cacador', rarity: 3,
+    hp: 660, atk: 88, range: 230, atkSpeed: 1.15, prismaGain: 17,
+    skillName: 'Abre-alas',
+    skillText: 'Uma rajada atinge até quatro inimigos à frente e empurra os mais próximos. Chefes não saem do lugar.',
+    battleShout: 'Deixa que eu faço o vento!',
+    summonQuote: 'Eu preparei um discurso! Era... é... oi!',
+    lobbyQuote: 'Ensaiei a noite toda. Os bilhetes aplaudiram.',
+    expression: 'cheerful', passiveName: 'Discurso Pronto', passiveDesc: 'Começa a luta com 20 de Prisma a mais.',
+    primaryColor: '#16a34a', secondaryColor: '#ecfccb', accentColor: '#fbbf24',
+  },
+  pino: {
+    id: 'pino', name: 'Pino', title: 'O Eletricista da Ponte', element: 'faisca', role: 'bastiao', rarity: 3,
+    hp: 1060, atk: 56, range: 140, atkSpeed: 0.88, prismaGain: 18,
+    skillName: 'Pilha Reserva',
+    skillText: 'Atrai os golpes e protege o grupo. O próximo golpe em Pino carrega a pilha: ele segura o impacto e dá mais escudo a todos.',
+    battleShout: 'Pode ligar. Peraí. Agora pode!',
+    summonQuote: 'Conferi duas vezes: é você mesmo!',
+    lobbyQuote: 'Já conferi essa lâmpada? Vou conferir.',
+    expression: 'cheerful', passiveName: 'Fio Encapado', passiveDesc: 'Sofre 20% menos dano.',
+    primaryColor: '#eab308', secondaryColor: '#fef9c3', accentColor: '#22d3ee',
+  },
+  soneca: {
+    id: 'soneca', name: 'Soneca', title: 'A Vigia do Vagão-Leito', element: 'eter', role: 'tecelao', rarity: 3,
+    hp: 700, atk: 48, range: 250, atkSpeed: 0.95, prismaGain: 20,
+    skillName: 'Lua de Colo',
+    skillText: 'O travesseiro segue o aliado mais ferido e devolve vida aos poucos, mesmo em movimento. O grupo ganha Prisma e velocidade.',
+    battleShout: 'Pode fechar os olhos. Eu aviso.',
+    summonQuote: 'Shhh... você chegou bem na sua parada.',
+    lobbyQuote: 'Durma. Eu conto as estações por você.',
+    expression: 'serene', passiveName: 'Sono Leve', passiveDesc: 'Começa a luta com 20 de Prisma a mais.',
+    primaryColor: '#7c3aed', secondaryColor: '#ede9fe', accentColor: '#f9a8d4',
+  },
+  garoa: {
+    id: 'garoa', name: 'Garoa', title: 'A Dona da Chuva', element: 'mare', role: 'tecelao', rarity: 3,
+    hp: 740, atk: 46, range: 235, atkSpeed: 0.95, prismaGain: 20,
+    skillName: 'Banho de Chuva',
+    skillText: 'Cura de uma vez todos os aliados perto dela e dá Prisma e velocidade ao grupo. Arraste Garoa para o meio do time.',
+    battleShout: 'Cabe mais um aqui!',
+    summonQuote: 'Que sorte! Hoje a previsão era você.',
+    lobbyQuote: 'Adoro quando chove. Todo mundo fica pertinho.',
+    expression: 'cheerful', passiveName: 'Pena Molhada', passiveDesc: 'Sofre 15% menos dano.',
+    primaryColor: '#2563eb', secondaryColor: '#fce7f3', accentColor: '#fbbf24',
   },
 };
 
@@ -315,9 +384,15 @@ export const NEW_HERO_STORY: Record<NewHeroId, { wish: string; secret: string }>
   vico: { wish: 'Quer ouvir uma frase nova, que ele não consiga adivinhar.', secret: 'Termina a frase dos outros porque ninguém esperava a dele.' },
   tuca: { wish: 'Quer acertar a lua. Só de raspão.', secret: 'Errou uma vez. Guarda a pedra até hoje, embaixo do travesseiro.' },
   fito: { wish: 'Quer refazer todas as pontes que a Fenda partiu.', secret: 'O primeiro prego que achou era da ponte da casa dele.' },
-  malho: { wish: 'Quer consertar o Prisma sem apagar ninguém.', secret: 'Nunca terminou a primeira peça. Era um presente.' },
-  boia: { wish: 'Quer contar a tripulação e não faltar ninguém.', secret: 'Não sabe nadar. Por isso nunca tira a boia.' },
+  malho: { wish: 'Quer consertar o Prisma sem apagar a Kitsune.', secret: 'Nunca terminou a primeira peça. Era um presente.' },
+  boia: { wish: 'Quer contar a tripulação e não faltar ninguém.', secret: 'Desde que a maré levou o cais, conta a tripulação até dormindo.' },
   vulco: { wish: 'Quer entregar a última brasa a quem cuide dela.', secret: 'A brasa apagou uma vez. Ele a reacendeu e nunca contou.' },
-  solon: { wish: 'Quer guardar uma hora feliz de cada pessoa.', secret: 'Adianta o relógio cinco minutos, para chegar antes da saudade.' },
+  solon: { wish: 'Quer guardar uma hora feliz de cada pessoa.', secret: 'Guarda um minuto inteiro só pra lembrar de um sorriso.' },
+  forno: { wish: 'Quer abrir a padaria antes do primeiro trem.', secret: 'Esconde o pão mais bonito para a maquinista do último.' },
+  caldo: { wish: 'Quer servir uma refeição em cada estação.', secret: 'Só aprendeu uma receita. Muda o nome dela em cada parada.' },
+  leque: { wish: 'Quer reger a banda da estação.', secret: 'Treina com os bilhetes que voam pela plataforma.' },
+  pino: { wish: 'Quer iluminar a ponte inteira.', secret: 'Deixa uma lâmpada apagada para os vaga-lumes se encontrarem.' },
+  soneca: { wish: 'Quer descobrir o que se sonha entre duas estações.', secret: 'Nunca dormiu em viagem, com medo de perder a parada de alguém.' },
+  garoa: { wish: 'Quer ver o deserto florir.', secret: 'Costurou o guarda-chuva pelo avesso para guardar água no caminho.' },
   giro: { wish: 'Quer levar vento até o último andar da Torre.', secret: 'Tem medo de altura. Sobe olhando só para o catavento.' },
 };

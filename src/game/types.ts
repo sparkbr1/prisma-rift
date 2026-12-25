@@ -107,7 +107,16 @@ export type EnemyArchetype =
   | 'letter_gull'
   | 'cactus_sprout'
   | 'mole_drill'
-  | 'boss_bruma';
+  | 'boss_bruma'
+  | 'toc_stamp'
+  | 'dobra_paper'
+  | 'rolo_ink'
+  | 'boss_nani'
+  | 'nani_proof'
+  | 'seed_spinner'
+  | 'dew_cap'
+  | 'pecker_knock'
+  | 'boss_cora';
 
 /** Variação de um mob padrão: mesmo modelo, outra cor e outro jeito de lutar. */
 export type MobVariant = 'veloz' | 'blindado' | 'explosivo' | 'gigante';
@@ -137,6 +146,17 @@ export interface StageRule {
   letterEvery?: number;
   bloomEvery?: number;
   trainEvery?: number;
+  /** Capítulo 7: carimbo que se devolve, cópia ao esquivar, poças de tinta, chapas com alavancas. */
+  stampEvery?: number;
+  carbonCopy?: boolean;
+  inkEvery?: number;
+  plates?: boolean;
+  /** Capítulo 8: rachadura que se cruza, gotas num só arraste, raízes que um Elo solta, broto ao vento, três luzes na chefe. */
+  crackEvery?: number;
+  dropsEvery?: number;
+  rootEvery?: number;
+  sproutEvery?: number;
+  threeLights?: boolean;
 }
 
 export interface StageDef {
@@ -276,6 +296,15 @@ export interface BloomPad {
   radius: number;
   life: number;
   maxLife: number;
+}
+
+/** Marcas de chão dos capítulos 7 e 8. */
+export interface FloorMark {
+  kind: 'ink' | 'cure' | 'lever' | 'leverOn' | 'decoy' | 'crack' | 'drop' | 'dropOn' | 'root' | 'sprout';
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
 }
 
 export interface RiftOrb {

@@ -909,7 +909,7 @@ const MOVES: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
       }
       const lines = stage.add(field, undefined, 2);
       lines.material.side = THREE.DoubleSide;
-      lines.position.set(...FOE);
+      lines.position.set(FOE[0], FOE[1], FOE[2] - 0.16);
       // A trail for the leap, there and back
       const way = Array.from({ length: 17 }, (_, i): Point => { const f = i / 16; return [0, 0.45 + f * 0.6 + Math.sin(f * Math.PI) * 0.42, 0.2 - f * 2.1]; });
       const cord = stage.add(new Sketch().ribbon(way, (f) => 0.15 * (0.3 + f * 0.7), [1, 0, 0], INK, (f) => 0.2 + f * 0.6).ribbon(way.map(([x, y, z]): Point => [x, y + 0.006, z + 0.006]), (f) => 0.09 * (0.3 + f * 0.7), [1, 0, 0], CYAN, (f) => 0.3 + f * 0.7), undefined, 1);
@@ -950,7 +950,7 @@ const MOVES: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
         jolts.forEach((mesh, i) => {
           const at = [0.24, 0.46, 0.66][i];
           mesh.visible = k > at && k < at + 0.22;
-          mesh.position.set(FOE[0], FOE[1], FOE[2] + 0.08 + i * 0.01);
+          mesh.position.set(FOE[0], FOE[1], FOE[2] - 0.14 + i * 0.01);
           mesh.scale.setScalar(Math.max(0.001, pop(k, at, at + 0.08) * [0.7, 0.8, 1.25][i]));
           mesh.rotation.z = i * 0.6 + k;
           mesh.material.opacity = 1 - rise(k, at + 0.1, at + 0.22);
@@ -958,12 +958,756 @@ const MOVES: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
         bolts.forEach((mesh, i) => {
           const at = 0.46 + (i % 2) * 0.2;
           mesh.visible = k > at && k < at + 0.18;
-          mesh.position.set(FOE[0], FOE[1], FOE[2] + 0.14);
+          mesh.position.set(FOE[0], FOE[1], FOE[2] - 0.08);
           mesh.rotation.z = i * 1.57 + 0.6;
           mesh.material.opacity = 1 - rise(k, at + 0.08, at + 0.18);
         });
         pad.scale.setScalar(0.6 + rise(k, 0, 0.18) * 0.5);
         pad.material.opacity = beat(k, 0, 0.08, 0.2, 0.36) + beat(k, 0.76, 0.8, 0.86, 0.98);
+      };
+    },
+  },
+
+  // Homem ao Mar: off goes the lifebelt over his head, and it drops round the one who needs it most, with a splash
+  boia: {
+    pose(rig, k) {
+      const crouch = beat(k, 0, 0.1, 0.14, 0.22);
+      const heave = hop01(k, 0.12, 0.4);
+      const stand = beat(k, 0.34, 0.46, 0.8, 0.95);
+      const [belt] = rig.hands ?? [];
+      if (belt) {
+        const up = rise(k, 0.12, 0.3);
+        const back = rise(k, 0.86, 0.98);
+        belt.position.y += (up - back) * 1.7;
+        belt.rotation.y += rise(k, 0.1, 0.98) * Math.PI * 4;
+        // Up there it is already on its way; it comes home when the wave does
+        belt.scale.multiplyScalar(Math.max(0.001, 1 - rise(k, 0.24, 0.32) + rise(k, 0.86, 0.92)));
+      }
+      rig.body.scale.y *= 1 - 0.14 * crouch + 0.07 * heave;
+      rig.body.scale.x *= 1 + 0.06 * crouch;
+      rig.body.position.y += 0.1 * heave;
+      rig.body.rotation.x += 0.1 * crouch - 0.08 * stand;
+      rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 1 : -1) * (1.7 * heave + 0.7 * stand)));
+      if (rig.head) rig.head.rotation.x -= 0.1 * heave - 0.06 * crouch;
+    },
+    build(stage) {
+      const { x, z } = stage.reach;
+      const [TEAL, WHITE, GOLD, AQUA, INK] = ['#14cdbd', '#ffffff', '#ffc81c', '#38bdf8', '#0d2160'];
+      // The belt, seen from the camera: a flat band above and a wall under it, both cut into the same stripes
+      const belt = new Sketch();
+      const PIECES = 16;
+      const circle = (r: number, y: number, from: number, to: number, n: number): Point[] => Array.from({ length: n + 1 }, (_, i) => { const a = from + ((to - from) * i) / n; return [Math.cos(a) * r, y, Math.sin(a) * r]; });
+      belt.arc([0, 0.112, 0], 0.4, 0.7, 0, Math.PI * 2, 32, INK, [1, 1]).ribbon(circle(0.69, 0, 0, Math.PI * 2, 32), () => 0.26, [0, 1, 0], INK, () => 1);
+      for (let i = 0; i < PIECES; i++) {
+        const [a, b] = [turn(i, PIECES), turn(i + 1, PIECES)];
+        const strap = i % 4 === 0;
+        const tone = strap ? GOLD : i % 4 === 2 ? WHITE : TEAL;
+        belt.arc([0, 0.118, 0], strap ? 0.41 : 0.43, strap ? 0.69 : 0.665, a, b, 3, tone, [1, 1]);
+        belt.ribbon(circle(0.7, 0, a, b, 3), () => (strap ? 0.24 : 0.2), [0, 1, 0], tone, () => 1);
+      }
+      const ring = stage.add(belt, undefined, 5);
+      ring.material.side = THREE.DoubleSide;
+      // Its way through the air, and the line that ties it to him
+      const way = new THREE.CatmullRomCurve3([[0, 1.75, 0], [x * 0.3, 2.35, z * 0.3 + 0.1], [x * 0.8, 2.25, z * 0.8 + 0.1], [x, 1.5, z]].map(([px, py, pz]) => new THREE.Vector3(px, py, pz)));
+      const N = 24;
+      const line = way.getPoints(N).map((p): Point => [p.x, p.y, p.z]);
+      const trails = ([[0.11, INK, 0], [0.07, WHITE, 0.005]] as const).slice(stage.light ? 1 : 0).map(([wide, tone, up], i) => { const mesh = stage.add(new Sketch().ribbon(line.map(([px, py, pz]): Point => [px, py + up, pz + up]), () => wide, [0.25, 0.97, 0], tone, (f) => 0.3 + 0.7 * f), undefined, 1 + i); mesh.material.side = THREE.DoubleSide; return mesh; });
+      const splash = stage.add(fence(new Sketch(), stage.light ? 18 : 30, 0.76, 0.2, (n) => (n % 2 ? 0.3 : 0.62), [[AQUA, 1, 0, 0.9, 0.15], [WHITE, 0.5, 0, 0.9, 0]]), undefined, 3);
+      const pool = stage.add(new Sketch().arc([0, FLOOR, 0], 0, 0.86, 0, Math.PI * 2, 34, AQUA, [0.25, 0.75]).arc([0, FLOOR + 0.002, 0], 0.86, 0.93, 0, Math.PI * 2, 34, WHITE, [1, 1]), undefined, -2);
+      const drops = Array.from({ length: stage.light ? 6 : 10 }, () => stage.add(new Sketch().leaf([-0.05, 0, 0], [0.05, 0, 0], [0, 0.16, 0], INK).arc([0, 0, 0], 0, 0.062, 0, Math.PI * 2, 12, INK, [1, 1], false).leaf([-0.032, 0.004, 0.004], [0.032, 0.004, 0.004], [0, 0.125, 0.004], AQUA).arc([0, 0, 0.004], 0, 0.042, 0, Math.PI * 2, 12, AQUA, [1, 1], false), undefined, 6));
+      // He stays to take the blows: a low wall of water of his own
+      const guard = stage.add(fence(new Sketch(), stage.light ? 18 : 28, 0.8, 0.1, (n) => (n % 2 ? 0.26 : 0.4), [[TEAL, 1, 0, 0.7, 0.05], [WHITE, 0.4, 0, 0.8, 0]]), undefined, 0);
+      for (const mesh of [splash, pool]) mesh.position.set(x, 0, z);
+      return (k) => {
+        const fly = rise(k, 0.26, 0.48);
+        const drop = rise(k, 0.48, 0.58);
+        const at = way.getPoint(fly);
+        const here = beat(k, 0.25, 0.29, 0.86, 0.96);
+        ring.visible = here > 0;
+        ring.position.set(at.x, at.y - drop * 1.02 + Math.sin(rise(k, 0.58, 0.8) * Math.PI * 3) * 0.05, at.z);
+        ring.rotation.set(Math.sin(fly * Math.PI) * 0.45, k * 9, 0);
+        ring.scale.setScalar(0.8 + 0.2 * drop);
+        ring.material.opacity = here;
+        const shown = Math.round(fly * N) * 12;
+        for (const mesh of trails) {
+          mesh.visible = shown > 0;
+          mesh.geometry.setDrawRange(0, shown);
+          mesh.material.opacity = 1 - rise(k, 0.54, 0.7);
+        }
+        const wet = rise(k, 0.54, 0.84);
+        splash.visible = wet > 0 && wet < 1;
+        splash.scale.set(0.75 + wet * 0.6, Math.max(0.001, Math.sin(wet * Math.PI) * 1.2), 0.75 + wet * 0.6);
+        splash.material.opacity = 1 - rise(wet, 0.6, 1);
+        pool.visible = k > 0.5;
+        pool.scale.set(0.5 + rise(k, 0.52, 0.68) * 0.5, 1, 0.5 + rise(k, 0.52, 0.68) * 0.5);
+        pool.material.opacity = beat(k, 0.52, 0.58, 0.86, 0.98);
+        drops.forEach((mesh, i) => {
+          const f = rise(k, 0.55 + (i % 3) * 0.02, 0.82 + (i % 3) * 0.03);
+          const a = i * 2.4;
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(x + Math.cos(a) * (0.5 + f * 0.6), 0.5 + Math.sin(f * Math.PI) * (0.6 + (i % 3) * 0.2) - f * 0.3, z + 0.2 + Math.sin(a) * 0.3 * f);
+          mesh.material.opacity = 1 - rise(f, 0.75, 1);
+        });
+        const own = beat(k, 0.36, 0.46, 0.84, 0.98);
+        guard.visible = own > 0;
+        guard.material.opacity = own;
+        guard.scale.set(1, Math.max(0.001, pop(k, 0.36, 0.5)), 1);
+        guard.rotation.y = -k * 3;
+      };
+    },
+  },
+
+  // Têmpera: he rears, the anvil leaps off his back and rings as it lands; the plates it strikes stand up around him, glowing, and cool to steel
+  malho: {
+    pose(rig, k) {
+      const up = beat(k, 0.04, 0.2, 0.26, 0.34);
+      const toss = hop01(k, 0.16, 0.44);
+      const clang = beat(k, 0.43, 0.45, 0.47, 0.6);
+      const again = hop01(k, 0.56, 0.68);
+      const braced = beat(k, 0.36, 0.46, 0.8, 0.96);
+      rear(rig, up * 0.42 - braced * 0.06);
+      const [anvil] = rig.hands ?? [];
+      if (anvil) {
+        anvil.position.y += 0.75 * toss + 0.12 * again;
+        anvil.rotation.z += Math.sin(rise(k, 0.16, 0.44) * Math.PI * 2) * 0.32;
+        anvil.scale.y *= 1 - 0.14 * clang;
+        anvil.scale.x *= 1 + 0.08 * clang;
+      }
+      rig.body.scale.y *= 1 - 0.14 * clang;
+      rig.body.scale.x *= 1 + 0.07 * clang;
+      rig.legs?.forEach((leg, i) => (leg.rotation.z += (i % 2 ? 1 : -1) * (0.12 * braced + 0.12 * clang)));
+      if (rig.head) rig.head.rotation.x += 0.2 * braced - 0.12 * up;
+      rig.ears?.forEach((ear) => (ear.rotation.x -= 0.35 * (up + clang)));
+      rig.tails?.forEach((tail) => (tail.rotation.x += 0.4 * up - 0.25 * clang));
+    },
+    build(stage) {
+      const [INK, STEEL, PALE, HOT, YELLOW, EMBER] = ['#1f1230', '#8f86b4', '#e6defa', '#ff7a14', '#ffe03a', '#d9361e'];
+      // A forged plate: straight on top, round shoulders, tapering down
+      const RIM = [[-0.2, 0.25], [0, 0.3], [0.2, 0.25], [0.22, 0.02], [0.13, -0.2], [0, -0.31], [-0.13, -0.2], [-0.22, 0.02]] as const;
+      const plate = (s: Sketch, scale: number, z: number, tone: string): Sketch => {
+        RIM.forEach(([x, y], i) => { const [nx, ny] = RIM[(i + 1) % RIM.length]; s.leaf([0, 0, z], [nx * scale, ny * scale, z], [x * scale, y * scale, z], tone); });
+        return s;
+      };
+      const half = (s: Sketch, z: number, tone: string): Sketch => { for (let i = 1; i < 5; i++) { const [[x, y], [nx, ny]] = [RIM[i], RIM[i + 1]]; s.leaf([0, 0, z], [nx * 0.78, ny * 0.78, z], [x * 0.78, y * 0.78, z], tone); } return s; };
+      const hot = plate(plate(plate(new Sketch(), 1.16, 0, INK), 1, 0.004, HOT), 0.7, 0.008, YELLOW);
+      const cold = half(plate(plate(plate(new Sketch(), 1.16, 0, INK), 1, 0.004, PALE), 0.78, 0.008, STEEL), 0.01, '#746a9c').arc([0, 0.02, 0.014], 0, 0.055, 0, Math.PI * 2, 14, YELLOW, [1, 1], false);
+      const PLACES = stage.light ? [[-0.92, 0.72, 0.1], [0, 2.02, -0.5], [0.92, 0.72, 0.1]] as const : [[-0.98, 0.6, 0.15], [-0.8, 1.42, -0.35], [0, 2.02, -0.55], [0.8, 1.42, -0.35], [0.98, 0.6, 0.15]] as const;
+      const plates = PLACES.map(() => [stage.add(cold, undefined, 3), stage.add(hot, undefined, 4)]);
+      // The stroke itself: a flash on the anvil and a ring that runs out along the floor
+      const flash = stage.add(star(star(star(new Sketch(), [0, 0, 0], 0.72, 0.2, 10, EMBER, 1, (i) => (i % 2 ? 0.68 : 1)), [0, 0, 0.004], 0.6, 0.16, 10, HOT, 1, (i) => (i % 2 ? 0.68 : 1)), [0, 0, 0.008], 0.38, 0.12, 10, '#fff3b0', 1, (i) => (i % 2 ? 0.68 : 1)), undefined, 1);
+      const wave = stage.add(new Sketch().arc([0, FLOOR, 0], 0.62, 0.9, 0, Math.PI * 2, 34, HOT, [0, 0.75]).arc([0, FLOOR + 0.002, 0], 0.9, 0.98, 0, Math.PI * 2, 34, YELLOW, [1, 1]), undefined, -2);
+      const sparks = Array.from({ length: stage.light ? 7 : 14 }, (_, i) => stage.add(new Sketch().leaf([-0.035, 0, 0], [0.035, 0, 0], [0, 0.2, 0], i % 3 ? HOT : EMBER).leaf([-0.035, 0, 0], [0.035, 0, 0], [0, -0.07, 0], i % 3 ? HOT : EMBER).leaf([-0.018, 0, 0.004], [0.018, 0, 0.004], [0, 0.12, 0.004], '#fff3b0'), undefined, 6));
+      return (k) => {
+        const boom = rise(k, 0.43, 0.5);
+        flash.visible = k > 0.43 && k < 0.7;
+        flash.position.set(0.1, 1.18, 0.35);
+        flash.scale.setScalar(Math.max(0.001, pop(k, 0.43, 0.52)));
+        flash.rotation.z = k * 0.8;
+        flash.material.opacity = 1 - rise(k, 0.53, 0.68);
+        wave.visible = boom > 0;
+        wave.scale.set(0.5 + rise(k, 0.43, 0.7) * 0.95, 1, 0.5 + rise(k, 0.43, 0.7) * 0.95);
+        wave.material.opacity = boom * (1 - rise(k, 0.66, 0.9));
+        plates.forEach(([steel, glow], i) => {
+          const from = 0.46 + Math.abs(i - (plates.length - 1) / 2) * 0.03;
+          const out = rise(k, from, from + 0.12);
+          const [x, y, z] = PLACES[i];
+          const gone = rise(k, 0.9, 1);
+          for (const mesh of [steel, glow]) {
+            mesh.visible = out > 0 && gone < 1;
+            mesh.position.set(0.1 + (x - 0.1) * out, 1.1 + (y - 1.1) * out + Math.sin(k * 12 + i) * 0.02, z);
+            mesh.rotation.set(0, (1 - out) * 5, -x * 0.14);
+            mesh.scale.setScalar(Math.max(0.001, pop(k, from, from + 0.16) * (1 + gone * 0.3)));
+          }
+          steel.material.opacity = 1 - gone;
+          glow.material.opacity = (1 - rise(k, 0.64 + i * 0.015, 0.8 + i * 0.015)) * (1 - gone);
+        });
+        sparks.forEach((mesh, i) => {
+          const f = rise(k, 0.44 + (i % 3) * 0.012, 0.76 + (i % 4) * 0.04);
+          const a = 0.25 + (i / (sparks.length - 1)) * (Math.PI - 0.5);
+          const far = 0.35 + f * (0.75 + (i % 3) * 0.22);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(0.1 + Math.cos(a) * far, 1.25 + Math.sin(a) * far - f * f * 0.7, 0.45);
+          mesh.rotation.z = a - Math.PI / 2 - Math.cos(a) * f * 0.9;
+          mesh.material.opacity = 1 - rise(f, 0.65, 1);
+        });
+      };
+    },
+  },
+
+  // Hora Suspensa: he raises the dial, the great dial lights up on the floor, its shadow races round and stops dead, and the hour stands still with it
+  solon: {
+    pose(rig, k) {
+      const crouch = beat(k, 0, 0.1, 0.16, 0.26);
+      const raise = beat(k, 0.12, 0.28, 0.76, 0.92);
+      const stop = beat(k, 0.5, 0.53, 0.55, 0.68);
+      rig.body.scale.y *= 1 - 0.12 * crouch + 0.04 * raise - 0.07 * stop;
+      rig.body.scale.x *= 1 + 0.05 * crouch + 0.04 * stop;
+      rig.body.rotation.x += 0.1 * crouch - 0.05 * raise;
+      rig.body.rotation.y -= 0.16 * raise;
+      const [right, left] = rig.arms ?? [];
+      if (left) {
+        left.rotation.z += 0.75 * raise;
+        left.rotation.x -= 0.62 * raise;
+      }
+      if (right) right.rotation.z -= 0.34 * raise;
+      const [hand] = rig.hands ?? [];
+      // Round it goes, then not a hair more
+      if (hand) hand.rotation.z -= rise(k, 0.18, 0.5) * Math.PI * 4 + Math.sin(k * 110) * 0.09 * stop;
+      if (rig.head) rig.head.rotation.x -= 0.1 * raise - 0.08 * crouch;
+      rig.tails?.forEach((tail) => (tail.rotation.z += 0.2 * raise + Math.sin(k * 30) * 0.05 * beat(k, 0.1, 0.2, 0.44, 0.5)));
+    },
+    build(stage) {
+      const [INK, PURPLE, VIOLET, GOLD, PALE, CYAN] = ['#1c0a48', '#7a26c8', '#c08cff', '#ffcc3e', '#fff6d0', '#35dcff'];
+      const [CZ, R] = [-0.35, 1.45];
+      const dial = new Sketch().arc([0, FLOOR, 0], 0, R, 0, Math.PI * 2, 48, PURPLE, [0.55, 0.8]).arc([0, FLOOR + 0.002, 0], R, R + 0.17, 0, Math.PI * 2, 48, INK, [1, 1]).arc([0, FLOOR + 0.004, 0], R + 0.03, R + 0.14, 0, Math.PI * 2, 48, GOLD, [1, 1]).arc([0, FLOOR + 0.003, 0], R * 0.42, R * 0.45, 0, Math.PI * 2, 36, VIOLET, [1, 1]);
+      for (let i = 0; i < 12; i++) {
+        const a = turn(i, 12);
+        const [r0, r1, wide] = i % 3 ? [1.12, 1.32, 0.032] : [0.98, 1.36, 0.062];
+        const at = (r: number, w: number): Point => [Math.cos(a) * r - Math.sin(a) * w, FLOOR + 0.006, Math.sin(a) * r + Math.cos(a) * w];
+        dial.leaf(at(r0, 0), at((r0 + r1) / 2 + 0.04, wide), at((r0 + r1) / 2 + 0.04, -wide), i % 3 ? PALE : GOLD).leaf(at(r1, 0), at((r0 + r1) / 2 + 0.04, wide), at((r0 + r1) / 2 + 0.04, -wide), i % 3 ? PALE : GOLD);
+      }
+      const face = stage.add(dial, undefined, -2);
+      // The shadow of the pointer, with the wake it drags
+      const shade = new Sketch();
+      const WAKE = 14;
+      for (let i = 0; i < WAKE; i++) shade.arc([0, FLOOR + 0.008, 0], 0.1, R * 0.92, (i / WAKE) * 1.5, ((i + 1) / WAKE) * 1.5, 2, CYAN, [0.1, 0.55 * (1 - i / WAKE)]);
+      const hand = (w: number, len: number, y: number, tone: string): void => { shade.leaf([len, y, 0], [0.1, y, w], [0.1, y, -w], tone).leaf([-0.14 - w * 0.3, y, 0], [0.1, y, w], [0.1, y, -w], tone); };
+      hand(0.13, R * 0.99, FLOOR + 0.01, INK);
+      hand(0.085, R * 0.92, FLOOR + 0.012, PALE);
+      const pointer = stage.add(shade, undefined, -1);
+      // The stroke of the hour: rings that leave and then hang in the air
+      const rim = stage.add(fence(new Sketch(), stage.light ? 24 : 40, R + 0.08, 0.05, (n) => (n % 2 ? 0.2 : 0.5), [[VIOLET, 1, 0, 0.8, 0.05], [CYAN, 0.45, 0, 0.8, 0]]), undefined, 0);
+      const bell = stage.add(new Sketch().arc([0, FLOOR + 0.014, 0], 0.8, 0.97, 0, Math.PI * 2, 40, CYAN, [0, 0.9]).arc([0, FLOOR + 0.016, 0], 0.97, 1.02, 0, Math.PI * 2, 40, PALE, [1, 1]), undefined, 1);
+      // Grains of the hour, caught mid-fall
+      const grains = Array.from({ length: stage.light ? 8 : 15 }, (_, i) => {
+        const s = new Sketch();
+        for (const [r, z, tone] of [[0.1, 0, INK], [0.068, 0.004, i % 3 ? GOLD : CYAN]] as const) s.leaf([-r * 0.62, 0, z], [r * 0.62, 0, z], [0, r, z], tone).leaf([-r * 0.62, 0, z], [r * 0.62, 0, z], [0, -r, z], tone);
+        return stage.add(s, undefined, 4);
+      });
+      return (k) => {
+        const open = rise(k, 0.08, 0.26);
+        const stay = 1 - rise(k, 0.86, 1);
+        const run = rise(k, 0.18, 0.5);
+        const held = beat(k, 0.5, 0.56, 0.86, 0.98);
+        for (const mesh of [face, pointer, rim, bell]) mesh.position.set(0, 0, CZ);
+        face.scale.set(Math.max(0.001, open), 1, Math.max(0.001, open));
+        face.rotation.y = (1 - open) * 1.6;
+        face.material.opacity = stay * open;
+        pointer.scale.copy(face.scale);
+        pointer.rotation.y = -0.9 - run * Math.PI * 4 + Math.sin(k * 110) * 0.03 * beat(k, 0.5, 0.52, 0.54, 0.64);
+        pointer.material.opacity = stay * open;
+        rim.visible = held > 0;
+        rim.scale.set(1, Math.max(0.001, pop(k, 0.5, 0.62)), 1);
+        rim.material.opacity = held;
+        const wave = rise(k, 0.5, 0.72);
+        bell.visible = wave > 0 && wave < 1;
+        bell.scale.set(0.4 + wave * 1.5, 1, 0.4 + wave * 1.5);
+        bell.material.opacity = 1 - rise(wave, 0.55, 1);
+        grains.forEach((mesh, i) => {
+          const a = i * 2.4 + run * 2.2;
+          const far = 0.75 + (i % 4) * 0.24;
+          // They whirl while the shadow runs and stand still the moment it stops
+          mesh.visible = open > 0.3;
+          mesh.position.set(Math.cos(a) * far, 0.35 + ((i * 0.37) % 1) * 1.35 + 0.25 * (1 - run) - rise(k, 0.88, 1) * 0.5, CZ + Math.sin(a) * far * 0.8);
+          mesh.rotation.z = (1 - run) * 6;
+          mesh.scale.setScalar(0.8 + 0.5 * beat(k, 0.49, 0.53, 0.55, 0.7));
+          mesh.material.opacity = beat(k, 0.12, 0.24, 0.88, 1);
+        });
+      };
+    },
+  },
+
+  // Luva Quente: he lifts the oven mitt, a great one opens before the ally he looks after, takes the blow, gives a little and shakes the heat off
+  forno: {
+    pose(rig, k) {
+      const plant = beat(k, 0, 0.1, 0.14, 0.24);
+      const lift = beat(k, 0.12, 0.28, 0.72, 0.9);
+      const blow = beat(k, 0.5, 0.53, 0.56, 0.72);
+      const shake = beat(k, 0.7, 0.75, 0.86, 0.94);
+      const paw = rig.legs?.[1];
+      if (paw) {
+        paw.rotation.x -= 1.5 * lift - 0.3 * blow;
+        paw.rotation.z += 0.3 * lift + Math.sin(k * 90) * 0.24 * shake;
+        paw.position.y += 0.06 * lift;
+      }
+      const [mitt] = rig.hands ?? [];
+      if (mitt) mitt.scale.multiplyScalar(1 + 0.3 * lift + 0.12 * blow);
+      rig.body.scale.y *= 1 - 0.09 * plant - 0.05 * blow;
+      rig.body.rotation.x -= 0.1 * lift;
+      rig.body.rotation.z += 0.07 * lift;
+      rig.body.position.z += 0.03 * lift - 0.1 * blow;
+      if (rig.head) {
+        rig.head.rotation.x += 0.12 * plant + 0.12 * blow;
+        rig.head.rotation.y += 0.22 * lift;
+      }
+      rig.ears?.forEach((ear) => (ear.rotation.x -= 0.4 * blow + 0.15 * plant));
+      rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * 34) * 0.4 * lift));
+    },
+    build(stage) {
+      const { x, z } = stage.reach;
+      const [INK, DEEP, RED, PINK, GOLD, CREAM] = ['#260a3a', '#b3123a', '#f52a44', '#ff7186', '#ffc81c', '#fff3cc'];
+      // The mitt, palm towards the blow: hand, thumb, quilting and cuff
+      const glove = new Sketch();
+      const pill = (from: Point, to: Point, r0: number, r1: number, grow: number, lift: number, tone: string): void => {
+        const N = 8;
+        for (let i = 0; i <= N; i++) { const f = i / N; glove.arc([lerp(from[0], to[0], f), lerp(from[1], to[1], f), lift], 0, lerp(r0, r1, f) + grow, 0, Math.PI * 2, 18, tone, [1, 1], false); }
+      };
+      const layers: readonly (readonly [number, number, string])[] = stage.light ? [[0.035, 0, INK], [0, 0.004, RED]] : [[0.035, 0, INK], [0, 0.004, DEEP], [-0.035, 0.006, RED]];
+      for (const [grow, lift, tone] of layers) {
+        pill([0, 0.42, 0], [0, 0.72, 0], 0.25, 0.32, grow, lift, tone);
+        pill([-0.2, 0.42, 0], [-0.42, 0.62, 0], 0.13, 0.12, grow, lift, tone);
+      }
+      const seam = (a: readonly [number, number], b: readonly [number, number]): void => { glove.ribbon([[a[0], a[1], 0.01], [b[0], b[1], 0.01]], () => 0.011, [0.7, 0.7, 0], DEEP, () => 1); };
+      for (const s of [-0.17, 0, 0.17]) { glove.ribbon([[s - 0.13, 0.42, 0.01], [s + 0.13, 0.92 - Math.abs(s) * 0.5, 0.01]], () => 0.011, [0.9, -0.4, 0], DEEP, () => 1); glove.ribbon([[s + 0.13, 0.42, 0.01], [s - 0.13, 0.92 - Math.abs(s) * 0.5, 0.01]], () => 0.011, [0.9, 0.4, 0], DEEP, () => 1); }
+      if (!stage.light) seam([-0.44, 0.56], [-0.3, 0.68]);
+      glove.arc([-0.13, 0.88, 0.012], 0, 0.045, 0, Math.PI * 2, 12, PINK, [1, 1], false);
+      const slab = (w: number, y0: number, y1: number, lift: number, tone: string): void => { glove.leaf([-w, y0, lift], [w, y0, lift], [w, y1, lift], tone).leaf([-w, y0, lift], [w, y1, lift], [-w, y1, lift], tone); };
+      slab(0.305, 0.07, 0.3, 0.012, INK);
+      slab(0.275, 0.1, 0.27, 0.016, GOLD);
+      slab(0.275, 0.21, 0.25, 0.02, CREAM);
+      const mitt = stage.add(glove, undefined, 4);
+      // What it stopped: a flat burst against the palm, then puffs of steam
+      const jag = (i: number): number => (i % 2 ? 0.7 : 1);
+      const burst = stage.add(star(star(star(new Sketch(), [0, 0, 0], 0.62, 0.22, 9, INK, 1, jag), [0, 0, 0.004], 0.54, 0.18, 9, '#ff8a2a', 1, jag), [0, 0, 0.008], 0.34, 0.13, 9, '#fff3b0', 1, jag), undefined, 5);
+      const steam = Array.from({ length: stage.light ? 3 : 6 }, () => stage.add(cloudlet(new Sketch(), [0, 0, 0], 0.17, [[-0.5, 0, 0.55], [0.5, 0, 0.5], [0, 0.35, 0.62]], [stage.light ? '' : '#c98a7a', '#ffe9da', '#ffffff']), undefined, 6));
+      const seal = stage.add(new Sketch().arc([0, FLOOR, 0], 0.22, 0.6, 0, Math.PI * 2, 30, '#ff8a2a', [0, 0.6]).arc([0, FLOOR + 0.002, 0], 0.6, 0.67, 0, Math.PI * 2, 30, GOLD, [1, 1]), undefined, -2);
+      seal.position.set(x, 0, z);
+      return (k) => {
+        const open = pop(k, 0.24, 0.42);
+        const gone = rise(k, 0.86, 0.98);
+        const give = beat(k, 0.5, 0.53, 0.56, 0.74);
+        const shake = beat(k, 0.7, 0.75, 0.84, 0.92);
+        mitt.visible = k > 0.24 && gone < 1;
+        mitt.position.set(x - give * 0.06, 0.28 - give * 0.05, z + 0.5 - give * 0.12);
+        mitt.rotation.set(0, 0, -0.12 + give * 0.14 + Math.sin(k * 90) * 0.13 * shake);
+        mitt.scale.set(Math.max(0.001, open * (1 + give * 0.14)), Math.max(0.001, open * (1 - give * 0.12)), 1);
+        mitt.material.opacity = 1 - gone;
+        burst.visible = k > 0.5 && k < 0.7;
+        burst.position.set(x + 0.04, 0.98, z + 0.62);
+        burst.rotation.z = k * 1.4;
+        burst.scale.setScalar(Math.max(0.001, pop(k, 0.5, 0.57)));
+        burst.material.opacity = 1 - rise(k, 0.58, 0.7);
+        steam.forEach((mesh, i) => {
+          const f = rise(k, 0.55 + i * 0.02, 0.84 + i * 0.02);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(x + (i % 2 ? 1 : -1) * (0.16 + f * (0.2 + i * 0.06)), 0.95 + f * (0.55 + (i % 3) * 0.16), z + 0.6);
+          mesh.scale.setScalar(0.5 + f * 0.8);
+          mesh.material.opacity = 1 - rise(f, 0.5, 1);
+        });
+        seal.scale.setScalar(0.5 + rise(k, 0.2, 0.4) * 0.5 + give * 0.12);
+        seal.material.opacity = beat(k, 0.2, 0.32, 0.84, 0.97);
+      };
+    },
+  },
+
+  // Repeteco: he dips the ladle by his pouch, serves it over the most hurt ally, and the ladle comes back for a second pour
+  caldo: {
+    pose(rig, k) {
+      const dip = beat(k, 0, 0.12, 0.16, 0.28);
+      const serve = beat(k, 0.22, 0.36, 0.78, 0.94);
+      const pour = beat(k, 0.36, 0.42, 0.48, 0.56) + beat(k, 0.6, 0.65, 0.7, 0.78);
+      const arm = rig.arms?.[1];
+      if (arm) {
+        arm.rotation.z += 1.15 * serve - 0.2 * dip;
+        arm.rotation.x -= 0.5 * dip + 0.55 * serve;
+      }
+      if (rig.arms?.[0]) rig.arms[0].rotation.z -= 0.55 * serve + Math.sin(k * 40) * 0.1 * serve;
+      const [ladle] = rig.hands ?? [];
+      if (ladle) ladle.rotation.z -= 1.05 * serve + 0.5 * pour;
+      if (rig.head) rig.head.rotation.x += 0.3 * dip - 0.12 * serve + 0.16 * pour;
+      rig.ears?.forEach((ear) => (ear.rotation.x -= 0.25 * pour));
+      rig.body.scale.y *= 1 - 0.08 * dip + 0.04 * serve;
+      rig.body.rotation.z += 0.06 * serve;
+      rig.tails?.forEach((tail) => (tail.rotation.y += Math.sin(k * 30) * 0.3 * serve));
+    },
+    build(stage) {
+      const { x, z } = stage.reach;
+      const [INK, NAVY, BLUE, GOLD, SOUP, GLOW] = ['#0b0f4a', '#1746d8', '#2f66ff', '#ffc81c', '#ff8a2a', '#ffd98a'];
+      // Ladle seen from the side, hanging from its pivot at the bowl
+      const spoon = new Sketch();
+      const half = (r: number, y: number, lift: number, tone: string): void => { spoon.arc([0, y, lift], 0, r, Math.PI, Math.PI * 2, 18, tone, [1, 1], false); };
+      const slab = (s: Sketch, x0: number, y0: number, x1: number, y1: number, lift: number, tone: string): void => { s.leaf([x0, y0, lift], [x1, y0, lift], [x1, y1, lift], tone).leaf([x0, y0, lift], [x1, y1, lift], [x0, y1, lift], tone); };
+      half(0.335, 0.03, 0, INK);
+      slab(spoon, -0.335, 0.02, 0.335, 0.09, 0, INK);
+      slab(spoon, 0.2, 0, 0.32, 0.74, 0, INK);
+      spoon.arc([0.26, 0.76, 0], 0, 0.105, 0, Math.PI * 2, 14, INK, [1, 1], false);
+      half(0.3, 0.03, 0.004, NAVY);
+      slab(spoon, 0.23, 0.03, 0.29, 0.74, 0.004, BLUE);
+      spoon.arc([0.26, 0.76, 0.004], 0.035, 0.075, 0, Math.PI * 2, 14, BLUE, [1, 1], false);
+      slab(spoon, -0.3, 0.015, 0.3, 0.065, 0.008, GOLD);
+      const ladle = stage.add(spoon, undefined, 4);
+      // The soup on its way down, and the splash of warmth it leaves
+      const streams = [0, 1].map(() => stage.add(new Sketch().ribbon([[0, 0, 0], [0.03, -0.3, 0], [0.02, -0.62, 0], [0, -0.95, 0]], (f) => 0.085 - f * 0.025, [1, 0, 0], INK, () => 1).ribbon([[0, 0, 0.004], [0.03, -0.3, 0.004], [0.02, -0.62, 0.004], [0, -0.94, 0.004]], (f) => 0.058 - f * 0.02, [1, 0, 0], SOUP, () => 1).ribbon([[-0.02, -0.02, 0.008], [0.01, -0.3, 0.008], [0, -0.62, 0.008]], () => 0.013, [1, 0, 0], GLOW, () => 1), undefined, 3));
+      const waves = [0, 1].map(() => stage.add(new Sketch().arc([0, FLOOR, 0], 0.18, 0.62, 0, Math.PI * 2, 30, SOUP, [0, 0.7]).arc([0, FLOOR + 0.002, 0], 0.62, 0.69, 0, Math.PI * 2, 30, GLOW, [1, 1]), undefined, -2));
+      const plus = (): Sketch => {
+        const s = new Sketch();
+        for (const [w, lift, tone] of [[0.115, 0, INK], [0.085, 0.004, '#4ade80']] as const) { const r = w / 3; slab(s, -r, -w, r, w, lift, tone); slab(s, -w, -r, w, r, lift, tone); }
+        return s;
+      };
+      const signs = Array.from({ length: stage.light ? 3 : 6 }, () => stage.add(plus(), undefined, 5));
+      const steam = Array.from({ length: stage.light ? 2 : 5 }, () => stage.add(cloudlet(new Sketch(), [0, 0, 0], 0.15, [[-0.5, 0, 0.55], [0.5, 0, 0.5], [0, 0.35, 0.62]], ['', '#ffe6c4', '#ffffff']), undefined, 2));
+      return (k) => {
+        const come = pop(k, 0.2, 0.34);
+        const gone = rise(k, 0.84, 0.96);
+        const tip = beat(k, 0.34, 0.4, 0.5, 0.57) + beat(k, 0.58, 0.63, 0.7, 0.78);
+        ladle.visible = k > 0.2 && gone < 1;
+        ladle.position.set(x + 0.2, 1.62 + Math.sin(k * 20) * 0.02, z + 0.45);
+        ladle.rotation.z = 0.62 * tip;
+        ladle.scale.setScalar(Math.max(0.001, come * (1 - gone * 0.4)));
+        ladle.material.opacity = 1 - gone;
+        streams.forEach((mesh, i) => {
+          const from = 0.38 + i * 0.23;
+          const fall = rise(k, from, from + 0.07);
+          const end = rise(k, from + 0.11, from + 0.18);
+          mesh.visible = fall > 0 && end < 1;
+          mesh.position.set(x - 0.09, 1.56 - end * 0.9, z + 0.4);
+          mesh.scale.set(1, Math.max(0.001, fall * (1 - end)), 1);
+          waves[i].visible = k > from + 0.05;
+          waves[i].position.set(x, i * 0.004, z);
+          waves[i].scale.setScalar(0.45 + rise(k, from + 0.05, from + 0.24) * 0.75);
+          waves[i].material.opacity = beat(k, from + 0.05, from + 0.09, from + 0.13, from + 0.28);
+        });
+        signs.forEach((mesh, i) => {
+          const f = rise(k, 0.44 + (i % 2) * 0.22 + i * 0.012, 0.7 + (i % 2) * 0.24 + i * 0.012);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(x + (i - (signs.length - 1) / 2) * 0.24, 0.35 + f * 0.75 + (i % 3) * 0.1, z + 0.5);
+          mesh.scale.setScalar(Math.min(1, f * 5));
+          mesh.material.opacity = 1 - rise(f, 0.65, 1);
+        });
+        steam.forEach((mesh, i) => {
+          const f = rise(k, 0.42 + i * 0.05, 0.72 + i * 0.05);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(x + Math.sin(i * 2.3) * 0.35, 0.8 + f * 0.8, z + 0.3);
+          mesh.scale.setScalar(0.6 + f * 0.7);
+          mesh.material.opacity = 0.9 * (1 - rise(f, 0.4, 1));
+        });
+      };
+    },
+  },
+
+  // Abre-alas: the fan snaps shut at his shoulder, opens wide and sweeps, and three curved gusts run out ahead with slips of paper
+  leque: {
+    pose(rig, k) {
+      const plant = beat(k, 0, 0.1, 0.16, 0.28);
+      const shut = beat(k, 0.04, 0.14, 0.26, 0.32);
+      const back = beat(k, 0.1, 0.24, 0.32, 0.42);
+      const sweep = beat(k, 0.36, 0.46, 0.64, 0.86);
+      const arm = rig.arms?.[1];
+      if (arm) {
+        arm.rotation.y += 0.7 * back - 0.6 * sweep;
+        arm.rotation.z += 0.5 * back + 0.35 * sweep;
+      }
+      const [fan] = rig.hands ?? [];
+      if (fan) {
+        const open = beat(k, 0.28, 0.36, 0.76, 0.92);
+        fan.scale.x *= 1 - 0.82 * shut + 0.5 * open;
+        fan.scale.y *= 1 + 0.5 * open;
+        // The paper keeps facing out while the arm swings
+        fan.rotation.y += 0.55 * sweep - 0.4 * back;
+        fan.rotation.z -= 0.55 * open;
+      }
+      if (rig.arms?.[0]) rig.arms[0].rotation.z -= 0.5 * sweep;
+      rig.body.rotation.y += 0.45 * back - 0.6 * sweep;
+      rig.body.scale.y *= 1 - 0.1 * plant + 0.04 * sweep;
+      if (rig.head) rig.head.rotation.y -= 0.3 * back - 0.35 * sweep;
+      rig.ears?.forEach((ear) => (ear.rotation.x -= 0.5 * sweep - 0.25 * plant));
+      rig.tails?.forEach((shell, i) => (shell.rotation.z += (i ? 1 : -1) * 0.35 * sweep));
+    },
+    build(stage) {
+      const [INK, DEEP, JADE, MINT, PALE] = ['#0a3a34', '#0c9c74', '#17d392', '#9ff5d4', '#f2fff8'];
+      // Three crescents of wind, each wider than the last, that open towards the enemies
+      const N = 16;
+      const crescent = (r: number): Sketch => {
+        const s = new Sketch();
+        const layer = (inner: number, outer: number, lift: number, tone: string): void => {
+          for (let i = 0; i < N; i++) {
+            const at = (step: number, out: number): Point => {
+              const f = step / N;
+              const a = Math.PI * (0.16 + 0.68 * f);
+              const w = Math.sin(Math.PI * f) ** 0.7;
+              const d = r + (out ? outer : -inner) * w;
+              return [Math.cos(a) * d, lift, -Math.sin(a) * d];
+            };
+            s.leaf(at(i, 0), at(i, 1), at(i + 1, 1), tone).leaf(at(i, 0), at(i + 1, 1), at(i + 1, 0), tone);
+          }
+        };
+        if (!stage.light) layer(0.17, 0.14, 0, INK);
+        layer(0.13, 0.1, 0.006, DEEP);
+        layer(0.04, 0.1, 0.012, JADE);
+        layer(-0.03, 0.1, 0.018, MINT);
+        return s;
+      };
+      const gusts = [0, 1, 2].map(() => stage.add(crescent(0.9), undefined, 2));
+      // Tickets from the platform carried along
+      const slips = Array.from({ length: stage.light ? 5 : 10 }, (_, i) => {
+        const s = new Sketch();
+        const box = (w: number, h: number, lift: number, tone: string): void => { s.leaf([-w, -h, lift], [w, -h, lift], [w, h, lift], tone).leaf([-w, -h, lift], [w, h, lift], [-w, h, lift], tone); };
+        box(0.105, 0.065, 0, INK);
+        box(0.085, 0.045, 0.004, i % 3 ? '#fff6d8' : '#ffc824');
+        box(0.05, 0.008, 0.008, i % 3 ? '#e0703a' : '#8a5200');
+        return stage.add(s, undefined, 4);
+      });
+      const ribs = stage.add((() => { const s = new Sketch(); for (let i = 0; i < 7; i++) { const a = Math.PI * (0.2 + i * 0.1); s.leaf([Math.cos(a - 0.03) * 0.42, FLOOR, -Math.sin(a - 0.03) * 0.42], [Math.cos(a + 0.03) * 0.42, FLOOR, -Math.sin(a + 0.03) * 0.42], [Math.cos(a) * 1.7, FLOOR, -Math.sin(a) * 1.7], PALE, [0.8, 0.8, 0]); } return s; })(), undefined, -2);
+      return (k) => {
+        gusts.forEach((mesh, i) => {
+          const f = rise(k, 0.38 + i * 0.075, 0.74 + i * 0.09);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(0, 0.5 + 0.08 * i, -f * 1.35);
+          mesh.rotation.x = 0.32;
+          mesh.scale.set(0.75 + f * 1.15, 1, 0.8 + f * 0.75);
+          mesh.material.opacity = Math.min(1, f * 6) * (1 - rise(f, 0.62, 1));
+        });
+        slips.forEach((mesh, i) => {
+          const f = rise(k, 0.4 + (i % 5) * 0.03, 0.8 + (i % 4) * 0.04);
+          const a = Math.PI * (0.2 + (0.6 * i) / (slips.length - 1));
+          const far = 0.5 + f * (1.5 + (i % 3) * 0.3);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(Math.cos(a) * far, 0.55 + Math.sin(f * Math.PI) * (0.45 + (i % 3) * 0.15), -Math.sin(a) * far);
+          mesh.rotation.set(f * 7 + i, f * 4, a + f * 5);
+          mesh.material.opacity = 1 - rise(f, 0.75, 1);
+        });
+        ribs.scale.setScalar(0.5 + rise(k, 0.36, 0.6) * 0.7);
+        ribs.material.opacity = beat(k, 0.36, 0.44, 0.62, 0.84);
+      };
+    },
+  },
+
+  // Pilha reserva: tail down, a hug, and a great battery stands in front of the party; the blow charges it bar by bar
+  pino: {
+    pose(rig, k) {
+      const plant = beat(k, 0, 0.1, 0.18, 0.3);
+      const hug = beat(k, 0.08, 0.2, 0.74, 0.92);
+      const jolt = beat(k, 0.44, 0.48, 0.52, 0.64);
+      rig.arms?.forEach((arm, i) => (arm.rotation.x -= 0.32 * hug * (i ? 1 : 0.9)));
+      const [cell] = rig.hands ?? [];
+      if (cell) {
+        const glow = 1 + 0.12 * hug + 0.1 * jolt + (hug > 0.9 ? Math.sin(k * 60) * 0.02 : 0);
+        cell.scale.multiplyScalar(glow);
+        cell.rotation.z += Math.sin(k * 70) * 0.07 * jolt;
+      }
+      rig.tails?.forEach((tail) => (tail.rotation.x += 0.5 * plant - 0.18 * hug));
+      rig.body.position.z += 0.1 * jolt;
+      rig.body.scale.y *= 1 - 0.1 * plant - 0.05 * jolt + 0.03 * hug;
+      if (rig.head) {
+        rig.head.rotation.x += 0.18 * plant - 0.12 * hug;
+        rig.head.rotation.z += 0.16 * beat(k, 0.82, 0.88, 0.93, 1);
+      }
+      rig.ears?.forEach((ear) => (ear.rotation.x -= 0.3 * jolt));
+    },
+    build(stage) {
+      const [INK, GOLD, AMBER, CREAM, STEEL, LIT] = ['#1c0c3a', '#ffd01e', '#e08e06', '#fffbe2', '#cfdbec', '#6cf0a0'];
+      const slab = (s: Sketch, x0: number, y0: number, x1: number, y1: number, z: number, tone: string): void => { s.leaf([x0, y0, z], [x1, y0, z], [x1, y1, z], tone).leaf([x0, y0, z], [x1, y1, z], [x0, y1, z], tone); };
+      const bolt = (s: Sketch, g: number, z: number, tone: string): void => { s.leaf([0.1 + g, 0.36 + g, z], [-0.16 - g * 1.3, -0.05 - g, z], [0.06, -0.02, z], tone).leaf([-0.1 - g, -0.36 - g * 1.6, z], [0.16 + g * 1.3, 0.05 + g, z], [-0.06, 0.02, z], tone); };
+      const shell = new Sketch();
+      slab(shell, -0.17, 0.5, 0.17, 0.68, 0, INK);
+      slab(shell, -0.41, -0.62, 0.41, 0.56, 0, INK);
+      slab(shell, -0.13, 0.5, 0.13, 0.64, 0.004, STEEL);
+      slab(shell, -0.37, -0.58, 0.37, 0.52, 0.004, GOLD);
+      slab(shell, -0.37, 0.4, 0.37, 0.45, 0.008, AMBER);
+      slab(shell, -0.37, -0.51, 0.37, -0.46, 0.008, AMBER);
+      slab(shell, 0.22, -0.44, 0.33, 0.38, 0.008, AMBER);
+      slab(shell, -0.3, -0.42, -0.24, 0.36, 0.008, '#fff08a');
+      bolt(shell, 0.035, 0.012, AMBER);
+      bolt(shell, 0, 0.016, CREAM);
+      const cell = stage.add(shell, undefined, 4);
+      // Four bars that fill as the blow is stored
+      const bars = Array.from({ length: 4 }, () => { const s = new Sketch(); slab(s, -0.19, -0.05, 0.19, 0.05, 0, INK); slab(s, -0.165, -0.03, 0.165, 0.03, 0.004, LIT); return stage.add(s, undefined, 5); });
+      const sparks = Array.from({ length: stage.light ? 4 : 8 }, () => { const s = new Sketch(); bolt(s, 0.05, 0, INK); bolt(s, 0, 0.004, GOLD); return stage.add(s, undefined, 5); });
+      const waves = [0, 1].map((i) => stage.add(new Sketch().arc([0, FLOOR, 0], 0.7, 0.98, 0, Math.PI * 2, 36, i ? GOLD : LIT, [0, 0.55]).arc([0, FLOOR + 0.002, 0], 0.98, 1.05, 0, Math.PI * 2, 36, CREAM, [1, 1]), undefined, -2));
+      return (k) => {
+        const up = pop(k, 0.2, 0.36);
+        const gone = rise(k, 0.84, 0.97);
+        const jolt = beat(k, 0.45, 0.48, 0.5, 0.6);
+        cell.visible = k > 0.2 && gone < 1;
+        cell.position.set(Math.sin(k * 90) * 0.04 * jolt, 0.95 + gone * 0.2, -0.55);
+        cell.rotation.x = -0.25;
+        cell.scale.set(Math.max(0.001, 1.25 * up * (1 + 0.1 * jolt)), Math.max(0.001, 1.25 * up * (1 - 0.08 * jolt)), 1);
+        cell.material.opacity = 1 - gone;
+        bars.forEach((mesh, i) => {
+          const f = pop(k, 0.46 + i * 0.05, 0.54 + i * 0.05);
+          mesh.visible = k > 0.46 + i * 0.05 && gone < 1;
+          mesh.position.set(0.78, 0.7 + i * 0.16 + gone * 0.2, -0.5);
+          mesh.scale.setScalar(Math.max(0.001, f));
+          mesh.material.opacity = 1 - gone;
+        });
+        sparks.forEach((mesh, i) => {
+          const f = rise(k, 0.48 + (i % 3) * 0.02, 0.76 + (i % 3) * 0.04);
+          const a = (i / sparks.length) * Math.PI * 2 + 0.3;
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(Math.cos(a) * (0.45 + f * 0.85), 0.95 + Math.sin(a) * (0.5 + f * 0.6), -0.45);
+          mesh.rotation.z = a - Math.PI / 2;
+          mesh.scale.setScalar(0.75 * Math.sin(Math.min(1, f * 1.4 + 0.15) * Math.PI * 0.75));
+          mesh.material.opacity = 1 - rise(f, 0.6, 1);
+        });
+        waves.forEach((mesh, i) => {
+          const f = rise(k, 0.22 + i * 0.28, 0.56 + i * 0.3);
+          mesh.visible = f > 0 && f < 1;
+          mesh.scale.setScalar(0.35 + f * 1.25);
+          mesh.material.opacity = Math.min(1, f * 6) * (1 - rise(f, 0.55, 1));
+        });
+      };
+    },
+  },
+
+  // Banho de chuva: the umbrella goes up and wide, a crown of drops falls on everyone near, and she tips the last water out
+  garoa: {
+    pose(rig, k) {
+      const crouch = beat(k, 0, 0.1, 0.16, 0.28);
+      const lift = beat(k, 0.12, 0.28, 0.74, 0.9);
+      const tip = beat(k, 0.78, 0.85, 0.91, 1);
+      const [umbrella] = rig.hands ?? [];
+      if (umbrella) {
+        const open = beat(k, 0.24, 0.34, 0.76, 0.92);
+        const shut = beat(k, 0.04, 0.12, 0.22, 0.3);
+        umbrella.scale.x *= 1 - 0.45 * shut + 0.3 * open;
+        umbrella.scale.z *= 1 - 0.45 * shut + 0.3 * open;
+        umbrella.position.y += 0.14 * lift;
+        umbrella.rotation.z -= 0.75 * tip;
+        umbrella.rotation.y += k * 5 * open;
+      }
+      if (rig.arms?.[1]) rig.arms[1].rotation.z += 0.14 * lift;
+      if (rig.arms?.[0]) rig.arms[0].rotation.z -= 0.9 * lift + Math.sin(k * 34) * 0.12 * lift;
+      rig.tails?.forEach((leg) => (leg.rotation.x -= 0.35 * lift));
+      rig.body.scale.y *= 1 - 0.1 * crouch + 0.06 * lift;
+      if (rig.head) {
+        rig.head.rotation.x += 0.16 * crouch - 0.22 * lift;
+        rig.head.rotation.z -= 0.12 * tip;
+      }
+    },
+    build(stage) {
+      const [INK, SKY, DEEP, PALE] = ['#1a0c3e', '#46d0ff', '#1590ea', '#d8f8ff'];
+      const drop = (s: Sketch, r: number, z: number, tone: string): void => { s.arc([0, 0, z], 0, r, 0, Math.PI * 2, 14, tone, [1, 1], false).leaf([-r * 0.86, r * 0.5, z], [r * 0.86, r * 0.5, z], [0, r * 2.3, z], tone); };
+      const drops = Array.from({ length: stage.light ? 9 : 20 }, (_, i) => {
+        const s = new Sketch();
+        const r = 0.055 + (i % 3) * 0.014;
+        drop(s, r + 0.022, 0, INK);
+        drop(s, r, 0.004, i % 3 ? SKY : PALE);
+        return stage.add(s, undefined, 5);
+      });
+      const pools = [0, 1, 2].map((i) => stage.add(new Sketch().arc([0, FLOOR, 0], 0.55, 1.12, 0, Math.PI * 2, 40, i % 2 ? SKY : DEEP, [0, 0.55]).arc([0, FLOOR + 0.002, 0], 1.12, 1.19, 0, Math.PI * 2, 40, PALE, [1, 1]), undefined, -2));
+      const plus = Array.from({ length: stage.light ? 3 : 6 }, () => {
+        const s = new Sketch();
+        const slab = (x0: number, y0: number, x1: number, y1: number, lift: number, tone: string): void => { s.leaf([x0, y0, lift], [x1, y0, lift], [x1, y1, lift], tone).leaf([x0, y0, lift], [x1, y1, lift], [x0, y1, lift], tone); };
+        for (const [w, lift, tone] of [[0.115, 0, INK], [0.085, 0.004, '#4ade80']] as const) { slab(-w / 3, -w, w / 3, w, lift, tone); slab(-w, -w / 3, w, w / 3, lift, tone); }
+        return stage.add(s, undefined, 5);
+      });
+      return (k) => {
+        drops.forEach((mesh, i) => {
+          // Out of the canopy in a crown, then straight down
+          const f = rise(k, 0.32 + (i % 5) * 0.035, 0.6 + (i % 5) * 0.045);
+          const a = (i / drops.length) * Math.PI * 2;
+          const far = 0.45 + (i % 4) * 0.24 + f * 0.35;
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(0.3 * (1 - f) + Math.cos(a) * far, 1.75 + Math.sin(Math.min(1, f * 2.2) * Math.PI) * 0.22 - f * f * 1.65, Math.sin(a) * far * 0.8);
+          mesh.scale.setScalar(Math.min(1, f * 6));
+          mesh.material.opacity = 1 - rise(f, 0.86, 1);
+        });
+        pools.forEach((mesh, i) => {
+          const f = rise(k, 0.44 + i * 0.1, 0.72 + i * 0.1);
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.y = i * 0.004;
+          mesh.scale.setScalar(0.4 + f * 1.05);
+          mesh.material.opacity = Math.min(1, f * 6) * (1 - rise(f, 0.55, 1));
+        });
+        plus.forEach((mesh, i) => {
+          const f = rise(k, 0.5 + i * 0.03, 0.8 + i * 0.03);
+          const a = (i / plus.length) * Math.PI * 2 + 0.5;
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(Math.cos(a) * 1.05, 0.25 + f * 0.8, Math.sin(a) * 0.8);
+          mesh.scale.setScalar(Math.min(1, f * 5));
+          mesh.material.opacity = 1 - rise(f, 0.65, 1);
+        });
+      };
+    },
+  },
+
+  // Lua de colo: she rocks the moon, lets it go, and it rocks under the most hurt ally like a cradle while the healing comes in waves
+  soneca: {
+    pose(rig, k) {
+      const up = beat(k, 0, 0.14, 0.8, 0.96);
+      const rock = beat(k, 0.06, 0.14, 0.24, 0.32);
+      const give = beat(k, 0.26, 0.34, 0.46, 0.6);
+      const yawn = beat(k, 0.84, 0.89, 0.94, 1);
+      rig.body.position.y += 0.16 * up;
+      rig.body.rotation.z += Math.sin(k * Math.PI * 14) * 0.12 * rock;
+      const [moon] = rig.hands ?? [];
+      if (moon) {
+        // The pillow itself is away while its light follows the ally
+        const away = rise(k, 0.28, 0.33) * (1 - rise(k, 0.86, 0.93));
+        moon.rotation.z += Math.sin(k * Math.PI * 14) * 0.35 * rock;
+        moon.scale.multiplyScalar(Math.max(0.001, 1 - away));
+      }
+      rig.arms?.forEach((arm, i) => {
+        arm.rotation.x -= 0.7 * give + 0.5 * yawn;
+        arm.rotation.z += (i ? 1 : -1) * (0.35 * give + 0.8 * yawn);
+      });
+      rig.tails?.forEach((fringe) => (fringe.rotation.x += 0.2 * up + Math.sin(k * 26) * 0.08 * up));
+      if (rig.head) {
+        rig.head.scale.y *= 1 + 0.06 * Math.sin(k * 26) * up + 0.08 * yawn;
+        rig.head.rotation.x += 0.12 * rock - 0.2 * yawn;
+      }
+    },
+    build(stage) {
+      const { x, z } = stage.reach;
+      const [INK, GOLD, PALE, LILAC, VIOLET] = ['#1c0c4a', '#ffd826', '#fff6a8', '#e2d0ff', '#9a6cff'];
+      const crescent = (s: Sketch, grow: number, z: number, tone: string, from = 0, to = 14): void => {
+        // Thick in the middle, two round tips, open to the upper left
+        const at = (i: number, out: number): Point => {
+          const f = i / 14;
+          const a = -2.5 + 3.2 * f;
+          const w = 0.03 + 0.125 * Math.sin(Math.PI * f) + grow;
+          const r = 0.25 + (out ? w : -w);
+          return [Math.cos(a) * r, Math.sin(a) * r, z];
+        };
+        for (let i = from; i < to; i++) s.leaf(at(i, 0), at(i, 1), at(i + 1, 1), tone).leaf(at(i, 0), at(i + 1, 1), at(i + 1, 0), tone);
+      };
+      const body = new Sketch();
+      crescent(body, 0.03, 0, INK);
+      crescent(body, 0, 0.004, GOLD);
+      crescent(body, -0.06, 0.008, PALE, 5, 11);
+      const moon = stage.add(body, undefined, 5);
+      const halo = stage.add(new Sketch().arc([0, 0, 0], 0, 0.62, 0, Math.PI * 2, 30, PALE, [0.55, 0], false), undefined, 3);
+      const waves = [0, 1, 2].map((i) => stage.add(new Sketch().arc([0, FLOOR, 0], 0.32, 0.66, 0, Math.PI * 2, 32, i % 2 ? VIOLET : LILAC, [0, 0.75]).arc([0, FLOOR + 0.002, 0], 0.66, 0.73, 0, Math.PI * 2, 32, PALE, [1, 1]), undefined, -2));
+      // Little stars of sleep, four points each
+      const stars = Array.from({ length: stage.light ? 4 : 8 }, (_, i) => {
+        const s = new Sketch();
+        for (const [r, lift, tone] of [[0.125, 0, INK], [0.09, 0.004, i % 2 ? GOLD : LILAC]] as const) for (let j = 0; j < 4; j++) {
+          const a = (j * Math.PI) / 2;
+          const q = r * 0.36;
+          s.leaf([Math.cos(a) * r, Math.sin(a) * r, lift], [Math.cos(a + 0.785) * q, Math.sin(a + 0.785) * q, lift], [0, 0, lift], tone).leaf([Math.cos(a) * r, Math.sin(a) * r, lift], [Math.cos(a - 0.785) * q, Math.sin(a - 0.785) * q, lift], [0, 0, lift], tone);
+        }
+        return stage.add(s, undefined, 5);
+      });
+      return (k) => {
+        const fly = rise(k, 0.3, 0.44);
+        const home = rise(k, 0.8, 0.92);
+        const f = fly * (1 - home);
+        const here = k > 0.28 && k < 0.92;
+        const sway = Math.sin(k * 30) * 0.22 * beat(k, 0.42, 0.48, 0.74, 0.82);
+        moon.visible = halo.visible = here;
+        moon.position.set(lerp(0.24, x, f) + sway * 0.4, lerp(0.6, 0.9, f) + Math.sin(f * Math.PI) * 0.35, lerp(0.4, z + 0.6, f));
+        moon.rotation.z = sway - 0.67 * f;
+        moon.scale.setScalar(1 + 0.45 * f);
+        halo.position.copy(moon.position);
+        halo.position.z -= 0.05;
+        halo.scale.setScalar(0.6 + f * 0.7 + Math.sin(k * 40) * 0.06);
+        halo.material.opacity = f;
+        waves.forEach((mesh, i) => {
+          const g = rise(k, 0.42 + i * 0.12, 0.64 + i * 0.12);
+          mesh.visible = g > 0 && g < 1;
+          mesh.position.set(x, i * 0.004, z);
+          mesh.scale.setScalar(0.45 + g * 0.8);
+          mesh.material.opacity = Math.min(1, g * 6) * (1 - rise(g, 0.55, 1));
+        });
+        stars.forEach((mesh, i) => {
+          const g = rise(k, 0.42 + i * 0.035, 0.68 + i * 0.035);
+          const a = i * 2.4 + g * 2;
+          mesh.visible = g > 0 && g < 1;
+          mesh.position.set(x + Math.cos(a) * 0.45, 0.3 + g * 1.15, z + 0.35 + Math.sin(a) * 0.15);
+          mesh.rotation.z = g * 2 + i;
+          mesh.scale.setScalar(Math.min(1, g * 5) * (0.8 + (i % 3) * 0.2));
+          mesh.material.opacity = 1 - rise(g, 0.65, 1);
+        });
       };
     },
   },
@@ -2408,6 +3152,82 @@ const ARRIVALS: Partial<Record<CreatureVisualId | ComingHero, Move>> = {
           mesh.material.opacity = stay;
           mesh.scale.set(0.5 + spread * 0.72, Math.max(0.001, pop(k, 0.42, 0.6)), 0.5 + spread * 0.72);
         }
+      };
+    },
+  },
+
+  // Vulco calls the fire in: every ember flies to his brow, he rears with the trunk high, and as he lands the old sun of that night rises behind him
+  vulco: {
+    pose(rig, k) {
+      const gather = beat(k, 0.06, 0.2, 0.32, 0.42);
+      const up = beat(k, 0.34, 0.46, 0.5, 0.56);
+      const hit = beat(k, 0.54, 0.57, 0.59, 0.7);
+      const proud = beat(k, 0.56, 0.66, 0.84, 0.98);
+      rear(rig, up * 0.4 - gather * 0.05);
+      rig.body.scale.y *= 1 - 0.12 * hit - 0.05 * gather;
+      rig.body.scale.x *= 1 + 0.06 * hit;
+      rig.legs?.forEach((leg, i) => (leg.rotation.z += (i % 2 ? 1 : -1) * 0.12 * (hit + proud)));
+      if (rig.head) rig.head.rotation.x += 0.24 * gather - 0.22 * up - 0.16 * proud;
+      rig.ears?.forEach((ear, i) => (ear.rotation.y += (i ? 1 : -1) * (0.5 * gather - 0.45 * (up + proud) + Math.sin(k * 40) * 0.08 * proud)));
+      const [flame, trunk] = rig.hands ?? [];
+      if (flame) {
+        const big = 1 + 0.35 * gather + 0.75 * up + 0.55 * proud;
+        flame.scale.set(1 + (big - 1) * 0.55, big * (1 + Math.sin(k * 60) * 0.05), 1 + (big - 1) * 0.55);
+      }
+      if (trunk) {
+        trunk.rotation.x += 0.3 * gather - 0.3 * (up + proud);
+        trunk.rotation.z += Math.sin(k * 44) * 0.07 * proud;
+      }
+    },
+    build(stage) {
+      const [INK, RED, HOT, GOLD, PALE] = ['#3a0a16', '#d92a18', '#ff7a14', '#ffc81c', '#fff3b0'];
+      const BROW: Point = [0.03, 1.32, 0.34];
+      const embers = Array.from({ length: stage.light ? 8 : 16 }, (_, i) => stage.add(new Sketch().leaf([-0.075, 0, 0], [0.075, 0, 0], [0, 0.24, 0], i % 2 ? RED : HOT).arc([0, 0, 0], 0, 0.076, Math.PI, Math.PI * 2, 8, i % 2 ? RED : HOT, [1, 1], false).leaf([-0.038, 0.004, 0.004], [0.038, 0.004, 0.004], [0, 0.14, 0.004], GOLD), undefined, 6));
+      // The half sun of the furnace, as large as he is
+      const sunrise = new Sketch();
+      const RAYS = 11;
+      for (const [reach, wide, z, tone] of [[1.98, 0.125, 0, INK], [1.88, 0.1, 0.004, GOLD]] as const) for (let i = 0; i < RAYS; i++) {
+        const a = ((i + 0.5) / RAYS) * Math.PI;
+        const far = reach * (i % 2 ? 1 : 0.84);
+        sunrise.leaf([Math.cos(a - wide) * 1.1, Math.sin(a - wide) * 1.1, z], [Math.cos(a + wide) * 1.1, Math.sin(a + wide) * 1.1, z], [Math.cos(a) * far, Math.sin(a) * far, z], tone);
+      }
+      sunrise.arc([0, 0, 0.008], 0, 1.26, 0, Math.PI, 36, INK, [1, 1], false).arc([0, 0, 0.012], 0, 1.21, 0, Math.PI, 36, HOT, [1, 1], false).arc([0, 0, 0.016], 0, 1.0, 0, Math.PI, 36, GOLD, [1, 1], false).arc([0, 0, 0.02], 0, 0.78, 0, Math.PI, 36, PALE, [1, 0.9], false);
+      const sun = stage.add(sunrise, undefined, -1);
+      // The blast that runs out, and the warmth that stays around the team
+      const wave = stage.add(fence(new Sketch(), stage.light ? 20 : 34, 0.8, 0.35, (n) => (n % 2 ? 0.34 : 0.62), [[RED, 1, 0, 0.95, 0.1], [GOLD, 0.55, 0, 0.95, 0]]), undefined, 1);
+      const pool = stage.add(new Sketch().arc([0, FLOOR, 0], 0, 1.1, 0, Math.PI * 2, 36, HOT, [0.7, 0.3]).arc([0, FLOOR + 0.002, 0], 1.1, 1.18, 0, Math.PI * 2, 36, GOLD, [1, 1]).arc([0, FLOOR + 0.001, 0], 1.18, 1.22, 0, Math.PI * 2, 36, INK, [0.7, 0.7]), undefined, -2);
+      const flash = stage.add(star(star(new Sketch(), [0, 0, 0], 0.62, 0.17, 8, HOT, 1, (i) => (i % 2 ? 0.6 : 1)), [0, 0, 0.004], 0.42, 0.12, 8, PALE, 1, (i) => (i % 2 ? 0.6 : 1)), undefined, 5);
+      return (k) => {
+        embers.forEach((mesh, i) => {
+          const f = rise(k, 0.04 + (i % 5) * 0.025, 0.32 + (i % 5) * 0.03);
+          const a = i * 2.4 + f * 2.4;
+          const far = 1.75 * (1 - f);
+          const y = 0.3 + (i % 4) * 0.35;
+          mesh.visible = f > 0 && f < 1;
+          mesh.position.set(BROW[0] + Math.cos(a) * far, y + (BROW[1] - y) * f + Math.sin(f * Math.PI) * 0.25, BROW[2] + Math.sin(a) * far * 0.5);
+          mesh.rotation.z = Math.cos(a) * 0.9 * (1 - f);
+          mesh.scale.setScalar(0.7 + 0.5 * Math.sin(f * Math.PI));
+          mesh.material.opacity = Math.min(1, f * 5);
+        });
+        const lit = beat(k, 0.3, 0.38, 0.5, 0.6);
+        flash.visible = lit > 0;
+        flash.position.set(BROW[0], BROW[1] + 0.42, BROW[2] + 0.1);
+        flash.scale.setScalar(Math.max(0.001, lit * (0.72 + 0.1 * Math.sin(k * 70))));
+        flash.rotation.z = k * 2;
+        flash.material.opacity = lit;
+        const dawn = beat(k, 0.54, 0.58, 0.86, 0.98);
+        sun.visible = dawn > 0;
+        sun.position.set(0, 0.42 - 0.5 * (1 - rise(k, 0.54, 0.68)), -0.72);
+        sun.scale.setScalar(Math.max(0.001, 0.55 + 0.42 * pop(k, 0.54, 0.7)));
+        sun.material.opacity = dawn;
+        const run = rise(k, 0.55, 0.84);
+        wave.visible = run > 0 && run < 1;
+        wave.scale.set(0.7 + run * 1.1, Math.max(0.001, Math.sin(run * Math.PI) * 1.2), 0.7 + run * 1.1);
+        wave.material.opacity = 1 - rise(run, 0.6, 1);
+        const stay = beat(k, 0.55, 0.62, 0.86, 0.99);
+        pool.visible = stay > 0;
+        pool.scale.set(0.5 + rise(k, 0.55, 0.74) * 0.75, 1, 0.5 + rise(k, 0.55, 0.74) * 0.75);
+        pool.material.opacity = stay;
       };
     },
   },

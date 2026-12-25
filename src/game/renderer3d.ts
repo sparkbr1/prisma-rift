@@ -23,8 +23,9 @@ import { PaceWatch } from './pace';
 import { watchContext } from './glContext';
 import { reducedMotion, settings } from './settings';
 import { HeroMood } from './heroMoods';
-import { ENTRY_S, FoeMove, dissolveCrystal, enter, goHome } from './foeMoves';
+import { ENTRY_S, FoeMove, dissolveCrystal, enter, goHome, openFreedWings } from './foeMoves';
 import { ARRIVAL, SkillMove, beat, moveInk } from './skillMoves';
+import { FloorMarks } from './floorMarks';
 import type { EnemyArchetype, ElementType, FloatingText, StageDef, TelegraphZone } from './types';
 
 const WORLD_W = 11.4;
@@ -55,6 +56,8 @@ const HELD_EDGE = 0x1d4ed8;
 const BREAK_S = 0.22;
 const PREVENTED = 0xffe08a;
 const WARNING_EDGE = 0.14;
+/** On every floor, warm or violet, the red edge runs between a dark line outside and a light one inside: [color, width] */
+const WARNING_RIMS = [[0x2a0a1c, 0.085], [0xfff4dc, 0.06]] as const;
 /** The spared centre of a ring: a pale tick over ink, told by its shape and not by its color */
 const SAFE = 0xeafff4;
 const SAFE_INK = 0x14304a;
@@ -124,6 +127,8 @@ interface RescuedBoss {
   node: EnemyNode;
   since: number;
   scale: number;
+  /** Cora: how open the fight left her wings */
+  open: number;
 }
 /** A mob whose crack closed, on its way home */
 interface FreedMob {
@@ -217,6 +222,9 @@ const SCENERY_LIMIT_MS = 700;
 const COMPILE_LIMIT_MS = 4000;
 const OPENING_TEXT = 'Preparando a arena…';
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+/** Where the rift train waits, at the head of its lane, and the seconds it takes to cross the floor */
+const TRAIN_WAITS = -8;
+const TRAIN_RUNS = 0.75;
 /** Drawn after the dark veil: the arriving guardian and the floor warnings */
 const SPOT_LAYER = 1;
 
@@ -285,7 +293,7 @@ function betweenPair(bosses: readonly Spot[]): Spot | null {
 }
 
 /** The bell stands behind the body and rises for the blow: the bar waits above it */
-const BAR_LIFT: Partial<Record<EnemyArchetype, number>> = { bell_larva: 0.62 };
+const BAR_LIFT: Partial<Record<EnemyArchetype, number>> = { bell_larva: 0.62, letter_gull: 0.42 };
 const figureTop = (rig: AnimatedRig): number => new THREE.Box3().setFromObject(rig.root).max.y;
 
 interface FxPaint {
@@ -326,10 +334,12 @@ export class Arena3DRenderer {
   private prevented: { tel: TelegraphZone; since: number }[] = [];
   private rescued: RescuedBoss[] = [];
   private scenery: ArenaScenery | null = null;
+  private train: { tel: BattleEngine['telegraphs'][number]; since: number } | null = null;
   private sceneryStage: StageDef | null = null;
   private hemi!: THREE.HemisphereLight;
   private sun!: THREE.DirectionalLight;
   private dynamicGroup = new THREE.Group();
+  private readonly floorMarks = new FloorMarks();
   private portraitImages = new Map<string, HTMLImageElement>();
   private portraitShown = new Map<string, HTMLImageElement>();
   /** Where each text was put: the screen height of an announcement, or how far a number was moved aside */
@@ -408,7 +418,7 @@ export class Arena3DRenderer {
     this.veil.scale.setScalar(20);
     this.veil.renderOrder = 999;
     this.veil.frustumCulled = false;
-    this.scene.add(this.dynamicGroup, this.impact.group, this.veil);
+    this.scene.add(this.floorMarks.group, this.dynamicGroup, this.impact.group, this.veil);
     // One invisible draw of each, so the first technique, Elo and orb do not stop the fight to compile
     for (const [geometry, material] of [[this.trailGeo, this.moveInk], [this.octaGeo, this.fxPaint({ color: 0xffffff })], [this.octaGeo, this.orbPaint(0xfbbf24)]] as const) {
       const warm = new THREE.Mesh(geometry, material);
@@ -976,7 +986,7 @@ export class Arena3DRenderer {
       node.shadow.position.set(wp.x, 0.02, wp.z);
 
       node.move?.rest();
-      node.move?.follow(e, engine.telegraphs);
+      node.move?.follow(e, engine.telegraphs, engine.lights);
       animateRig3D(node.rig, resting(e.bobPhase), node.move ? node.move.lunge(e, reducedMotion()) : e.attackAnim, e.hitFlash > 0, e.freezeTimer > 0, true);
       node.phase = e.bobPhase;
       animateBoss3D(node.rig, resting(e.bobPhase), { health: Math.max(0, e.hp / e.maxHp), enraged: e.enraged, staggered: e.staggerTimer > 0, healing: healingPulse(e) }, reducedMotion());
@@ -990,7 +1000,7 @@ export class Arena3DRenderer {
       if (!aliveEnemyIds.has(uid)) {
         node.move?.dispose();
         if (node.rig.riftMaterial) {
-          this.rescued.push({ node, since: t, scale: node.scale });
+          this.rescued.push({ node, since: t, scale: node.scale, open: engine.lights >= 3 ? 1 : engine.lights * 0.16 });
           this.enemyNodes.delete(uid);
           continue;
         }
@@ -1069,10 +1079,11 @@ export class Arena3DRenderer {
 
   /** The freed boss stands through the victory beat; while a fight goes on it leaves after a moment. */
   private updateRescued(t: number, fighting: boolean): void {
-    this.rescued = this.rescued.filter(({ node, since, scale }) => {
+    this.rescued = this.rescued.filter(({ node, since, scale, open }) => {
       const elapsed = t - since;
       animateRig3D(node.rig, node.phase, 0, elapsed < 0.1, false, true);
       animateRescue3D(node.rig, elapsed, reducedMotion());
+      if (node.archetype === 'boss_cora') openFreedWings(node.rig, elapsed, open, reducedMotion());
       if (!node.rig.boss && !reducedMotion()) dissolveCrystal(node.rig, elapsed);
       const left = fighting ? 1 - (elapsed - (node.rig.boss ? RESCUE_LEAVES_AFTER_S : CRYSTAL_LEAVES_AFTER_S)) / RESCUE_LEAVING_S : 1;
       if (left <= 0) {
@@ -1231,9 +1242,53 @@ export class Arena3DRenderer {
     }
   }
 
+  /**
+   * The rift train: it waits at the head of its lane while the warning counts, then crosses it.
+   * A link sends it down another line, off the side of the floor.
+   */
+  private runTrain(engine: BattleEngine, t: number): void {
+    const scenery = this.scenery;
+    scenery?.hide('trem', 'via');
+    if (!scenery) return;
+    const tel = engine.telegraphs.find((other) => other.train);
+    if (tel) this.train = { tel, since: t };
+    if (!this.train) return;
+    const { x } = arenaToWorld(this.train.tel.x, 0);
+    const calm = reducedMotion();
+    if (tel) {
+      const come = calm ? 1 : Math.min(1, tel.elapsed * 3 + 0.05);
+      const shiver = calm ? 0 : Math.sin(t * 46) * 0.018;
+      scenery.place('via', x, 0, 0);
+      scenery.place('trem', x + shiver, Math.abs(shiver), TRAIN_WAITS - (1 - come) * 0.8, come)?.rotation.set(0, 0, 0);
+      const gate = (radius: number, color: number, opacity: number): void => {
+        const ring = new THREE.Mesh(this.ringGeo, this.fxPaint({ color, transparent: true, opacity, side: THREE.DoubleSide }));
+        ring.position.set(x, 1.1, TRAIN_WAITS - 1.3);
+        ring.scale.setScalar(radius * come);
+        this.dynamicGroup.add(ring);
+      };
+      gate(1.5, 0xa855f7, 0.9);
+      gate(1.32, 0xf5e1ff, 0.8);
+      return;
+    }
+    const k = (t - this.train.since) / TRAIN_RUNS;
+    const diverted = this.train.tel.elapsed < this.train.tel.duration;
+    if (calm || k >= 1 || k < 0) {
+      this.train = null;
+      return;
+    }
+    if (!diverted) {
+      scenery.place('trem', x, 0, TRAIN_WAITS + (k * 0.6 + k * k * 0.4) * 21);
+      return;
+    }
+    const side = x < 0 ? -1 : 1;
+    const turn = Math.min(1, k * 2.2) * 1.35;
+    scenery.place('trem', x + side * k * k * 11, 0, TRAIN_WAITS + Math.sin(Math.min(1, k * 1.4) * Math.PI * 0.5) * 1.6)?.rotation.set(0, side * turn, 0);
+  }
+
   private rebuildDynamicFX(engine: BattleEngine, t: number): void {
     this.dynamicGroup.clear();
     for (const pool of this.paints.values()) pool.used = 0;
+    this.runTrain(engine, t);
 
     // Telegraphs on 3D sanctuary floor
     const iced = new Set(engine.enemies.filter((e) => e.freezeTimer > 0).map((e) => e.uid));
@@ -1270,6 +1325,14 @@ export class Arena3DRenderer {
         border.position.set(wp.x, 0.06, wp.z);
         border.scale.setScalar(wr);
         this.dynamicGroup.add(border);
+        const [[ink, out], [light, within]] = WARNING_RIMS;
+        for (const [from, to, color] of [[wr, wr + out, ink], [wr * 0.82 - within, wr * 0.82, light]] as const) {
+          const rim = new THREE.Mesh(this.bandGeo(from / to), this.fxPaint({ color, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
+          rim.rotation.x = -Math.PI / 2;
+          rim.position.set(wp.x, 0.06, wp.z);
+          rim.scale.setScalar(to);
+          this.dynamicGroup.add(rim);
+        }
       } else if (tel.kind === 'ring') {
         // Only the band hurts: it fills from its middle to both edges, and the centre shows a tick
         const middle = (tel.radius / ARENA_W) * WORLD_W;
@@ -1279,6 +1342,13 @@ export class Arena3DRenderer {
         this.addWarningBand(wp.x, wp.z, middle - h, middle + h, edge, 0.42, 0.05, 'hatch');
         this.addWarningBand(wp.x, wp.z, middle - h * p, middle + h * p, fill, 0.46, 0.055);
         for (const at of [middle - h, middle + h]) this.addWarningBand(wp.x, wp.z, at - e, at + e, edge, 0.95, 0.06);
+        const [[ink, out], [light, within]] = WARNING_RIMS;
+        for (const [from, to, color] of [
+          [middle + h + e, middle + h + e + out, ink],
+          [middle - h - e - out, middle - h - e, ink],
+          [middle + h - e - within, middle + h - e, light],
+          [middle - h + e, middle - h + e + within, light],
+        ] as const) this.addWarningBand(wp.x, wp.z, Math.max(0, from), to, color, 0.95, 0.06);
         for (const [geometry, color, y] of [[this.tickInkGeo, SAFE_INK, 0.05], [this.tickGeo, SAFE, 0.055]] as const) {
           const tick = new THREE.Mesh(geometry, this.fxPaint({ color, transparent: true, opacity: 0.85, depthWrite: false }));
           tick.rotation.x = -Math.PI / 2;
@@ -1301,6 +1371,13 @@ export class Arena3DRenderer {
         for (const side of [-1, 1]) {
           this.addWarningStrip(cx + (side * uz * ww) / 2, cz - (side * ux * ww) / 2, WARNING_EDGE, len + WARNING_EDGE, edge, 0.95, 0.06, turn);
           this.addWarningStrip(cx + (side * dx) / 2, cz + (side * dz) / 2, ww, WARNING_EDGE, edge, 0.95, 0.06, turn);
+          for (const [i, [color, thick]] of WARNING_RIMS.entries()) {
+            // How far the middle of the line is from the border, outwards for the dark one
+            const off = (i ? -1 : 1) * (WARNING_EDGE + thick) / 2;
+            const [across, along] = [ww / 2 + off, len / 2 + off];
+            this.addWarningStrip(cx + side * uz * across, cz - side * ux * across, thick, along * 2 + thick, color, 0.95, 0.06, turn);
+            this.addWarningStrip(cx + side * ux * along, cz + side * uz * along, across * 2 - thick, thick, color, 0.95, 0.06, turn);
+          }
         }
       } else if (tel.kind === 'cross') {
         const ww = ((tel.width ?? 48) / ARENA_W) * WORLD_W;
@@ -1314,17 +1391,23 @@ export class Arena3DRenderer {
           box(-halfW, wp.x - h, wp.z - h, wp.z + h, color, opacity, y);
           box(wp.x + h, halfW, wp.z - h, wp.z + h, color, opacity, y);
         }
-        // Border follows the outline of the cross, leaving its centre open
-        const [h, e] = [ww / 2, WARNING_EDGE / 2];
-        for (const side of [-1, 1]) {
-          const [x, z] = [wp.x + side * h, wp.z + side * h];
-          box(x - e, x + e, -halfD, wp.z - h + e, edge, 0.95, 0.06);
-          box(x - e, x + e, wp.z + h - e, halfD, edge, 0.95, 0.06);
-          box(-halfW, wp.x - h + e, z - e, z + e, edge, 0.95, 0.06);
-          box(wp.x + h - e, halfW, z - e, z + e, edge, 0.95, 0.06);
-          box(wp.x - h, wp.x + h, side * halfD - e, side * halfD + e, edge, 0.95, 0.06);
-          box(side * halfW - e, side * halfW + e, wp.z - h, wp.z + h, edge, 0.95, 0.06);
-        }
+        // Border follows the outline of the cross, leaving its centre open; `off` moves it outwards
+        const outline = (off: number, thick: number, color: THREE.ColorRepresentation) => {
+          const [h, e, w, d] = [ww / 2 + off, thick / 2, halfW + off, halfD + off];
+          for (const side of [-1, 1]) {
+            const [x, z] = [wp.x + side * h, wp.z + side * h];
+            box(x - e, x + e, -d, wp.z - h + e, color, 0.95, 0.06);
+            box(x - e, x + e, wp.z + h - e, d, color, 0.95, 0.06);
+            box(-w, wp.x - h + e, z - e, z + e, color, 0.95, 0.06);
+            box(wp.x + h - e, w, z - e, z + e, color, 0.95, 0.06);
+            box(wp.x - h - e, wp.x + h + e, side * d - e, side * d + e, color, 0.95, 0.06);
+            box(side * w - e, side * w + e, wp.z - h - e, wp.z + h + e, color, 0.95, 0.06);
+          }
+        };
+        outline(0, WARNING_EDGE, edge);
+        const [[ink, out], [light, within]] = WARNING_RIMS;
+        outline((WARNING_EDGE + out) / 2, out, ink);
+        outline(-(WARNING_EDGE + within) / 2, within, light);
       }
     }
     this.breakWarnings(engine, t);
@@ -1401,11 +1484,17 @@ export class Arena3DRenderer {
       this.dynamicGroup.add(portalDisc, portalRing);
     }
 
-    // Via Livre (capítulo 6): marca provisória da flor aberta, até o modelo dela chegar
+    // Via Livre (capítulo 6): a flor aberta sobre o anel que marca o alcance dela
+    this.scenery?.hide('flor', 'carta');
     if (engine.bloom) {
       const wp = arenaToWorld(engine.bloom.x, engine.bloom.y);
-      const pulse = 1.05 + Math.sin(t * 5) * 0.07;
-      for (const [scale, color] of [[pulse, 0xfb923c], [pulse * 0.6, 0xfde047]] as const) {
+      const beat = reducedMotion() ? 0 : Math.sin(t * 5);
+      const pulse = 1.2 + beat * 0.05;
+      const { life, maxLife } = engine.bloom;
+      const open = reducedMotion() ? 1 : Math.min(1, (maxLife - life) * 3 + 0.05, life * 2.5 + 0.05);
+      const flower = this.scenery?.place('flor', wp.x, 0.05 + 0.3 * open, wp.z, open * (0.86 + beat * 0.02));
+      if (flower) flower.rotation.set(0.26, Math.PI, 0);
+      for (const [scale, color] of flower ? ([[pulse, 0xfde047]] as const) : ([[pulse, 0xfb923c], [pulse * 0.6, 0xfde047]] as const)) {
         const ring = new THREE.Mesh(this.ringGeo, this.fxPaint({ color, transparent: true, opacity: Math.min(0.9, engine.bloom.life), side: THREE.DoubleSide }));
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(wp.x, 0.07, wp.z);
@@ -1414,10 +1503,12 @@ export class Arena3DRenderer {
       }
     }
 
+    this.floorMarks.update(engine, this.scenery, arenaToWorld, t, reducedMotion());
+
     // 3D Collectible Rift Orbs (spin & bob on arena floor!)
     for (const orb of engine.orbs) {
       const wp = arenaToWorld(orb.x, orb.y);
-      const col = orb.kind === 'prisma' ? 0xeab308 : orb.kind === 'heal' ? 0x10b981 : orb.kind === 'letter' ? 0xf43f5e : 0xf97316;
+      const col = orb.kind === 'prisma' ? 0xeab308 : orb.kind === 'heal' ? 0x10b981 : orb.kind === 'letter' ? 0xfde047 : 0xf97316;
       const crystal = new THREE.Mesh(
         this.octaGeo,
         this.orbPaint(col)
@@ -1425,6 +1516,9 @@ export class Arena3DRenderer {
       crystal.position.set(wp.x, 0.72 + Math.sin(resting(orb.bobPhase)) * 0.16, wp.z);
       crystal.rotation.y = resting(orb.bobPhase) * 0.9;
       crystal.rotation.x = 0.35;
+      // The urgent letter keeps its seal turned to the player
+      const letter = orb.kind === 'letter' && this.scenery?.place('carta', wp.x, crystal.position.y + 0.1, wp.z, 0.9);
+      if (letter) letter.rotation.set(-0.4, Math.sin(resting(orb.bobPhase) * 0.8) * 0.4, Math.sin(resting(orb.bobPhase) * 1.3) * 0.08);
 
       const orbRing = new THREE.Mesh(
         this.ringGeo,
@@ -1433,7 +1527,8 @@ export class Arena3DRenderer {
       orbRing.rotation.x = -Math.PI / 2;
       orbRing.position.set(wp.x, 0.06, wp.z);
       orbRing.scale.setScalar(0.5 + Math.sin(resting(orb.bobPhase) * 1.5) * 0.05);
-      this.dynamicGroup.add(crystal, orbRing);
+      this.dynamicGroup.add(orbRing);
+      if (!letter) this.dynamicGroup.add(crystal);
     }
 
     // 3D Boss/Elite Break Shield Ring & Stagger Halo
@@ -1738,19 +1833,52 @@ export class Arena3DRenderer {
       const sp = this.projectToHud(wp.x, 0.9, wp.z);
       ctx.globalAlpha = this.labelsShown;
       ctx.font = `800 10px ${HUD_FONT}`;
-      outlinedText(ctx, '🌼 VIA LIVRE', sp.x, sp.y, '#fdba74', 3);
+      outlinedText(ctx, '🌼 PEGUE: ESCUDO', THREE.MathUtils.clamp(sp.x, 54, this.width - 54), sp.y, '#fdba74', 3);
+      ctx.globalAlpha = 1;
+    }
+
+    const inked = engine.stamp && engine.units.find((u) => u.uid === engine.stamp?.uid);
+    // The last number is how high the label floats: over the paper copy or the ally that wears the seal.
+    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8 }[m.kind as string] ?? 0.9]);
+    if (inked && engine.stamp) marks.push([inked.x, inked.y, `📮 LEVE AO INIMIGO ${Math.ceil(engine.stamp.left)}`, '#ddd6fe', 2.35]);
+    const cora = engine.stage.rule?.threeLights ? engine.enemies.find((e) => e.archetype === 'boss_cora' && e.hp > 0) : undefined;
+    if (cora) marks.push([cora.x, cora.y + 26, engine.lights < 3 ? `✨ FAÇA ELOS ${engine.lights}/3` : '✨ DANO DOBRADO', '#fde047', 0]);
+    // The path of the finger, from drop to drop
+    const drops = engine.floor.filter((m) => m.kind === 'drop' || m.kind === 'dropOn');
+    if (drops.length > 1) {
+      ctx.save();
+      ctx.globalAlpha = this.labelsShown * 0.85;
+      ctx.setLineDash([7, 7]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#e0f7ff';
+      ctx.beginPath();
+      for (const m of drops) {
+        const wp = arenaToWorld(m.x, m.y);
+        const sp = this.projectToHud(wp.x, 0.05, wp.z);
+        ctx.lineTo(sp.x, sp.y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const [x, y, label, color, high] of marks) {
+      const wp = arenaToWorld(x, y);
+      const sp = this.projectToHud(wp.x, high, wp.z);
+      ctx.globalAlpha = this.labelsShown;
+      ctx.font = `800 11px ${HUD_FONT}`;
+      const half = ctx.measureText(label).width / 2 + 6;
+      outlinedText(ctx, label, THREE.MathUtils.clamp(sp.x, half, this.width - half), sp.y, color, 3);
       ctx.globalAlpha = 1;
     }
 
     // Project Collectible Rift Orb labels
     for (const orb of engine.orbs) {
       const wp = arenaToWorld(orb.x, orb.y);
-      const sp = this.projectToHud(wp.x, 1.4, wp.z);
-      const label = orb.kind === 'prisma' ? '⚡ PRISMA' : orb.kind === 'heal' ? '💚 CURA' : orb.kind === 'letter' ? '✉ CARTA' : '🔥 FÚRIA';
-      const col = orb.kind === 'prisma' ? HUD.gold : orb.kind === 'heal' ? '#6ee7b7' : orb.kind === 'letter' ? '#fda4af' : '#fdba74';
+      const sp = this.projectToHud(wp.x, orb.kind === 'letter' ? 1.75 : 1.4, wp.z);
+      const label = orb.kind === 'prisma' ? '⚡ PRISMA' : orb.kind === 'heal' ? '💚 CURA' : orb.kind === 'letter' ? '✉ PRISMA CHEIO' : '🔥 FÚRIA';
+      const col = orb.kind === 'prisma' ? HUD.gold : orb.kind === 'heal' ? '#6ee7b7' : orb.kind === 'letter' ? '#fde047' : '#fdba74';
       ctx.globalAlpha = this.labelsShown;
       ctx.font = `800 10px ${HUD_FONT}`;
-      outlinedText(ctx, label, sp.x, sp.y, col, 3);
+      outlinedText(ctx, label, THREE.MathUtils.clamp(sp.x, 48, this.width - 48), sp.y, col, 3);
       ctx.globalAlpha = 1;
       addBody(wp.x, wp.z, 1.7);
     }
@@ -1765,6 +1893,12 @@ export class Arena3DRenderer {
       // An entrance has the stage to itself; the boss's bar at the top stays
       if (this.spotlight > 0.4) continue;
       let statusY = sp.y - 12;
+      if (engine.platesDown) {
+        ctx.font = `800 10px ${HUD_FONT}`;
+        outlinedText(ctx, '🛡 ½ DANO', sp.x, sp.y + 12, '#fcd34d', 3);
+      }
+      // Her copies fall by the shield, so theirs is worth a bar
+      if (e.archetype === 'nani_proof') drawMiniBar(ctx, sp.x - 22, sp.y + 3, 44, 5, e.breakShield / e.maxBreakShield, '#38bdf8');
       if (!e.isBoss && !e.isElite) {
         drawMiniBar(ctx, sp.x - 22, sp.y - 6, 44, 6, e.hp / e.maxHp, '#ef4444');
         bars.push([sp.x - 23, sp.y - (e.variant ? 22 : 7), sp.x + 23, sp.y + 1]);
@@ -2033,7 +2167,7 @@ export class Arena3DRenderer {
     // Techniques in use, in the corner of the sky: by the creatures there is always someone to cover.
     // The tutorial speaks from this same corner, and what it says comes first.
     if (settling > 0 && !engine.tutorial) engine.texts.filter((ft) => SHOUTS.has(ft.text)).slice(-2).forEach((ft, i) => {
-      const y = (engine.bossAlert && !won ? 90 : 60) + i * 21;
+      const y = ((engine.bossAlert || engine.telegraphs.some((other) => other.train)) && !won ? 90 : 60) + i * 21;
       ctx.save();
       ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 3) * settling;
       ctx.font = `800 10.5px ${HUD_FONT}`;
@@ -2060,8 +2194,11 @@ export class Arena3DRenderer {
     }
 
     // Dramatic Anime Boss Attack Alert Banner!
-    if (engine.bossAlert && !won) {
-      const a = engine.bossAlert;
+    // Enquanto o trem espera, o aviso dele fica: é a única hora em que o Elo o desvia.
+    const train = engine.telegraphs.find((other) => other.train);
+    const alert = train ? { text: `${train.attackName}! Faça um Elo para desviar`, timer: 1, color: '#b45309' } : engine.bossAlert;
+    if (alert && !won) {
+      const a = alert;
       const pulse = 0.85 + Math.sin(t * 22) * 0.15;
       ctx.save();
       // Always dark under the letters, so any arena behind it stays readable; only the border pulses
@@ -2287,6 +2424,7 @@ export class Arena3DRenderer {
     this.unwatch();
     this.lastDrawn = null;
     this.scenery?.dispose();
+    this.floorMarks.dispose();
     this.sphereGeo.dispose();
     this.ringGeo.dispose();
     this.circleGeo.dispose();

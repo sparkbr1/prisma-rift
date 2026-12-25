@@ -20,14 +20,16 @@ const CHEER_S = 0.78;
 const HIP = 0.32;
 const BEND = 0.14;
 /** Turned forward, a long skirt would show its dark inside: these sink into it, legs hidden */
-const ROBED = new Set<CreatureVisualId | ComingHero>(['tsukimi', 'lumina', 'noctis']);
+const ROBED = new Set<CreatureVisualId | ComingHero>(['tsukimi', 'lumina', 'noctis', 'boia']);
 const ROBE_DROP = 0.2;
 /** How far a four-legged hero comes down to lie on its belly */
 const BELLY_DROP = 0.29;
+/** Heavier ones, whose belly is already close to the floor */
+const LOW_BELLY: Readonly<Record<string, number>> = { malho: 0.15, vulco: 0.17, forno: 0.16 };
 /** A mantle sewn to its hood turns less than a wing before the seam shows */
 const CLOTH = 0.3;
 /** Where the dizzy stars go round, for heads whose antlers reach much higher than the skull */
-const STARS_AT: Partial<Record<CreatureVisualId | ComingHero, number>> = { kirion: 1.24, nerissa: 1.34, noctis: 1.3, mochi: 1.12, rokuro: 1.32, kaze: 1.42, salamira: 1.6, kuro: 1.5, pinguito: 1.6, folhito: 1.62, nimbus: 1.25, zizi: 1.45, lila: 1.42, bule: 1.6, alba: 1.58, giro: 1.5, nalu: 1.5, vico: 1.5, tuca: 1.5, fito: 1.5 };
+const STARS_AT: Partial<Record<CreatureVisualId | ComingHero, number>> = { kirion: 1.24, nerissa: 1.34, noctis: 1.3, mochi: 1.12, rokuro: 1.32, kaze: 1.42, salamira: 1.6, kuro: 1.5, pinguito: 1.6, folhito: 1.62, nimbus: 1.25, zizi: 1.45, lila: 1.42, bule: 1.6, alba: 1.58, giro: 1.5, nalu: 1.5, vico: 1.5, tuca: 1.5, fito: 1.5, boia: 1.45, malho: 1.5, vulco: 1.5, solon: 1.55, forno: 1.42, caldo: 1.62, leque: 1.55, pino: 1.5, soneca: 1.46, garoa: 1.62 };
 
 /** What a sitting hero has in the right flipper would go through the floor: that arm opens this much and is not bent with the legs */
 const ARM_ASIDE: Partial<Record<CreatureVisualId | ComingHero, number>> = { pinguito: 0.95 };
@@ -139,22 +141,201 @@ const CHEERS: Record<CreatureVisualId | ComingHero, Cheer> = {
     rig.tails?.forEach((tail) => (tail.rotation.x -= 0.35 * glad));
     nod(rig, -0.14 * glad);
   },
-  // The magnet finds something up there: it lifts him off his big feet, lets go, and he bounces with both ears
+  // The magnet finds something up there and jumps out of his paws: he leaps after it, it drops back, and he bounces with both ears
   fito(rig, k, n) {
     const lift = beat(k, 0.08, 0.3, 0.46, 0.6);
     const land = hop(k, 0.62, 0.8) + hop(k, 0.8, 0.94) * 0.5;
     const glad = beat(k, 0, 0.1, 0.88, 1);
     const [toy] = rig.hands ?? [];
     if (toy) {
-      toy.position.y += 0.2 * lift;
+      toy.position.y += 1.12 * lift;
+      toy.position.z -= 0.12 * lift;
       toy.rotation.z += Math.sin(k * 60) * 0.14 * lift;
     }
-    if (rig.arms?.[0]) rig.arms[0].rotation.x -= 1.15 * lift + 0.3 * land;
+    if (rig.arms?.[0]) rig.arms[0].rotation.x -= 0.75 * lift + 0.3 * land;
     rig.body.position.y += (lift * 0.42 + land * 0.2) * n;
     rig.body.rotation.z += Math.sin(k * 26) * 0.14 * lift * n;
     rig.body.scale.y *= 1 + (0.08 * lift - 0.12 * hop(k, 0.56, 0.68)) * n;
     ears(rig, -0.25 * lift + 0.4 * land);
     rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * 34) * 0.3 * glad));
+    nod(rig, -0.16 * glad);
+  },
+  // Turns the lifebelt round his waist like a hoop, faster and faster, with both flippers out of the way
+  boia(rig, k, n) {
+    const glad = beat(k, 0, 0.14, 0.84, 1);
+    const swing = k * Math.PI * 8;
+    const [belt] = rig.hands ?? [];
+    if (belt) {
+      belt.rotation.y += rise(k, 0.02, 0.98) * Math.PI * 6;
+      belt.rotation.x += Math.cos(swing) * 0.14 * glad;
+      belt.rotation.z += Math.sin(swing) * 0.14 * glad;
+      belt.position.y += (0.1 + Math.sin(k * Math.PI * 3) * 0.05) * glad;
+    }
+    rig.body.position.x += Math.sin(swing) * 0.05 * glad * n;
+    rig.body.rotation.z += Math.cos(swing) * 0.05 * glad * n;
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 1 : -1) * (1.25 + Math.sin(k * 30) * 0.2) * glad));
+    nod(rig, -0.12 * glad);
+  },
+  // Beats a smith's rhythm with his front hooves, the anvil ringing along on his back, then tosses it, spins it once and catches it
+  malho(rig, k, n) {
+    let tap = 0;
+    for (const [from, to] of [[0.02, 0.12], [0.13, 0.23], [0.24, 0.42]] as const) tap += hop(k, from, to);
+    const lift = hop(k, 0.48, 0.84);
+    const caught = hop(k, 0.82, 0.94);
+    const [anvil] = rig.hands ?? [];
+    if (anvil) {
+      anvil.position.y += 0.09 * tap + 0.95 * lift - 0.03 * caught;
+      anvil.rotation.y += rise(k, 0.5, 0.82) * Math.PI * 2;
+      anvil.rotation.z += Math.sin(k * 44) * 0.06 * tap;
+    }
+    rig.legs?.forEach((leg, i) => {
+      if (i < 2) leg.rotation.x -= (k < 0.13 ? (i ? 0 : 1) : k < 0.24 ? (i ? 1 : 0) : 1) * 0.6 * tap * n;
+      leg.rotation.z += (i % 2 ? 1 : -1) * 0.14 * caught;
+    });
+    rig.body.position.y += 0.05 * tap * n;
+    rig.body.rotation.z += (k < 0.13 ? -0.05 : k < 0.24 ? 0.05 : 0) * tap * n;
+    rig.body.scale.y *= 1 - (0.12 * caught + 0.06 * hop(k, 0.42, 0.52)) * n;
+    rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * 40) * 0.28 * beat(k, 0, 0.1, 0.9, 1)));
+    ears(rig, -0.3 * lift + 0.4 * caught);
+    nod(rig, -0.2 * lift + 0.1 * tap);
+  },
+  // Rocks from foot to foot, then sits back on his haunches and trumpets, the flame on his brow standing tall
+  vulco(rig, k, n) {
+    const sway = Math.sin(rise(k, 0.02, 0.42) * Math.PI * 4);
+    const call = beat(k, 0.46, 0.58, 0.84, 1);
+    const [flame, trunk] = rig.hands ?? [];
+    rig.body.rotation.z += sway * 0.09 * n;
+    rig.body.position.y += Math.abs(sway) * 0.05 * n;
+    rig.body.rotation.x -= 0.09 * call * n;
+    rig.legs?.forEach((leg, i) => {
+      if (i < 2) leg.rotation.x -= Math.max(0, i ? -sway : sway) * 0.45 * n;
+      leg.rotation.z -= sway * 0.09 * n;
+    });
+    rig.ears?.forEach((ear, i) => (ear.rotation.y += (i ? 1 : -1) * (Math.abs(sway) * 0.3 - (0.42 + Math.sin(k * 44) * 0.14) * call)));
+    if (flame) flame.scale.set(1 + 0.2 * call, 1 + 0.1 * Math.abs(sway) + (0.5 + Math.sin(k * 50) * 0.06) * call, 1 + 0.2 * call);
+    if (trunk) {
+      trunk.rotation.z += sway * 0.16 + Math.sin(k * 50) * 0.07 * call;
+      trunk.rotation.x -= 0.24 * call;
+    }
+    nod(rig, -0.2 * call);
+  },
+  // Spins the pointer of his dial, watches it come to rest, and salutes the hour with it held high and the tail unrolled
+  solon(rig, k, n) {
+    const look = beat(k, 0.02, 0.14, 0.4, 0.5);
+    const high = beat(k, 0.48, 0.6, 0.86, 1);
+    const spring = hop(k, 0.48, 0.72);
+    const [right, left] = rig.arms ?? [];
+    const [hand] = rig.hands ?? [];
+    if (hand) hand.rotation.z -= rise(k, 0.08, 0.44) * Math.PI * 6;
+    if (left) {
+      left.rotation.x -= 0.75 * look + 0.5 * high;
+      left.rotation.z += 1.5 * high;
+    }
+    if (right) right.rotation.z -= 0.5 * high;
+    if (rig.head) {
+      rig.head.rotation.y += 0.42 * look;
+      rig.head.rotation.x += 0.16 * look - 0.16 * high;
+    }
+    rig.body.position.y += 0.26 * spring * n;
+    rig.body.rotation.z -= 0.07 * high * n;
+    rig.body.scale.y *= 1 - 0.1 * hop(k, 0.42, 0.52) * n;
+    rig.tails?.forEach((tail) => (tail.rotation.z += 0.26 * high + Math.sin(k * 26) * 0.07 * look));
+  },
+  // Waves good morning with the mitt, then a round little hop that sets his ears flapping
+  forno(rig, k, n) {
+    const wave = beat(k, 0, 0.12, 0.5, 0.6);
+    const jump = hop(k, 0.58, 0.84);
+    const land = hop(k, 0.83, 0.96);
+    const paw = rig.legs?.[1];
+    if (paw) {
+      paw.rotation.x -= 1.45 * wave;
+      paw.rotation.z += (0.45 + Math.sin(k * 42) * 0.32) * wave;
+    }
+    rig.hands?.[0]?.scale.multiplyScalar(1 + 0.2 * wave);
+    rig.body.rotation.x -= 0.1 * wave * n;
+    rig.body.rotation.z += (0.08 * wave + Math.sin(k * 42) * 0.03 * wave) * n;
+    rig.body.position.y += 0.2 * jump * n;
+    rig.body.scale.y *= 1 + (0.06 * jump - 0.12 * land) * n;
+    rig.legs?.forEach((leg, i) => (leg.rotation.x += (i < 2 ? -0.5 : 0.5) * jump * n));
+    rig.ears?.forEach((ear, i) => (ear.rotation.z += (i ? -1 : 1) * (Math.sin(k * 42) * 0.16 * wave - 0.5 * jump + 0.3 * land)));
+    rig.tails?.forEach((tail) => (tail.rotation.z += Math.sin(k * 46) * 0.5 * beat(k, 0, 0.1, 0.9, 1)));
+    nod(rig, -0.12 * wave - 0.2 * jump + 0.1 * land);
+  },
+  // Both wings wide open, a proud wobble on his feet, and the ladle beats time over his head
+  caldo(rig, k, n) {
+    const glad = beat(k, 0, 0.14, 0.82, 1);
+    const jump = hop(k, 0.16, 0.4) + hop(k, 0.44, 0.7);
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 1 : -1) * (1.15 + Math.sin(k * 36) * 0.16) * glad));
+    if (rig.hands?.[0]) rig.hands[0].rotation.z += (-0.9 + Math.sin(k * 36) * 0.3) * glad;
+    rig.body.position.y += jump * 0.15 * n;
+    rig.body.scale.y *= 1 + (0.06 * jump - 0.09 * (hop(k, 0.38, 0.48) + hop(k, 0.68, 0.8))) * n;
+    rig.body.rotation.z += Math.sin(k * Math.PI * 4) * 0.1 * glad * n;
+    ears(rig, -0.3 * jump);
+    rig.tails?.forEach((tail) => (tail.rotation.y += Math.sin(k * 40) * 0.4 * glad));
+    nod(rig, -0.22 * glad);
+  },
+  // A bow to his public, then he springs up with the fan wide open and both antennas standing
+  leque(rig, k, n) {
+    const bow = beat(k, 0.02, 0.14, 0.2, 0.34);
+    const proud = beat(k, 0.32, 0.46, 0.84, 1);
+    const jump = hop(k, 0.32, 0.6);
+    const [fan] = rig.hands ?? [];
+    if (fan) {
+      fan.scale.x *= 1 - 0.75 * bow + (0.4 + Math.sin(k * 44) * 0.12) * proud;
+      fan.scale.y *= 1 + 0.4 * proud;
+      fan.rotation.z += (Math.sin(k * 44) * 0.14 - 0.75) * proud;
+    }
+    if (rig.arms?.[1]) rig.arms[1].rotation.z += 0.45 * proud;
+    if (rig.arms?.[0]) rig.arms[0].rotation.z -= 0.6 * proud - 0.1 * bow;
+    rig.body.rotation.x += 0.3 * bow * n;
+    rig.body.position.y += 0.2 * jump * n;
+    rig.body.scale.y *= 1 + (0.06 * jump - 0.1 * hop(k, 0.58, 0.72)) * n;
+    rig.ears?.forEach((ear, i) => (ear.rotation.z += (i ? -1 : 1) * (0.3 * bow - (0.28 + Math.sin(k * 30) * 0.1) * proud)));
+    rig.tails?.forEach((shell, i) => (shell.rotation.z += (i ? 1 : -1) * (0.45 * jump + Math.abs(Math.sin(k * 30)) * 0.15 * proud)));
+    nod(rig, 0.3 * bow - 0.16 * proud);
+  },
+  // Three slaps of the tail, the battery held up like a trophy, and a last look at the pole just in case
+  pino(rig, k, n) {
+    const glad = beat(k, 0.02, 0.14, 0.72, 0.84);
+    const slap = Math.abs(Math.sin(k * Math.PI * 6)) * beat(k, 0.04, 0.1, 0.62, 0.72);
+    const jump = hop(k, 0.14, 0.36) + hop(k, 0.42, 0.64);
+    rig.tails?.forEach((tail) => (tail.rotation.x += 0.55 * slap));
+    rig.arms?.forEach((arm) => (arm.rotation.x -= 0.62 * glad));
+    if (rig.hands?.[0]) rig.hands[0].rotation.z += Math.sin(k * 34) * 0.1 * glad;
+    rig.body.position.y += 0.16 * jump * n;
+    rig.body.scale.y *= 1 + (0.06 * jump - 0.1 * (hop(k, 0.34, 0.44) + hop(k, 0.62, 0.74))) * n;
+    ears(rig, -0.25 * jump);
+    nod(rig, -0.14 * glad + 0.3 * beat(k, 0.8, 0.86, 0.93, 1));
+  },
+  // She floats up in a slow twirl, tosses the moon a little and catches it, blocks swinging together
+  soneca(rig, k, n) {
+    const glad = beat(k, 0, 0.16, 0.8, 1);
+    const toss = hop(k, 0.2, 0.44) + hop(k, 0.48, 0.72);
+    rig.body.position.y += 0.2 * glad * n;
+    rig.body.rotation.z += Math.sin(k * Math.PI * 4) * 0.13 * glad * n;
+    if (rig.head) rig.head.scale.y *= 1 + 0.07 * Math.sin(k * 30) * glad;
+    const [moon] = rig.hands ?? [];
+    if (moon) {
+      moon.position.y += 0.24 * toss;
+      moon.rotation.z += 0.9 * toss;
+    }
+    rig.arms?.forEach((arm, i) => (arm.rotation.z += (i ? 1 : -1) * (0.5 + Math.sin(k * 32) * 0.2) * glad));
+    rig.tails?.forEach((fringe) => (fringe.rotation.x += Math.sin(k * 24) * 0.2 * glad));
+  },
+  // Dancing in the rain: hops on the one foot, the umbrella spins and the free wing keeps the beat
+  garoa(rig, k, n) {
+    const glad = beat(k, 0, 0.14, 0.82, 1);
+    const jump = hop(k, 0.12, 0.34) + hop(k, 0.38, 0.6) + hop(k, 0.64, 0.84);
+    const [umbrella] = rig.hands ?? [];
+    if (umbrella) {
+      umbrella.rotation.y += rise(k, 0.06, 0.9) * Math.PI * 4;
+      umbrella.position.y += 0.08 * glad;
+    }
+    if (rig.arms?.[0]) rig.arms[0].rotation.z -= (0.95 + Math.sin(k * 36) * 0.3) * glad;
+    rig.tails?.forEach((leg) => (leg.rotation.x -= 0.5 * jump));
+    rig.body.position.y += 0.15 * jump * n;
+    rig.body.scale.y *= 1 + 0.05 * jump * n;
+    rig.body.rotation.z += Math.sin(k * Math.PI * 4) * 0.08 * glad * n;
     nod(rig, -0.16 * glad);
   },
   // Still asleep: the moon rocks wide twice, the dream swells with it and floats off as she smiles
@@ -609,7 +790,7 @@ export class HeroMood {
   private sit({ dt, still, light }: HeroState): void {
     const { rig } = this;
     const aside = ARM_ASIDE[this.id];
-    this.seat ??= rig.bubble ? { pieces: [], drop: 0 } : rig.gait ? { pieces: [], drop: rig.gait === 'float' ? 0.2 : 0 } : rig.legs ? { pieces: [], drop: BELLY_DROP } : ROBED.has(this.id) ? { pieces: [], drop: ROBE_DROP } : bendLegs(rig, this.home[0].node.scale.y, aside ? rig.arms?.[0] : undefined);
+    this.seat ??= rig.bubble ? { pieces: [], drop: 0 } : rig.gait ? { pieces: [], drop: rig.gait === 'float' ? 0.2 : 0 } : rig.legs ? { pieces: [], drop: LOW_BELLY[this.id] ?? BELLY_DROP } : ROBED.has(this.id) ? { pieces: [], drop: ROBE_DROP } : bendLegs(rig, this.home[0].node.scale.y, aside ? rig.arms?.[0] : undefined);
     this.sat = still ? SIT_S : Math.min(SIT_S, this.sat + dt);
     const k = this.sat / SIT_S;
     const down = rise(k, 0.1, 0.6);
@@ -631,7 +812,7 @@ export class HeroMood {
     rig.legs?.forEach((leg, i) => {
       const side = i % 2 ? 1 : -1;
       leg.rotation.order = 'YXZ';
-      leg.rotation.y += side * (i < 2 ? 0.22 : 0.75) * down;
+      leg.rotation.y += side * (i < 2 ? (this.id in LOW_BELLY ? 0.62 : 0.22) : 0.75) * down;
       leg.rotation.x -= 1.42 * down;
     });
     if (rig.gait === 'nest' && rig.hands) rig.hands[0].position.y -= 0.12 * down;

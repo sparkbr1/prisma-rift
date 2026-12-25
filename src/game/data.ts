@@ -1,8 +1,10 @@
-import { EXPANSION, releaseRoster, CHAPTER6_ON } from './release';
+import { EXPANSION, releaseRoster, CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON } from './release';
 import { NEW_HEROES } from './newHeroes';
 import { isRescueHero } from './rescue';
 import { CHAPTER5, CHAPTER5_STAGES } from './chapter5';
 import { CHAPTER6, CHAPTER6_STAGES } from './chapter6';
+import { CHAPTER7, CHAPTER7_STAGES } from './chapter7';
+import { CHAPTER8, CHAPTER8_STAGES } from './chapter8';
 import type {
   CreatureDef,
   CreatureVisualId,
@@ -1432,7 +1434,7 @@ const BASE_STAGES: StageDef[] = [
   },
 ];
 
-export const STAGES = EXPANSION ? [...BASE_STAGES, ...CHAPTER5_STAGES, ...(CHAPTER6_ON ? CHAPTER6_STAGES : [])] : BASE_STAGES;
+export const STAGES = EXPANSION ? [...BASE_STAGES, ...CHAPTER5_STAGES, ...(CHAPTER6_ON ? CHAPTER6_STAGES : []), ...(CHAPTER6_ON && CHAPTER7_ON ? CHAPTER7_STAGES : []), ...(CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? CHAPTER8_STAGES : [])] : BASE_STAGES;
 
 /** Regras da Torre: giram a cada andar a partir do 3. Só as das 20 primeiras fases, para fase nova não mudar os andares. Os andares múltiplos de 5 são especiais. */
 const TOWER_RULES: StageRule[] = BASE_STAGES.flatMap((s) => (s.rule ? [s.rule] : []));
@@ -1444,6 +1446,8 @@ export const CHAPTERS: { id: number; name: string; stageIds: number[] }[] = [
   { id: 4, name: 'A Coroa das Marés', stageIds: [16, 17, 18, 19, 20] },
   ...(EXPANSION ? [CHAPTER5] : []),
   ...(EXPANSION && CHAPTER6_ON ? [CHAPTER6] : []),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON ? [CHAPTER7] : []),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? [CHAPTER8] : []),
 ];
 
 const STAGE_ORDER = CHAPTERS.flatMap((ch) => ch.stageIds);
@@ -1593,11 +1597,13 @@ export function grantStageGifts(save: SaveState, stageId: number): CreatureVisua
     const missing = portalHeroes().filter(
       (c) => c.role !== 'guardiao' && (c.rarity === 4 || (c.rarity === 3 && stageId !== 10)) && !save.owned[c.id]
     );
-    // Um escudo na equipe corta quase um terço do tempo da campanha, então ele nunca falta. Depois, um elemento
+    // Um escudo na equipe corta quase um terço do tempo da campanha, então ele nunca falta. Em seguida vem a cura,
+    // que decide as fases 1-3 e 1-4. Depois, um elemento
     // de cada, para haver Elos diferentes.
     const guards = mine().some((c) => c.role === 'bastiao') ? [] : missing.filter((c) => c.role === 'bastiao');
+    const healers = mine().some((c) => c.role === 'tecelao') ? [] : missing.filter((c) => c.role === 'tecelao');
     const fresh = missing.filter((c) => !mine().some((m) => m.element === c.element));
-    const pool = [guards, fresh, missing].find((list) => list.length > 0) ?? [];
+    const pool = [guards, healers, fresh, missing].find((list) => list.length > 0) ?? [];
     if (pool.length === 0) break;
     give(pool[Math.floor(Math.random() * pool.length)].id);
   }
@@ -1664,7 +1670,7 @@ export function sanitizeSaveData(raw: unknown): SaveState {
   }
 
   const squad = [
-    ...(Array.isArray(r.squad) ? r.squad.filter((id): id is CreatureVisualId => typeof id === 'string' && validIds.has(id)) : []),
+    ...(Array.isArray(r.squad) ? r.squad.filter((id): id is CreatureVisualId => typeof id === 'string' && validIds.has(id) && CREATURES[id as CreatureVisualId].role !== 'guardiao') : []),
     ...base.squad,
   ];
 

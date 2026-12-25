@@ -3,6 +3,10 @@
 export const EXPANSION = false;
 /** Capítulo 6: só liga junto com EXPANSION, quando o 3D dele estiver pronto. */
 export const CHAPTER6_ON = false;
+/** Capítulo 7: só liga junto com o 6. */
+export const CHAPTER7_ON = false;
+/** Capítulo 8: só liga junto com o 7. */
+export const CHAPTER8_ON = false;
 export const SEASON_START: string | null = null;
 export const EXPANSION_HEROES = ['kirion', 'nerissa', 'noctis'] as const;
 export type ExpansionHero = (typeof EXPANSION_HEROES)[number];
