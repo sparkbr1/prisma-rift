@@ -1322,7 +1322,7 @@ export class Arena3DRenderer {
     const iced = new Set(engine.enemies.filter((e) => e.freezeTimer > 0).map((e) => e.uid));
     for (const tel of engine.telegraphs) {
       // Held back by ice: the same shape in blue, until it starts to count again
-      const [base, fill, edge] = iced.has(tel.sourceUid) ? [HELD, HELD, HELD_EDGE] : tel.shade ? [tel.color, '#9333ea', '#e9d5ff'] : tel.pair ? [tel.color, '#f59e0b', '#ffe08a'] : [tel.color, DANGER, DANGER_EDGE];
+      const [base, fill, edge] = iced.has(tel.sourceUid) ? [HELD, HELD, HELD_EDGE] : tel.shade ? [tel.color, '#9333ea', '#e9d5ff'] : tel.pair ? (engine.pairCount(tel) > 1 ? ['#10b981', '#10b981', '#d1fae5'] : [tel.color, '#f59e0b', '#ffe08a']) : [tel.color, DANGER, DANGER_EDGE];
       const p = Math.min(1, tel.elapsed / tel.duration);
       const wp = arenaToWorld(tel.x, tel.y);
       if (tel.kind === 'circle') {
@@ -1442,7 +1442,7 @@ export class Arena3DRenderer {
 
     // 3D Luminous Constellation Link Beam & Reposition Aim Ring!
     if (engine.dragMode === 'unit' && engine.dragUnit) {
-      if (engine.linkedUnits.length >= 2) {
+      if (engine.linkedUnits.length >= 2 && !engine.dragMoves()) {
         const pts = engine.linkedUnits.map((u) => {
           const w = arenaToWorld(u.x, u.y);
           return new THREE.Vector3(w.x, 0.72, w.z);
@@ -1841,6 +1841,19 @@ export class Arena3DRenderer {
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
+    // Slow motion: the whole screen says so, since the bubble on the floor hides nothing and is easy to miss
+    const slow = engine.floor.find((m) => m.kind === 'bubble');
+    if (slow) {
+      const vg = ctx.createRadialGradient(this.width / 2, this.height / 2, this.width * 0.42, this.width / 2, this.height / 2, this.height * 0.62);
+      vg.addColorStop(0, 'rgba(255, 130, 210, 0)');
+      vg.addColorStop(0.6, 'rgba(255, 130, 210, 0.3)');
+      vg.addColorStop(1, 'rgba(120, 160, 255, 0.72)');
+      ctx.globalAlpha = Math.min(1, slow.life * 3);
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.globalAlpha = 1;
+    }
+
     ctx.textBaseline = 'alphabetic';
     /** What an announcement should not cover, and the labels no text may cover */
     const bodies: Box[] = [];
@@ -1867,12 +1880,12 @@ export class Arena3DRenderer {
 
     const inked = engine.stamp && engine.units.find((u) => u.uid === engine.stamp?.uid);
     // The last number is how high the label floats: over the paper copy or the ally that wears the seal.
-    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.kind === 'light' ? m.y + 74 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA', light: '🔦 +40% DE DANO AQUI', screen: '🎭 PARA OS TIROS', shade: '', pincer: '⇄ CERQUE POR AQUI', pincerOn: '', bubble: '', sling: '🏹 SOLTE UM ALIADO' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8, light: 0, screen: 2.3 }[m.kind as string] ?? 0.9]);
+    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.kind === 'light' ? m.y + 74 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA', light: '🔦 +40% DE DANO AQUI', screen: '🎭 PARA OS TIROS', shade: '', pincer: '⇄ ARRASTE AQUI', pincerOn: '', bubble: '', sling: engine.dragMode === 'unit' && engine.onSling() ? '🏹 SOLTE: VAI VOAR!' : '🏹 SOLTE UM ALIADO' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8, light: 0, screen: 2.3, pincer: 1.5 }[m.kind as string] ?? 0.9]);
     if (inked && engine.stamp) marks.push([inked.x, inked.y, `📮 LEVE AO INIMIGO ${Math.ceil(engine.stamp.left)}`, '#ddd6fe', 2.35]);
     const cora = engine.stage.rule?.threeLights ? engine.enemies.find((e) => e.archetype === 'boss_cora' && e.hp > 0) : undefined;
     if (cora) marks.push([cora.x, cora.y + 26, engine.lights < 3 ? `✨ FAÇA ELOS ${engine.lights}/3` : '✨ DANO DOBRADO', '#fde047', 0]);
     for (const u of engine.units) if (u.alive && engine.doubled.has(u.uid)) marks.push([u.x, u.y, '♪♪ EM DOBRO', '#fde047', 2.75]);
-    for (const t of engine.telegraphs) if (t.pair) marks.push([t.x, t.y + 58, `👣 JUNTE 2 · ${Math.min(2, engine.units.filter((u) => u.alive && !u.isGuardian && Math.hypot(u.x - t.x, u.y - t.y) <= t.radius + 12).length)}/2`, '#fde047', 0]);
+    for (const t of engine.telegraphs) if (t.pair) marks.push([t.x, t.y + t.radius + 14, engine.pairCount(t) > 1 ? '🤝 PRONTO: FIQUEM AQUI' : `👣 JUNTE 2 · ${engine.pairCount(t)}/2`, engine.pairCount(t) > 1 ? '#6ee7b7' : '#fde047', 0]);
     // The path of the finger, from drop to drop
     const drops = engine.floor.filter((m) => m.kind === 'drop' || m.kind === 'dropOn');
     if (drops.length > 1) {
@@ -2227,6 +2240,17 @@ export class Arena3DRenderer {
       ctx.textAlign = 'center';
       ctx.fillText(news, ARENA_W / 2, 60.5);
       ctx.restore();
+    }
+
+    const slow = engine.floor.find((m) => m.kind === 'bubble');
+    if (slow && !won) {
+      const y = engine.bossAlert ? 90 : 60;
+      hudPanel(ctx, ARENA_W - 114, y, 100, 24, 12, true);
+      ctx.font = `800 12px ${HUD_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffc4e8';
+      ctx.fillText('⏳ LENTO', ARENA_W - 64, y + 11);
+      ctx.fillRect(ARENA_W - 102, y + 19, 76 * Math.min(1, slow.life / 2), 2.5);
     }
 
     // Dramatic Anime Boss Attack Alert Banner!

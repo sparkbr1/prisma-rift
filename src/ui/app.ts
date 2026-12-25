@@ -8966,6 +8966,12 @@ export class PrismaRiftApp {
     this.battleGuardianLoadFailed = false;
     this.battleGuardianWaitUntil = 0;
 
+    // As artes do final descem durante a luta: o quadro abre pronto, sem piscar escuro.
+    for (const { frame, portrait } of STAGE_STORY[stage.id]?.outro?.lines ?? []) {
+      for (const key of [frame, portrait && (`busto_${portrait}` as const)]) {
+        if (key) void loadStoryAsset(key).then((url) => { if (url) new Image().src = url; });
+      }
+    }
     this.engine = new BattleEngine(
       stage,
       this.save,

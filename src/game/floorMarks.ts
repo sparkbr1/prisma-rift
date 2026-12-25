@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { ArenaScenery } from './arenaScenery';
-import { ARENA_H, ARENA_W, cutLines, cutsEnemy, type BattleEngine } from './engine';
+import { ARENA_H, cutLines, cutsEnemy, type BattleEngine } from './engine';
 import type { FloorMark } from './types';
 
 type Ctx = CanvasRenderingContext2D;
-type Decal = FloorMark['kind'] | 'stamp' | 'thread' | 'both' | 'rainbow' | 'cut' | 'dot' | 'landing' | 'step' | 'stepOn' | 'glass';
+type Decal = FloorMark['kind'] | 'stamp' | 'thread' | 'both' | 'rainbow' | 'cut' | 'dot' | 'landing' | 'step' | 'stepOn' | 'glass' | 'prey';
 
 const SIZE = 256, MID = SIZE / 2;
 /** The crack is a strip across the arena, four times as long as it is wide */
@@ -253,16 +253,22 @@ const DRAW: Record<Decal, (ctx: Ctx) => void> = {
   },
   // Chapter 10. The free side: a hollow arrow that asks for somebody
   pincer(ctx) {
-    disc(ctx, 'rgba(251, 191, 36, 0.2)', 116);
-    ring(ctx, DARK, 115, 20, [34, 20]);
-    ring(ctx, '#ffe27a', 115, 11, [34, 20]);
+    disc(ctx, 'rgba(255, 190, 30, 0.72)', 116);
+    ring(ctx, DARK, 113, 26);
+    ring(ctx, '#fff3a8', 113, 14, [34, 20]);
     ctx.lineJoin = 'round';
-    for (const [color, wide] of [[DARK, 30], ['#fff6d0', 15]] as const) {
-      arrow(ctx, 62, 200, 62);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = wide;
-      ctx.stroke();
-    }
+    arrow(ctx, 58, 204, 66);
+    ctx.strokeStyle = DARK;
+    ctx.lineWidth = 24;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+  },
+  // The foe to be caught between the two arrows
+  prey(ctx) {
+    ring(ctx, DARK, 106, 34);
+    ring(ctx, '#ffc21c', 106, 20);
+    ring(ctx, '#fff6c8', 106, 6);
   },
   // The side already taken: the same arrow, full
   pincerOn(ctx) {
@@ -450,7 +456,11 @@ export class FloorMarks {
         const way = other && other.x < m.x ? -1 : 1;
         const free = kind === 'pincer';
         const r = Math.abs(spot(m.x + m.radius, m.y).x - x);
-        seen.push({ kind, x: x + way * (free ? wave(6) * 0.09 : r * 0.75), z, radius: r * (free ? 1 + wave(6) * 0.04 : 1.2), opacity: 1, spin: way < 0 ? Math.PI : 0 });
+        seen.push({ kind, x: x + way * (free ? wave(6) * 0.09 : r * 0.75), z, radius: r * (free ? 1 + wave(6) * 0.04 : 1.2), opacity: 1, spin: way < 0 ? Math.PI : 0, lift: 0.05 });
+        if (free && other) {
+          const foe = spot((m.x + other.x) / 2, m.y - 12);
+          seen.push({ kind: 'prey', x: foe.x, z: foe.z, radius: Math.abs(foe.x - x) * 0.62 * (1 + wave(6) * 0.06), opacity: 1, spin: 0, lift: 0.04 });
+        }
         continue;
       }
       if (kind === 'bubble') {
@@ -470,9 +480,10 @@ export class FloorMarks {
         const to = m.x2 !== undefined && m.y2 !== undefined ? spot(m.x2, m.y2) : { x: x > 0 ? -1 : 1, z };
         const [dx, dz] = [to.x - x, to.z - z];
         const far = Math.hypot(dx, dz) || 1;
-        // Too near the side, the edge of the screen cuts it: smaller and further in, still inside the reach the engine takes
-        const tight = Math.min(m.x, ARENA_W - m.x) < 70;
-        seen.push({ kind, x: tight ? x + Math.sign(-x) * r * 0.5 : x, z, radius: r * (tight ? 0.72 : 1) * (1 + wave(5) * 0.03), opacity: 1, spin: -Math.atan2(dz, dx) });
+        // Swells under the finger: let go now and the ally flies
+        const armed = engine.dragMode === 'unit' && engine.onSling();
+        if (armed) seen.push({ kind: 'prey', x, z, radius: r * 1.45 * (1 + wave(14) * 0.05), opacity: 1, spin: 0 });
+        seen.push({ kind, x, z, radius: r * (armed ? 1.15 : 1) * (1 + wave(5) * 0.03), opacity: 1, spin: -Math.atan2(dz, dx) });
         if (m.x2 === undefined) continue;
         // The dots walk the way the ally will fly
         const step = 0.62;
@@ -533,19 +544,19 @@ export class FloorMarks {
       const hurry = band.duration - band.elapsed < 1 ? 13 : 5;
       seen.push({ kind: 'both', x, z, radius: 1.2 * (1 + wave(hurry) * 0.07), long: 1.05, opacity: 1, spin: 0, lift: 0.04 });
     }
-    // Two places to fill, one on each side so that the ones standing there do not cover them
+    // Two places to fill, in front of the ones standing there: their bodies rise away from this side
     for (const tel of engine.telegraphs) if (tel.pair) {
       const { x, z } = spot(tel.x, tel.y);
       const r = Math.abs(spot(tel.x + tel.radius, tel.y).x - x);
-      const inside = engine.units.filter((u) => u.alive && !u.isGuardian && Math.hypot(u.x - tel.x, u.y - tel.y) <= tel.radius + 12).length;
+      const inside = engine.pairCount(tel);
       for (const i of [0, 1]) {
         const on = inside > i;
         const size = r * 0.3 * (1 + (on ? 0 : wave(tel.duration - tel.elapsed < 1 ? 13 : 5, i) * 0.09));
         // The drawing is a left foot; the other one is its mirror
-        seen.push({ kind: on ? 'stepOn' : 'step', x: x + (i ? 1 : -1) * r * 0.6, z: z + r * 0.12, radius: i ? -size : size, long: size, opacity: 1, spin: 0, lift: 0.05 });
+        seen.push({ kind: on ? 'stepOn' : 'step', x: x + (i ? 1 : -1) * r * 0.5, z: z + r * 0.55, radius: i ? -size : size, long: size, opacity: 1, spin: 0, lift: 0.05 });
       }
     }
-    if (engine.stage.rule?.cutLine && engine.linkedUnits.length > 1) {
+    if (engine.stage.rule?.cutLine && engine.linkedUnits.length > 1 && !engine.dragMoves()) {
       const lines = cutLines(engine.linkedUnits);
       for (const [x1, y1, x2, y2] of lines) {
         const [a, b] = [spot(x1, y1), spot(x2, y2)];

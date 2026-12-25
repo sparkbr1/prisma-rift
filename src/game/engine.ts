@@ -1039,6 +1039,35 @@ export class BattleEngine {
     }
   }
 
+  /**
+   * O arraste passou por um aliado com Prisma cheio, mas quem joga quer mover: soltou num ponto que pede alguém,
+   * ou está tirando o herói de um golpe e parou longe do outro. O desenho do arraste segue a mesma resposta.
+   */
+  public dragMoves(): boolean {
+    const u = this.dragUnit;
+    if (this.dragMode !== 'unit' || !u || this.linkedUnits.length < 2) return false;
+    const [x, y] = [this.pointerX, this.pointerY];
+    const called = this.floor.some((m) =>
+      (m.kind === 'sling' && this.onSling(x, y)) ||
+      (m.kind === 'pincer' && u.uid !== this.pincer?.by && Math.hypot(x - m.x, y - m.y) <= m.radius) ||
+      (m.kind === 'lever' && Math.hypot(x - m.x, y - m.y) <= m.radius));
+    if (called || this.telegraphs.some((t) => t.pair && telegraphCovers(t, x, y) && !telegraphCovers(t, u.x, u.y))) return true;
+    // Três ligados é Elo de propósito; o trem e a raiz só se resolvem com Elo.
+    if (this.linkedUnits.length > 2 || this.telegraphs.some((t) => t.train) || this.floor.some((m) => m.kind === 'root' && m.x === u.x && m.y === u.y)) return false;
+    const other = this.linkedUnits[1];
+    return this.isPointInTelegraph(u.x, u.y) && !this.isPointInTelegraph(x, y) && Math.hypot(x - other.x, y - other.y) > 44;
+  }
+
+  /** O dedo está bem dentro da tira? Raspar na borda não lança ninguém. */
+  public onSling(x = this.pointerX, y = this.pointerY): boolean {
+    return this.floor.some((m) => m.kind === 'sling' && Math.hypot(x - m.x, y - m.y) <= m.radius - 6);
+  }
+
+  /** Quantos aliados estão no golpe que pede dois. */
+  public pairCount(t: TelegraphZone): number {
+    return this.units.filter((u) => u.alive && !u.isGuardian && telegraphCovers(t, u.x, u.y)).length;
+  }
+
   /** Solta o gesto sem executar nada. */
   public pointerCancel(): void {
     // Soltou no meio do caminho: a conta das gotas recomeça.
@@ -1069,7 +1098,7 @@ export class BattleEngine {
       }
       this.triggerOverSummon(castX, castY);
     } else if (this.dragMode === 'unit' && this.dragUnit?.alive) {
-      if (this.linkedUnits.length >= 2) {
+      if (this.linkedUnits.length >= 2 && !this.dragMoves()) {
         this.executeResonanceCombo(this.linkedUnits);
       } else {
         const dragDist = Math.hypot(x - this.downX, y - this.downY);
@@ -2887,9 +2916,10 @@ export class BattleEngine {
     if (rule?.pairEvery && this.enemies.length > 0 && !this.enemies.some((e) => e.isBoss)) {
       this.ruleTimer -= dt;
       const at = allies[Math.floor(Math.random() * allies.length)];
-      if (this.ruleTimer <= 0 && at) {
-        this.ruleTimer = rule.pairEvery;
-        this.pairFist(at, Math.round(62 * this.enemyAtkScale()), '');
+      // Espera o chão limpar: um golpe vermelho por cima pediria para sair e ficar ao mesmo tempo.
+      if (this.ruleTimer <= 0 && at && this.telegraphs.length === 0) {
+        this.ruleTimer += rule.pairEvery;
+        this.pairFist(at, Math.round(50 * this.enemyAtkScale()), '');
       }
     }
   }
@@ -2943,7 +2973,7 @@ export class BattleEngine {
       this.ruleTimer -= dt;
       if (this.ruleTimer > 0 || this.enemies.length === 0) return;
       this.slingLeft = !this.slingLeft;
-      m = { kind: 'sling', x: this.slingLeft ? 84 : ARENA_W - 84, y: 460, radius: 46, life: 1e9 };
+      m = { kind: 'sling', x: this.slingLeft ? 165 : ARENA_W - 165, y: 528, radius: 44, life: 1e9 };
       this.floor.push(m);
     }
     const from = m;
@@ -2962,7 +2992,7 @@ export class BattleEngine {
   /** Solto na tira, o aliado voa pela seta e derruba quem estiver no caminho. */
   private slingshot(u: BattleUnit, x: number, y: number): boolean {
     const m = this.floor.find((f) => f.kind === 'sling');
-    if (!m || m.x2 === undefined || m.y2 === undefined || Math.hypot(x - m.x, y - m.y) > m.radius + 8) return false;
+    if (!m || m.x2 === undefined || m.y2 === undefined || !this.onSling(x, y)) return false;
     this.floor = this.floor.filter((f) => f !== m);
     this.ruleTimer = this.stage.rule?.slingEvery ?? 7;
     u.x = m.x;
@@ -2990,7 +3020,7 @@ export class BattleEngine {
   private pairFist(at: BattleUnit, damage: number, sourceUid: string, wait = 2.8): void {
     const pair = this.units.filter((u) => u.alive && !u.isGuardian).length > 1;
     this.telegraphs.push({
-      id: nextId('tel'), kind: 'circle', x: Math.max(84, Math.min(ARENA_W - 84, at.x)), y: Math.max(260, Math.min(ARENA_H - 160, at.y)), radius: 72,
+      id: nextId('tel'), kind: 'circle', x: Math.max(112, Math.min(ARENA_W - 112, at.x)), y: Math.max(260, Math.min(ARENA_H - 160, at.y)), radius: 72,
       duration: wait, elapsed: 0, damage: pair ? damage : Math.round(damage * 0.7), sourceUid, color: pair ? '#f59e0b' : '#ef4444', attackName: '👊 PUNHO DE VIDRO', pair,
     });
   }
