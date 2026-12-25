@@ -1,0 +1,1 @@
+var e=new URL(`plataforma_submersa-yQnDRlGU.webp`,import.meta.url).href;export{e as default};

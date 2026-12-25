@@ -1,0 +1,1 @@
+var e=new URL(`chegamos_bem-CFTCEPYB.webp`,import.meta.url).href;export{e as default};
