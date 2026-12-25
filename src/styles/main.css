@@ -1615,8 +1615,16 @@ a {
 .stage-bg-37,
 .stage-bg-38,
 .stage-bg-39,
-.stage-bg-40 {
+.stage-bg-40,
+.stage-bg-42,
+.stage-bg-43,
+.stage-bg-44 {
   background-position: 50% 10%;
+}
+
+.stage-bg-41,
+.stage-bg-45 {
+  background-position: 50% 12%;
 }
 
 .stage-scrim {

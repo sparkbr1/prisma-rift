@@ -116,7 +116,11 @@ export type EnemyArchetype =
   | 'seed_spinner'
   | 'dew_cap'
   | 'pecker_knock'
-  | 'boss_cora';
+  | 'boss_cora'
+  | 'trick_hat'
+  | 'mima_mask'
+  | 'drum_nut'
+  | 'boss_balta';
 
 /** Variação de um mob padrão: mesmo modelo, outra cor e outro jeito de lutar. */
 export type MobVariant = 'veloz' | 'blindado' | 'explosivo' | 'gigante';
@@ -157,6 +161,12 @@ export interface StageRule {
   rootEvery?: number;
   sproutEvery?: number;
   threeLights?: boolean;
+  /** Capítulo 9: canhão de luz num aliado, biombo que para tiros, esquiva que dobra o ataque, Elo que reparte a vida, sombras um segundo atrás. */
+  spotlight?: boolean;
+  screen?: boolean;
+  counterbeat?: boolean;
+  shareLife?: boolean;
+  shadowEvery?: number;
 }
 
 export interface StageDef {
@@ -300,11 +310,13 @@ export interface BloomPad {
 
 /** Marcas de chão dos capítulos 7 e 8. */
 export interface FloorMark {
-  kind: 'ink' | 'cure' | 'lever' | 'leverOn' | 'decoy' | 'crack' | 'drop' | 'dropOn' | 'root' | 'sprout';
+  kind: 'ink' | 'cure' | 'lever' | 'leverOn' | 'decoy' | 'crack' | 'drop' | 'dropOn' | 'root' | 'sprout' | 'light' | 'screen' | 'shade';
   x: number;
   y: number;
   radius: number;
   life: number;
+  /** De quem é a sombra. */
+  uid?: string;
 }
 
 export interface RiftOrb {
@@ -367,6 +379,8 @@ export interface TelegraphZone {
   drill?: boolean;
   /** Trem da fenda: um Elo desvia. */
   train?: boolean;
+  /** Passo atrasado: pega também quem deixou a sombra na faixa. */
+  shade?: boolean;
 }
 
 export interface Projectile {

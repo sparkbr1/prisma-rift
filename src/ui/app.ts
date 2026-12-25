@@ -166,6 +166,8 @@ import amigoTocStamp from '../assets/ui/amigos/toc_stamp.webp';
 import amigoDobraPaper from '../assets/ui/amigos/dobra_paper.webp';
 import amigoSeedSpinner from '../assets/ui/amigos/seed_spinner.webp';
 import amigoDewCap from '../assets/ui/amigos/dew_cap.webp';
+import amigoTrickHat from '../assets/ui/amigos/trick_hat.webp';
+import amigoMimaMask from '../assets/ui/amigos/mima_mask.webp';
 import amigoBellLarva from '../assets/ui/amigos/bell_larva.webp';
 import amigoDrakeAsh from '../assets/ui/amigos/drake_ash.webp';
 import amigoGolemMoss from '../assets/ui/amigos/golem_moss.webp';
@@ -240,6 +242,11 @@ type BgKey =
   | 'fase_38'
   | 'fase_39'
   | 'fase_40'
+  | 'fase_41'
+  | 'fase_42'
+  | 'fase_43'
+  | 'fase_44'
+  | 'fase_45'
   | 'passe_mare'
   | 'logo';
 
@@ -381,6 +388,8 @@ function getWaveRequiredMeshIds(stage: StageDef, waveIndex: number): MeshId[] {
         ids.add('nani_proof');
       } else if (entry.archetype === 'boss_cora') {
         ids.add('seed_spinner');
+      } else if (entry.archetype === 'boss_balta') {
+        ids.add('trick_hat');
       } else {
         ids.add('wolf_ember');
       }
@@ -440,6 +449,10 @@ const ENEMY_META: Record<EnemyArchetype, { label: string; color: string; accent:
   dew_cap: { label: 'Pingo', color: '#3b82f6', accent: '#e0f2fe', shape: 'slime' },
   pecker_knock: { label: 'Toco', color: '#dc2626', accent: '#fbbf24', shape: 'wisp' },
   boss_cora: { label: 'Cora', color: '#6d28d9', accent: '#fbbf24', shape: 'boss' },
+  trick_hat: { label: 'Truque', color: '#7e22ce', accent: '#ef4444', shape: 'slime' },
+  mima_mask: { label: 'Mima', color: '#10b981', accent: '#fef3c7', shape: 'wisp' },
+  drum_nut: { label: 'Baqueta', color: '#dc2626', accent: '#fbbf24', shape: 'crab' },
+  boss_balta: { label: 'Baltasar', color: '#0e7490', accent: '#fbbf24', shape: 'boss' },
   nani_proof: { label: 'Cópia', color: '#be185d', accent: '#a855f7', shape: 'boss' },
   boss_elia: { label: 'Élia', color: '#6d28d9', accent: '#fde68a', shape: 'boss' },
 };
@@ -652,6 +665,8 @@ const FRIEND_IMAGES: Partial<Record<string, string>> = {
   dobra_paper: amigoDobraPaper,
   seed_spinner: amigoSeedSpinner,
   dew_cap: amigoDewCap,
+  trick_hat: amigoTrickHat,
+  mima_mask: amigoMimaMask,
   drake_ash: amigoDrakeAsh,
   golem_moss: amigoGolemMoss,
   serpent_frost: amigoSerpentFrost,
@@ -875,6 +890,11 @@ const STAGE_BG_KEYS: Partial<Record<number, BgKey>> = {
   38: 'fase_38',
   39: 'fase_39',
   40: 'fase_40',
+  41: 'fase_41',
+  42: 'fase_42',
+  43: 'fase_43',
+  44: 'fase_44',
+  45: 'fase_45',
 };
 
 function isAlbumComboDiscovered(discovered: readonly string[], combo: ResonanceComboDef): boolean {
@@ -1385,6 +1405,11 @@ const BG_LOADERS: Record<BgKey, () => Promise<{ default: string }>> = {
   fase_38: () => import('../assets/ui/fundos/fase_38.webp'),
   fase_39: () => import('../assets/ui/fundos/fase_39.webp'),
   fase_40: () => import('../assets/ui/fundos/fase_40.webp'),
+  fase_41: () => import('../assets/ui/fundos/fase_41.webp'),
+  fase_42: () => import('../assets/ui/fundos/fase_42.webp'),
+  fase_43: () => import('../assets/ui/fundos/fase_43.webp'),
+  fase_44: () => import('../assets/ui/fundos/fase_44.webp'),
+  fase_45: () => import('../assets/ui/fundos/fase_45.webp'),
   passe_mare: () => import('../assets/ui/passe/passe_mare.webp'),
   logo: () => import('../assets/ui/logo/prisma_rift.webp'),
 };
@@ -1547,6 +1572,11 @@ const STORY_ASSET_LOADERS: Record<StoryAssetKey, () => Promise<{ default: string
   as_nervuras: () => import('../assets/ui/historia/as_nervuras.webp'),
   o_ultimo_broto: () => import('../assets/ui/historia/o_ultimo_broto.webp'),
   agora_cabe_a_sua: () => import('../assets/ui/historia/agora_cabe_a_sua.webp'),
+  a_reverencia: () => import('../assets/ui/historia/a_reverencia.webp'),
+  ensaio_da_volta: () => import('../assets/ui/historia/ensaio_da_volta.webp'),
+  as_duas_sombras: () => import('../assets/ui/historia/as_duas_sombras.webp'),
+  busto_boss_balta: () => import('../assets/ui/historia/busto_boss_balta.webp'),
+  busto_drum_nut: () => import('../assets/ui/historia/busto_drum_nut.webp'),
   busto_boss_cora: () => import('../assets/ui/historia/busto_boss_cora.webp'),
   busto_menina: () => import('../assets/ui/historia/busto_menina.webp'),
   busto_ratinho: () => import('../assets/ui/historia/busto_ratinho.webp'),

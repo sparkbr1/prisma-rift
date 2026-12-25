@@ -416,6 +416,48 @@ const GESTURES: Partial<Record<EnemyArchetype, FoeGesture>> = {
       };
     },
   },
+  // Shuts his tail like a fan and bows, then throws it wide open: the bands of the stage leave from its four discs
+  boss_balta: {
+    wide: 0.85,
+    pose(rig, b) {
+      const { up, blow, side, t } = b;
+      sides(rig.tails, (half, s) => {
+        const mine = side === 0 || s === side ? 1 : 0.7;
+        half.rotation.z += s * (0.85 * up - 0.2 * blow * mine);
+        half.position.z -= (s > 0 ? 0.05 : 0) * up;
+        half.scale.multiplyScalar(1 - 0.12 * up + 0.2 * blow * mine);
+        half.rotation.y += s * (0.18 * blow + Math.sin(t * 28) * 0.03 * up);
+      });
+      wings(rig, 0.2 * up + 0.75 * blow, 1 + 0.08 * blow);
+      rig.ears?.forEach((crest) => (crest.rotation.x += 0.35 * up - 0.3 * blow));
+      rig.body.position.y += 0.1 * blow - 0.02 * up;
+      rig.body.position.z += 0.14 * blow - 0.08 * up;
+      rig.body.scale.y *= 1 - 0.05 * up + 0.05 * blow;
+      if (rig.head) rig.head.rotation.x += 0.3 * up - 0.2 * blow;
+    },
+    build(stage, rig) {
+      const glint = star(star(new Sketch().arc([0, 0, 0], 0.08, 0.27, 0, Math.PI * 2, 20, '#a855f7', [0.9, 0], false), [0, 0, 0.01], 0.25, 0.06, 4, '#ffcf2e', 1), [0, 0, 0.02], 0.15, 0.035, 4, '#fffbe0', 1);
+      const discs = [[0.54, 1.15], [0.72, 0.71]].flatMap(([x, y], i) => [-1, 1].map((s) => ({ s, x, y, i, mesh: stage.add(glint, rig.body, 4) })));
+      // The bands thrown on the floor, from his feet towards us
+      const bands = new Sketch();
+      for (const [near, far, color, alpha] of [[0.1, 0.3, '#7c3aed', 0.85], [0.05, 0.16, '#e9c8ff', 0.9]] as const)
+        for (const lean of [-0.62, 0, 0.62]) bands.leaf([lean * 0.5 - near, 0.012, 0.5], [lean * 1.9 + far, 0.012, 1.9], [lean * 0.5 + near, 0.012, 0.5], color, [alpha, 0, alpha]).leaf([lean * 0.5 - near, 0.012, 0.5], [lean * 1.9 - far, 0.012, 1.9], [lean * 1.9 + far, 0.012, 1.9], color, [alpha, 0, 0]);
+      const light = stage.add(bands, undefined, 1);
+      return ({ up, blow, t }) => {
+        for (const { s, x, y, i, mesh } of discs) {
+          // They follow the feathers in, and out again
+          const shut = 1 - 0.72 * up + 0.2 * blow;
+          mesh.visible = Math.max(up, blow) > 0.05;
+          mesh.position.set(s * x * shut, y + (0.16 + 0.42 * i) * up + 0.1 * blow, -0.12);
+          mesh.rotation.z = s * t * 1.4;
+          mesh.scale.setScalar(0.35 + 0.35 * up + 1.1 * blow + Math.sin(t * 9 + i) * 0.05);
+          mesh.material.opacity = Math.max(blow, 0.75 * rise(up, 0.1, 0.6));
+        }
+        light.material.opacity = blow;
+        light.scale.set(1, 1, 0.6 + 0.4 * blow);
+      };
+    },
+  },
   boss_bruma: {
     wide: 0.8,
     pose(rig, b) {
@@ -749,6 +791,43 @@ const MOB_POSES: Partial<Record<EnemyArchetype, FoeGesture['pose']>> = {
       drop.rotation.z += Math.sin(t * 14) * 0.2 * up;
     });
   },
+  // Squashed under its own crown, brim to the floor, then springs up and lands flat
+  trick_hat({ body }, { up, blow, t }) {
+    const hop = Math.sin(Math.PI * Math.min(1, blow * 1.02));
+    body.scale.y *= 1 - 0.34 * up + 0.16 * hop - 0.24 * blow ** 6;
+    body.scale.x *= 1 + 0.15 * up - 0.06 * hop + 0.13 * blow ** 6;
+    body.scale.z *= 1 + 0.15 * up - 0.06 * hop + 0.13 * blow ** 6;
+    body.position.y += 0.74 * hop;
+    body.position.z += 0.34 * blow - 0.06 * up;
+    body.rotation.x += 0.2 * blow - 0.08 * up;
+    body.rotation.z += Math.sin(t * 28) * 0.05 * up + 0.16 * hop;
+  },
+  // Draws the ribbon in and leans back, then blows it all out in one straight gust
+  mima_mask(rig, { up, blow, t }) {
+    rig.body.position.y += 0.16 * up;
+    rig.body.position.z += 0.5 * blow - 0.2 * up;
+    rig.body.rotation.x += 0.36 * blow - 0.32 * up;
+    rig.body.rotation.z += Math.sin(t * 20) * 0.05 * up;
+    rig.tails?.forEach((ribbon) => {
+      ribbon.scale.y *= 1 - 0.28 * up + 0.3 * blow;
+      ribbon.scale.x *= 1 + 0.1 * up + 0.14 * blow;
+      ribbon.rotation.x += 0.75 * blow - 0.2 * up;
+      ribbon.rotation.z += Math.sin(t * 13) * (0.12 * up + 0.22 * blow);
+    });
+  },
+  // The three knocks before the curtain: the mallet goes up, falls, and is already on its way back for the next one
+  drum_nut(rig, { up, blow, t }) {
+    rig.arms?.forEach((arm) => {
+      arm.rotation.x += 1.5 * blow - 0.75 * up;
+      arm.rotation.z += 0.25 * up + 0.12 * blow;
+      arm.position.y += 0.05 * up;
+    });
+    rig.body.rotation.x += 0.2 * blow - 0.12 * up;
+    rig.body.rotation.y += 0.22 * blow - 0.2 * up;
+    rig.body.position.y += 0.07 * Math.sin(Math.PI * blow) + 0.02 * up * Math.abs(Math.sin(t * 12));
+    rig.body.position.z += 0.2 * blow - 0.06 * up;
+    rig.body.scale.y *= 1 + 0.04 * up - 0.1 * blow ** 4;
+  },
   // Leans far back, crest up, and knocks with the whole body
   pecker_knock(rig, { up, blow, t }) {
     rig.body.rotation.x += 0.5 * blow - 0.3 * up;
@@ -838,6 +917,18 @@ export function goHome(archetype: EnemyArchetype, rig: AnimatedRig, t: number, s
       body.rotation.y += side * 22 * k * k;
       body.position.y += 2.4 * away;
       body.position.x += side * 0.7 * away + Math.sin(k * 8) * 0.16;
+    } else if (archetype === 'mima_mask') {
+      // Bows to the house and lets the wind take it, ribbon last
+      body.rotation.x += 0.6 * beat(k, 0, 0.12, 0.16, 0.34);
+      body.position.y += 2.1 * away;
+      body.position.x += side * 0.9 * away + Math.sin(k * 9) * 0.18;
+      body.rotation.z += Math.sin(k * 9) * 0.3;
+      rig.tails?.forEach((ribbon) => (ribbon.rotation.z += Math.sin(k * 16 - 1) * 0.35));
+    } else if (archetype === 'trick_hat') {
+      // A last trick: takes itself off, turns over in the air and is gone
+      body.position.y += 1.5 * Math.sin(Math.PI * Math.min(1, k * 0.8));
+      body.position.x += side * 1.3 * away;
+      body.rotation.z -= side * Math.PI * 2 * rise(k, 0.05, 0.85);
     } else if (archetype === 'mole_drill') {
       // Goes home the way it came: down
       body.rotation.y += side * 5 * k * k;

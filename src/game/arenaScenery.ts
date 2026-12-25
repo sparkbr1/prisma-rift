@@ -99,6 +99,12 @@ const STAGE_LOOKS: Record<number, StageLook> = {
   38: { mood: dim(0.9, 0.88, 0.94, '#2a3a70', 0.04), light: { sky: 0xeef4ff, ground: 0x6a88b0, sun: 0xffe0bc, power: 0.99 }, drift: '#ffe0a8' },
   39: { light: { sky: 0xf2f8f4, ground: 0x7a94a8, sun: 0xffe4b0, power: 1 }, drift: '#ffd873' },
   40: { light: { sky: 0xf4f6ff, ground: 0x7a90b4, sun: 0xffecc4, power: 1 }, drift: '#ffe89c' },
+  // Chapter 9, the theatre under the roots: also in SEA_STAGES
+  41: { light: { sky: 0xfff2e6, ground: 0x9a78b8, sun: 0xffe6bc, power: 1 }, drift: '#ffdf8a' },
+  42: { light: { sky: 0xf0ecff, ground: 0x8478b8, sun: 0xffe8cc, power: 1 }, drift: '#d8ccff' },
+  43: { light: { sky: 0xffeee6, ground: 0xa07098, sun: 0xffe2b4, power: 1 }, drift: '#ffc46a' },
+  44: { light: { sky: 0xfff4ea, ground: 0x9a80b8, sun: 0xffeccc, power: 1 }, drift: '#ffe9b0' },
+  45: { light: { sky: 0xf6eeff, ground: 0x9478d4, sun: 0xffe8d0, power: 1 }, drift: '#d9b0ff' },
 };
 
 interface SeaStage {
@@ -110,11 +116,13 @@ interface SeaStage {
   parts: string[];
   /** A second file whose pieces join those of the arena */
   extra?: 'press';
-  ground: 'sand' | 'grass' | 'reef' | 'seabed' | 'pier' | 'lilac' | 'cloud' | 'garden' | 'gallery' | 'marble' | 'slate' | 'mine' | 'cave' | 'wood';
+  ground: 'sand' | 'grass' | 'reef' | 'seabed' | 'pier' | 'lilac' | 'cloud' | 'garden' | 'gallery' | 'marble' | 'slate' | 'mine' | 'cave' | 'wood' | 'plum';
   /** What stands on the far shore: red mesas, the inside of the mine or the arches of the flooded tunnel */
   far?: 'mesas' | 'mine' | 'cave';
   /** No water behind the floor, but the lit hollows of the great tree */
   hollow?: boolean;
+  /** Indoors: nothing but dark behind the set */
+  dry?: boolean;
   /** Where the floor ends, when it runs on behind the usual shore */
   back?: number;
   /** A starry sky. The points are in pixels of the painted horizon. */
@@ -130,6 +138,8 @@ interface SeaStage {
 }
 const STATION_GLOWS: [number, number, number, number][] = [[-3.69, 2.16, -9.7, 1.5], [-1.47, 2.16, -9.7, 1.4], [0.36, 2.1, -9.7, 1.1]];
 const TREE: Pick<SeaStage, 'sky' | 'water' | 'clouds' | 'ground' | 'back' | 'hollow'> = { sky: ['#071c2e', '#0d3a4e', '#1a6a78'], water: ['#0a3040', '#0f4a5a', '#1c7480'], clouds: ['#123f52', '#0c2c40'], ground: 'wood', back: -10.6, hollow: true };
+const HOUSE: Pick<SeaStage, 'sky' | 'water' | 'clouds' | 'ground' | 'back' | 'dry' | 'night'> = { sky: ['#0c1240', '#1a1a58', '#2c1f5c'], water: ['#241a40', '#241a40', '#241a40'], clouds: ['#4a3f7c', '#2a2560'], ground: 'plum', back: -12.4, dry: true, night: { way: [300, 60, 980, 90] } };
+const FOOTLIGHTS: [number, number, number, number][] = [[-1.81, 0.27, -10.3, 1.5], [-0.6, 0.27, -10.3, 1.5], [0.61, 0.27, -10.3, 1.5], [1.82, 0.27, -10.3, 1.5]];
 /** One arena file serves the five stages of chapter 4 and others those of chapters 5, 6 and 8; each stage shows only its own pieces */
 const SEA_STAGES: Record<number, SeaStage> = {
   16: { sky: ['#1f86e0', '#62bdf4', '#c8f0ff'], water: ['#1f86cc', '#25b4d8', '#6fe6e0'], clouds: ['#ffffff', '#cdeafc'], parts: ['baia', 'orla'], ground: 'sand' },
@@ -157,12 +167,17 @@ const SEA_STAGES: Record<number, SeaStage> = {
   38: { ...TREE, parts: ['copa', 'tronco', 'furos'] },
   39: { ...TREE, parts: ['copa', 'berco'], glows: [[3.49, 1.69, -10, 3.4], [1.71, 0.65, -9.7, 2], [5.25, 0.76, -9.7, 2.1]] },
   40: { ...TREE, sky: ['#0a2038', '#12465c', '#2a8078'], parts: ['copa', 'raizmae'], glows: [[3.92, 2.7, -10.6, 5]] },
+  41: { ...HOUSE, parts: ['arco', 'panos', 'tela', 'ribalta', 'lados', 'plateia'], glows: [...FOOTLIGHTS, [0, 0.9, -9, 2.6]] },
+  42: { ...HOUSE, parts: ['parede', 'coxia'] },
+  43: { ...HOUSE, parts: ['arco', 'cortina', 'ribalta', 'lados'], glows: FOOTLIGHTS },
+  44: { ...HOUSE, parts: ['parede', 'camarim'], glows: [[0, 1.9, -10.5, 3.6]] },
+  45: { ...HOUSE, parts: ['arco', 'panos', 'roxa', 'ribalta', 'lados', 'flores'], glows: FOOTLIGHTS },
 };
 
-type SeaTheme = 'sea' | 'home' | 'station' | 'press' | 'tree';
+type SeaTheme = 'sea' | 'home' | 'station' | 'press' | 'tree' | 'stage';
 
 /** Kept in the station's file but part of the battle, so they never take the mood of the stage */
-const BATTLE_OBJECTS = ['flor', 'carta', 'trem', 'via', 'alavancaA', 'alavancaB', 'caboA', 'caboB', 'chapa', 'copia', 'gotinha', 'abrigo', 'laco', 'luzinha'];
+const BATTLE_OBJECTS = ['flor', 'carta', 'trem', 'via', 'alavancaA', 'alavancaB', 'caboA', 'caboB', 'chapa', 'copia', 'gotinha', 'abrigo', 'laco', 'luzinha', 'biombo'];
 
 /** Repeatable noise, so an arena looks the same every time it opens */
 const dice = (seed: number) => () => {
@@ -413,6 +428,7 @@ const FLOORS: Record<ArenaTheme, { back: number; paint: (ctx: Ctx, w: number, h:
   station: { back: FLOOR_BACK, paint: () => {} },
   press: { back: FLOOR_BACK, paint: () => {} },
   tree: { back: FLOOR_BACK, paint: () => {} },
+  stage: { back: FLOOR_BACK, paint: () => {} },
 };
 
 /** Broken white line where the water dies on the shore */
@@ -432,6 +448,7 @@ const CALM_FLOORS: Partial<Record<SeaStage['ground'], [string, string, string, s
   mine: ['#3f3560', '#4a3e6e', '#362d54', '#2c2349'],
   cave: ['#444a7c', '#50588c', '#3b406e', '#2a3f66'],
   wood: ['#2c4c60', '#37606f', '#25405a', '#16303f'],
+  plum: ['#3b2f50', '#403456', '#372b4b', '#2a1f3c'],
 };
 FLOORS.sea.paint = (ctx, w, h, _, stageId) => {
   const { ground, water } = SEA_STAGES[stageId] ?? SEA_STAGES[16];
@@ -471,6 +488,8 @@ FLOORS.sea.paint = (ctx, w, h, _, stageId) => {
       soft(ctx, w * 0.36, 90, 130, 230, stageId === 37 ? 'rgba(70, 200, 255, 0.34)' : 'rgba(80, 230, 215, 0.26)', 'rgba(70, 220, 220, 0)');
       soft(ctx, w * 0.68, 90, 150, 260, stageId === 37 ? 'rgba(60, 150, 255, 0.4)' : 'rgba(255, 186, 80, 0.34)', stageId === 37 ? 'rgba(60, 150, 255, 0)' : 'rgba(255, 186, 80, 0)');
     }
+    // The footlights warm the edge of the boards; nothing else breaks them
+    if (ground === 'plum' && stageId !== 42) soft(ctx, w * 0.5, 130, 260, 150, stageId === 45 ? 'rgba(168, 110, 255, 0.4)' : 'rgba(255, 160, 80, 0.36)', stageId === 45 ? 'rgba(168, 110, 255, 0)' : 'rgba(255, 160, 80, 0)');
     if (ground === 'lilac') foam(ctx, w, 12, 7, 'rgba(255, 236, 250, 0.9)', 5);
     return;
   }
@@ -538,9 +557,9 @@ FLOORS.sea.paint = (ctx, w, h, _, stageId) => {
   foam(ctx, w, 34, 26, water[2], 3);
   foam(ctx, w, 60, 8, 'rgba(255, 255, 255, 0.92)', 3);
 };
-FLOORS.home.paint = FLOORS.station.paint = FLOORS.press.paint = FLOORS.tree.paint = FLOORS.sea.paint;
+FLOORS.home.paint = FLOORS.station.paint = FLOORS.press.paint = FLOORS.tree.paint = FLOORS.stage.paint = FLOORS.sea.paint;
 
-const DRIFT: Record<ArenaTheme, string> = { meadow: '#ffd0e0', crystal: '#ffffff', altar: '#ffb347', sea: '#ffffff', home: '#ffe9a8', station: '#ffffff', press: '#ffffff', tree: '#ffce6a' };
+const DRIFT: Record<ArenaTheme, string> = { meadow: '#ffd0e0', crystal: '#ffffff', altar: '#ffb347', sea: '#ffffff', home: '#ffe9a8', station: '#ffffff', press: '#ffffff', tree: '#ffce6a', stage: '#ffdf8a' };
 const DRIFTERS = 16;
 
 export class ArenaScenery {
@@ -575,9 +594,9 @@ export class ArenaScenery {
   readonly arrived: Promise<void>;
 
   constructor(stageTheme: Exclude<ArenaTheme, SeaTheme>, stageId: number) {
-    const theme: ArenaTheme = chapterOfStage(stageId) === 4 ? 'sea' : stageId > 20 && SEA_STAGES[stageId] ? (stageId > 35 ? 'tree' : stageId > 25 ? 'station' : 'home') : stageTheme;
+    const theme: ArenaTheme = chapterOfStage(stageId) === 4 ? 'sea' : stageId > 20 && SEA_STAGES[stageId] ? (stageId > 40 ? 'stage' : stageId > 35 ? 'tree' : stageId > 25 ? 'station' : 'home') : stageTheme;
     this.theme = theme;
-    if (theme === 'sea' || theme === 'home' || theme === 'station' || theme === 'tree') this.sea = SEA_STAGES[stageId] ?? SEA_STAGES[16];
+    if (theme === 'sea' || theme === 'home' || theme === 'station' || theme === 'tree' || theme === 'stage') this.sea = SEA_STAGES[stageId] ?? SEA_STAGES[16];
     this.stageId = stageId;
     const look = STAGE_LOOKS[stageId] ?? {};
     this.light = look.light;
@@ -590,11 +609,11 @@ export class ArenaScenery {
     };
     this.paint = painter(0, this.mood);
     this.floorPaint = painter(1, look.floor ?? this.mood);
-    this.sky = new THREE.Color({ meadow: '#5fb0f0', crystal: '#5aaeec', altar: '#b8324a', sea: '', home: '', station: '', press: '', tree: '' }[theme] || this.sea!.sky[0]);
+    this.sky = new THREE.Color({ meadow: '#5fb0f0', crystal: '#5aaeec', altar: '#b8324a', sea: '', home: '', station: '', press: '', tree: '', stage: '' }[theme] || this.sea!.sky[0]);
     if (!this.sea) this.mood(this.sky, 0);
 
     const horizon = this.keep(canvas(SKY_W, SKY_H, (ctx) => {
-      if (theme === 'sea' || theme === 'home' || theme === 'station' || theme === 'tree') paintSea(ctx, this.sea!);
+      if (theme === 'sea' || theme === 'home' || theme === 'station' || theme === 'tree' || theme === 'stage') paintSea(ctx, this.sea!);
       else HORIZON[theme](ctx, this.paint);
       if (stageId === 10 || stageId === 14) this.paintWood(ctx);
       if (stageId === 6 || stageId === 13) this.paintStorm(ctx);
@@ -630,7 +649,7 @@ export class ArenaScenery {
     this.addFloor();
     if (theme === 'crystal') this.addWater();
     if (this.sea?.hollow) this.addHollow(this.sea);
-    else if (this.sea) this.addSea(this.sea);
+    else if (this.sea && !this.sea.dry) this.addSea(this.sea);
     if (stageId === 19) this.addWave();
     if (this.sea?.mist) this.addMist(this.sea.mist);
     this.drift = this.addDrift(look.drift ?? DRIFT[theme]);
@@ -976,7 +995,7 @@ export class ArenaScenery {
 
   /** The violet crack of chapter 3, in the piece of sky each arena leaves open */
   private paintRift(ctx: Ctx): void {
-    const x0 = { meadow: 556, crystal: 826, altar: 1030, sea: 640, home: 640, station: 640, press: 640, tree: 640 }[this.theme];
+    const x0 = { meadow: 556, crystal: 826, altar: 1030, sea: 640, home: 640, station: 640, press: 640, tree: 640, stage: 640 }[this.theme];
     const spine = [[4, 130], [-10, 168], [14, 190], [-6, 226], [8, 246], [-4, 286]].map(([x, y]) => [x + x0, y]);
     soft(ctx, x0, 206, 110, 130, 'rgba(216, 160, 255, 0.55)', 'rgba(168, 85, 247, 0)');
     for (const [tone, wide] of [['#a855f7', 11], ['#f5e1ff', 5]] as const) {
@@ -1009,7 +1028,7 @@ export class ArenaScenery {
 
   /** Reserve for when the arena file does not arrive: the floating prisms this game had before */
   private addOldGems(): void {
-    const color = { meadow: 0x10b981, crystal: 0x0ea5e9, altar: 0xf59e0b, sea: 0x22b8cf, home: 0xfbbf24, station: 0, press: 0x2dd4bf, tree: 0xffb01c }[this.theme];
+    const color = { meadow: 0x10b981, crystal: 0x0ea5e9, altar: 0xf59e0b, sea: 0x22b8cf, home: 0xfbbf24, station: 0, press: 0x2dd4bf, tree: 0xffb01c, stage: 0xf2485a }[this.theme];
     const gemGeo = this.keep(new THREE.OctahedronGeometry(0.55, 0));
     const baseGeo = this.keep(new THREE.CylinderGeometry(0.45, 0.62, 0.6, 6));
     const gemMat = this.keep(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.3 }));

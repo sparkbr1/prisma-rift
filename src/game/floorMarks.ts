@@ -106,6 +106,22 @@ const DRAW: Record<Decal, (ctx: Ctx) => void> = {
     disc(ctx, 'rgba(237, 233, 254, 0.6)', 80);
     star(ctx, '#7c3aed', 66);
   },
+  // Provisional looks for chapter 9: the spotlight, the folding screen and the shadow one step behind
+  light(ctx) {
+    disc(ctx, 'rgba(253, 224, 71, 0.35)', 120);
+    ring(ctx, '#7c5a00', 116, 14);
+    ring(ctx, '#fde047', 116, 8);
+  },
+  screen(ctx) {
+    ctx.fillStyle = '#1e1b4b';
+    ctx.fillRect(8, MID - 34, SIZE - 16, 68);
+    ctx.fillStyle = '#5eead4';
+    ctx.fillRect(16, MID - 26, SIZE - 32, 52);
+  },
+  shade(ctx) {
+    disc(ctx, 'rgba(30, 16, 60, 0.75)', 96);
+    ring(ctx, '#c084fc', 96, 8, [14, 10]);
+  },
   // The split bark with the sap alight inside, and the two margins to be joined by a drag
   crack(ctx) {
     ctx.fillStyle = 'rgba(255, 120, 30, 0.3)';

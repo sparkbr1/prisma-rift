@@ -7,6 +7,8 @@ export const CHAPTER6_ON = false;
 export const CHAPTER7_ON = false;
 /** Capítulo 8: só liga junto com o 7. */
 export const CHAPTER8_ON = false;
+/** Capítulo 9: só liga junto com o 8. */
+export const CHAPTER9_ON = false;
 export const SEASON_START: string | null = null;
 export const EXPANSION_HEROES = ['kirion', 'nerissa', 'noctis'] as const;
 export type ExpansionHero = (typeof EXPANSION_HEROES)[number];

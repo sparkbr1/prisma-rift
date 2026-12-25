@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ArenaScenery } from './arenaScenery';
 import { CREATURES, ELEMENT_META, MOB_VARIANTS } from './data';
-import { ARENA_H, ARENA_W, BattleEngine, PORTAL_ORB_R, PORTAL_ORB_X, PORTAL_ORB_Y } from './engine';
+import { ARENA_H, ARENA_W, BattleEngine, sharedLife, PORTAL_ORB_R, PORTAL_ORB_X, PORTAL_ORB_Y } from './engine';
 import {
   animateBoss3D,
   animateRescue3D,
@@ -1839,10 +1839,11 @@ export class Arena3DRenderer {
 
     const inked = engine.stamp && engine.units.find((u) => u.uid === engine.stamp?.uid);
     // The last number is how high the label floats: over the paper copy or the ally that wears the seal.
-    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8 }[m.kind as string] ?? 0.9]);
+    const marks: [number, number, string, string, number][] = engine.floor.map((m) => [m.x, m.kind === 'crack' ? m.y + 165 : m.y, { ink: '🖋 ELO VIRA CURA', cure: '✚ CURA', lever: '⬇ LEVE UM ALIADO', leverOn: '✓', decoy: '🛡 ISCA', crack: '↔ CRUZE PARA FECHAR', drop: m.x === ARENA_W / 2 ? '💧 3 NUM ARRASTE SÓ' : '💧', dropOn: '✓', root: '🌱 PRESO: FAÇA UM ELO', sprout: '🌱 LEVE UM ALIADO: CURA', light: '🔦 LEVE AOS INIMIGOS', screen: '🎭 PARA OS TIROS', shade: '' }[m.kind], m.kind === 'ink' ? '#c4b5fd' : m.kind === 'lever' ? '#fcd34d' : m.kind === 'decoy' ? '#7dd3fc' : '#6ee7b7', { decoy: 1.75, lever: 1.15, leverOn: 1.15, drop: 1.9, dropOn: 2.4, root: 2.75, sprout: 1.8 }[m.kind as string] ?? 0.9]);
     if (inked && engine.stamp) marks.push([inked.x, inked.y, `📮 LEVE AO INIMIGO ${Math.ceil(engine.stamp.left)}`, '#ddd6fe', 2.35]);
     const cora = engine.stage.rule?.threeLights ? engine.enemies.find((e) => e.archetype === 'boss_cora' && e.hp > 0) : undefined;
     if (cora) marks.push([cora.x, cora.y + 26, engine.lights < 3 ? `✨ FAÇA ELOS ${engine.lights}/3` : '✨ DANO DOBRADO', '#fde047', 0]);
+    for (const u of engine.units) if (u.alive && engine.doubled.has(u.uid)) marks.push([u.x, u.y, '♪♪ EM DOBRO', '#fde047', 2.75]);
     // The path of the finger, from drop to drop
     const drops = engine.floor.filter((m) => m.kind === 'drop' || m.kind === 'dropOn');
     if (drops.length > 1) {
@@ -1949,6 +1950,12 @@ export class Arena3DRenderer {
       wp.z -= this.unitNodes.get(u.uid)?.backstep ?? 0;
       const baseSp = this.projectToHud(wp.x, 0.05, wp.z + 0.65);
       drawMiniBar(ctx, baseSp.x - 24, baseSp.y + 4, 48, 6, u.hp / u.maxHp, '#10b981', u.shield / u.maxHp);
+
+      // Sharing the weight: where the bar of each linked ally will stop
+      if (engine.stage.rule?.shareLife && engine.linkedUnits.length > 1 && engine.linkedUnits.includes(u)) {
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(baseSp.x - 25 + 48 * sharedLife(engine.linkedUnits), baseSp.y + 1, 3, 12);
+      }
 
       const topSp = this.projectToHud(wp.x, this.unitNodes.get(u.uid)?.top ?? 1.75, wp.z);
       // The health bar sits under the feet

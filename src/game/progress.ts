@@ -1,4 +1,4 @@
-import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, EXPANSION, SEASON_START } from './release';
+import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON, EXPANSION, SEASON_START } from './release';
 import { CHAPTERS, CREATURES, MAXED_DUPLICATE_ESSENCE, RELIC_LIST, STAGES } from './data';
 import type { BattleEndSummary } from './engine';
 import type { CreatureVisualId, ProgressState, SaveState } from './types';
@@ -97,6 +97,16 @@ if (EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON) {
   } satisfies Record<number, StageChallenge>);
 }
 
+if (EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON) {
+  Object.assign(STAGE_CHALLENGES, {
+    41: { counter: 'orb', goal: 6 },
+    42: { counter: 'guardian', goal: 4 },
+    43: { counter: 'dodge', goal: 7 },
+    44: { counter: 'combo', goal: 15 },
+    45: { counter: 'dodge', goal: 8 },
+  } satisfies Record<number, StageChallenge>);
+}
+
 export const challengeText = (stageId: number): string => {
   const c = STAGE_CHALLENGES[stageId];
   return c ? CHALLENGE_TEXT[c.counter](c.goal) : '';
@@ -168,6 +178,7 @@ export const JOURNEY: { stars: number; reward: Reward }[] = [
   ...(EXPANSION && CHAPTER6_ON ? [80, 85, 90].map(stars => ({ stars, reward: { essence: 1000 } })) : []),
   ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON ? [95, 100, 105].map(stars => ({ stars, reward: { essence: 1100 } })) : []),
   ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? [110, 115, 120].map(stars => ({ stars, reward: { essence: 1200 } })) : []),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON ? [125, 130, 135].map(stars => ({ stars, reward: { essence: 1300 } })) : []),
 ];
 
 export const PASS_LEVELS = 40;

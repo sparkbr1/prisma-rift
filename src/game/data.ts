@@ -1,10 +1,11 @@
-import { EXPANSION, releaseRoster, CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON } from './release';
+import { EXPANSION, releaseRoster, CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON } from './release';
 import { NEW_HEROES } from './newHeroes';
 import { isRescueHero } from './rescue';
 import { CHAPTER5, CHAPTER5_STAGES } from './chapter5';
 import { CHAPTER6, CHAPTER6_STAGES } from './chapter6';
 import { CHAPTER7, CHAPTER7_STAGES } from './chapter7';
 import { CHAPTER8, CHAPTER8_STAGES } from './chapter8';
+import { CHAPTER9, CHAPTER9_STAGES } from './chapter9';
 import type {
   CreatureDef,
   CreatureVisualId,
@@ -1434,7 +1435,7 @@ const BASE_STAGES: StageDef[] = [
   },
 ];
 
-export const STAGES = EXPANSION ? [...BASE_STAGES, ...CHAPTER5_STAGES, ...(CHAPTER6_ON ? CHAPTER6_STAGES : []), ...(CHAPTER6_ON && CHAPTER7_ON ? CHAPTER7_STAGES : []), ...(CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? CHAPTER8_STAGES : [])] : BASE_STAGES;
+export const STAGES = EXPANSION ? [...BASE_STAGES, ...CHAPTER5_STAGES, ...(CHAPTER6_ON ? CHAPTER6_STAGES : []), ...(CHAPTER6_ON && CHAPTER7_ON ? CHAPTER7_STAGES : []), ...(CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? CHAPTER8_STAGES : []), ...(CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON ? CHAPTER9_STAGES : [])] : BASE_STAGES;
 
 /** Regras da Torre: giram a cada andar a partir do 3. Só as das 20 primeiras fases, para fase nova não mudar os andares. Os andares múltiplos de 5 são especiais. */
 const TOWER_RULES: StageRule[] = BASE_STAGES.flatMap((s) => (s.rule ? [s.rule] : []));
@@ -1448,6 +1449,7 @@ export const CHAPTERS: { id: number; name: string; stageIds: number[] }[] = [
   ...(EXPANSION && CHAPTER6_ON ? [CHAPTER6] : []),
   ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON ? [CHAPTER7] : []),
   ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? [CHAPTER8] : []),
+  ...(EXPANSION && CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON ? [CHAPTER9] : []),
 ];
 
 const STAGE_ORDER = CHAPTERS.flatMap((ch) => ch.stageIds);

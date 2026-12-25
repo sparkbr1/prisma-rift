@@ -149,6 +149,10 @@ export interface BattleHint {
 const ECHO_RING = { radius: 80, width: 40 };
 
 /** O ponto está dentro do golpe marcado no chão? */
+/** A porcentagem de vida com que cada um fica ao dividir o peso. */
+export const sharedLife = (units: BattleUnit[]): number =>
+  units.reduce((sum, u) => sum + u.hp, 0) / Math.max(1, units.reduce((sum, u) => sum + u.maxHp, 0));
+
 function telegraphCovers(t: TelegraphZone, x: number, y: number): boolean {
   const dist = Math.hypot(x - t.x, y - t.y);
   if (t.kind === 'circle') return dist <= t.radius + 12;
@@ -188,6 +192,10 @@ const ENEMY_SPECS: Record<
   dew_cap: { name: 'Pingo', element: 'mare', hp: 1750, breakShield: 0, atk: 60, speed: 27, radius: 24 },
   pecker_knock: { name: 'Toco', element: 'faisca', hp: 2250, breakShield: 0, atk: 69, speed: 26, radius: 28 },
   boss_cora: { name: 'Cora', element: 'eter', hp: 30000, breakShield: 3300, atk: 120, speed: 18, radius: 54 },
+  trick_hat: { name: 'Truque', element: 'eter', hp: 1700, breakShield: 0, atk: 59, speed: 34, radius: 23 },
+  mima_mask: { name: 'Mima', element: 'brisa', hp: 1550, breakShield: 0, atk: 61, speed: 30, radius: 22 },
+  drum_nut: { name: 'Baqueta', element: 'chama', hp: 2400, breakShield: 0, atk: 70, speed: 22, radius: 30 },
+  boss_balta: { name: 'Baltasar', element: 'faisca', hp: 31000, breakShield: 3400, atk: 121, speed: 18, radius: 54 },
   nani_proof: { name: 'Cópia de Nani', element: 'eter', hp: 3600, breakShield: 760, atk: 52, speed: 22, radius: 34 },
   boss_bruma: { name: 'Dona Bruma', element: 'mare', hp: 25000, breakShield: 3200, atk: 118, speed: 20, radius: 54 },
   boss_elia: { name: 'Élia', element: 'eter', hp: 24500, breakShield: 3100, atk: 116, speed: 20, radius: 50 },
@@ -308,6 +316,10 @@ export class BattleEngine {
   private ruleTimer = 4;
   private ruleTick = 0;
   private rootsFree = false;
+  /** Capítulo 9: quem leva o canhão de luz, quem tem o ataque dobrado e por onde cada aliado passou no último segundo. */
+  private spotUid = '';
+  public doubled = new Set<string>();
+  private trail = new Map<string, { at: number; x: number; y: number }[]>();
   private firstOrbSpawned = false;
   private attackCounters = new Map<string, number>();
   private lastDodgeRewardAt = new Map<string, number>();
@@ -637,6 +649,7 @@ export class BattleEngine {
 
   private spawnWave(index: number): void {
     this.dropPlates();
+    this.setStage();
     if (this.stage.rule?.rootEvery) {
       this.rootsFree = false;
       this.floor = [];
@@ -1110,6 +1123,10 @@ export class BattleEngine {
       this.floor.push({ kind: 'decoy', x: unit.x, y: unit.y, radius: 34, life: 3.5 });
       this.addFloatingText(unit.x, unit.y - 54, '📄 ISCA! Atrai os golpes', '#0284c7', 1.05);
     }
+    if (this.stage.rule?.counterbeat && !this.doubled.has(unit.uid)) {
+      this.doubled.add(unit.uid);
+      this.addFloatingText(unit.x, unit.y - 54, '♪♪ PRÓXIMO ATAQUE EM DOBRO', '#f59e0b', 1.05);
+    }
     const hasFrost = this.activeBlessings.has('frost_dodge');
     const bonusPrisma = isClutch ? (hasFrost ? 46 : 30) : hasFrost ? 40 : 20;
     unit.prisma = Math.min(100, unit.prisma + bonusPrisma);
@@ -1251,6 +1268,7 @@ export class BattleEngine {
     this.freshInk();
     this.freeRoots();
     this.lightUp();
+    this.shareLife(chain);
     this.addPortalGems(isTriple ? 2 : 1);
     if (!this.save.discoveredCombos.includes(combo.id)) {
       this.save.discoveredCombos.push(combo.id);
@@ -1598,6 +1616,7 @@ export class BattleEngine {
     let mult = enemy.armorBreakTimer > 0 ? 1.28 : 1.0;
     if (this.platesDown) mult *= 0.5;
     if (enemy.archetype === 'boss_cora' && this.lights >= 3) mult *= 2;
+    if (this.inSpotlight(enemy)) mult *= 1.4;
     if (enemy.staggerTimer > 0) {
       mult *= 1.75; // Massive reward for breaking boss/elite shields!
     } else if (enemy.breakShield > 0) {
@@ -1756,6 +1775,7 @@ export class BattleEngine {
       this.updateStamp(dt);
       this.updateFloor(dt);
       this.updateRoots(dt);
+      this.updateTheatre(dt);
       this.updateTelegraphs(dt);
       this.updateProjectiles(dt);
     }
@@ -1995,6 +2015,12 @@ export class BattleEngine {
             hitIds: pierce ? new Set() : undefined,
             life: 1.4,
           });
+          if (this.doubled.delete(u.uid)) {
+            const first = this.projectiles[this.projectiles.length - 1];
+            // Sai logo atrás do primeiro, para se ver que são dois.
+            this.projectiles.push({ ...first, id: nextId('p'), x: first.x - first.vx * 0.09, y: first.y - first.vy * 0.09, hitIds: pierce ? new Set() : undefined, life: 1.5 });
+            this.addFloatingText(u.x, u.y - 40, '♪♪', '#fbbf24', 1.2);
+          }
           if (!u.isGuardian) {
             u.prisma = Math.min(100, u.prisma + u.def.prismaGain * PRISMA_PACE * unitPrismaMult);
           }
@@ -2177,6 +2203,8 @@ export class BattleEngine {
                           ? 'nani_proof'
                           : e.archetype === 'boss_cora'
                             ? 'seed_spinner'
+                            : e.archetype === 'boss_balta'
+                              ? 'trick_hat'
                         : 'wolf_ember';
         const spec = ENEMY_SPECS[minionType];
         const sides = e.archetype === 'boss_crystal_archon' ? [1] : [-1, 1];
@@ -2350,6 +2378,8 @@ export class BattleEngine {
             this.pressRun(e, target);
           } else if (e.archetype === 'boss_cora') {
             this.wingSong(e, target);
+          } else if (e.archetype === 'boss_balta') {
+            this.curtainCall(e, target);
           } else if (e.archetype === 'boss_elia') {
             this.pushEchoRing(e, target, '🔔 CANTIGA DE CASA', 1.8, e.enraged);
             this.bossAlert = { text: `⚠ ÉLIA: 🔔 CANTIGA DE CASA${e.enraged ? ' DUPLA' : ''}!`, timer: 1.85, maxTimer: 1.85, color: '#7c3aed' };
@@ -2398,7 +2428,7 @@ export class BattleEngine {
             continue;
           }
           // O Baiacu solta um jato, e Selinho, Dobra e Pião avançam em linha reta; os outros mobs marcam um círculo.
-          const jet = e.archetype === 'puffer_pearl' || e.archetype === 'letter_gull' || e.archetype === 'dobra_paper' || e.archetype === 'seed_spinner';
+          const jet = e.archetype === 'puffer_pearl' || e.archetype === 'letter_gull' || e.archetype === 'dobra_paper' || e.archetype === 'seed_spinner' || e.archetype === 'mima_mask';
           this.telegraphs.push({
             id: nextId('tel'),
             kind: jet ? 'line' : 'circle',
@@ -2720,6 +2750,82 @@ export class BattleEngine {
     this.addFloatingText(ARENA_W / 2, 300, '🌿 RAÍZES SOLTAS!', '#10b981', 1.2);
   }
 
+  /** Começo da onda no Teatro do Avesso: sorteia o foco e arma o biombo. */
+  private setStage(): void {
+    const rule = this.stage.rule;
+    if (!rule?.spotlight && !rule?.screen && !rule?.shadowEvery) return;
+    this.floor = [];
+    const allies = this.units.filter((u) => u.alive && !u.isGuardian);
+    if (rule.spotlight) {
+      const u = allies[Math.floor(Math.random() * allies.length)];
+      if (!u) return;
+      this.spotUid = u.uid;
+      this.floor.push({ kind: 'light', x: u.x, y: u.y, radius: 92, life: 1e9 });
+      this.bossAlert = { text: '🔦 Leve quem tem a luz até os inimigos', timer: 2.2, maxTimer: 2.2, color: '#b45309' };
+    } else if (rule.screen) {
+      this.floor.push({ kind: 'screen', x: ARENA_W / 2, y: 355, radius: 74, life: 1e9 });
+      this.bossAlert = { text: '🎭 O biombo para os tiros! Fique atrás dele', timer: 2.2, maxTimer: 2.2, color: '#b45309' };
+    }
+  }
+
+  private inSpotlight(e: BattleEnemy): boolean {
+    const m = this.floor.find((f) => f.kind === 'light');
+    return Boolean(m && Math.hypot(e.x - m.x, e.y - m.y) <= m.radius + e.radius * 0.5);
+  }
+
+  /** Teatro do Avesso: o foco segue o aliado; as sombras repetem cada um com um segundo de atraso. */
+  private updateTheatre(dt: number): void {
+    const rule = this.stage.rule;
+    const allies = this.units.filter((u) => u.alive && !u.isGuardian);
+    if (rule?.spotlight) {
+      const m = this.floor[0];
+      const u = allies.find((a) => a.uid === this.spotUid) ?? allies[0];
+      if (!m || !u) return;
+      this.spotUid = u.uid;
+      m.x = u.x;
+      m.y = u.y;
+    }
+    if (!rule?.shadowEvery) return;
+    this.floor = allies.map((u) => {
+      const path = this.trail.get(u.uid) ?? [];
+      path.push({ at: this.elapsed, x: u.x, y: u.y });
+      while (path.length > 1 && path[1].at <= this.elapsed - 1) path.shift();
+      this.trail.set(u.uid, path);
+      return { kind: 'shade', x: path[0].x, y: path[0].y, radius: 26, life: 1e9, uid: u.uid };
+    });
+    this.ruleTimer -= dt;
+    const at = allies[Math.floor(Math.random() * allies.length)];
+    if (this.ruleTimer > 0 || !at || this.enemies.length === 0 || this.enemies.some((e) => e.isBoss)) return;
+    this.ruleTimer = rule.shadowEvery;
+    this.shadeLane(at.x, Math.round(42 * this.enemyAtkScale()), '');
+  }
+
+  /** Faixa violeta: três segundos de aviso, e a sombra também precisa sair. */
+  private shadeLane(x: number, damage: number, sourceUid: string, wait = 3): void {
+    this.telegraphs.push({
+      id: nextId('tel'), kind: 'line', x, y: 96, x2: x, y2: ARENA_H - 50, radius: 50, width: 84,
+      duration: wait, elapsed: 0, damage, sourceUid, color: '#a855f7', attackName: '🎭 PASSO ATRASADO', shade: true,
+    });
+  }
+
+  /** Baltasar abre a cauda: duas faixas, ou três na fúria, uma depois da outra. */
+  private curtainCall(e: BattleEnemy, target: BattleUnit): void {
+    const marks = [target, ...this.units.filter((a) => a.alive && !a.isGuardian && a !== target)].slice(0, e.enraged ? 3 : 2);
+    marks.forEach((a, i) => this.shadeLane(a.x, Math.round(e.atk * 1.7), e.uid, 3 + i * 0.7));
+    this.bossAlert = { text: '⚠ Tire o herói E a sombra da faixa!', timer: 2.4, maxTimer: 2.4, color: '#7e22ce' };
+  }
+
+  /** Dividir o peso: quem entra no Elo fica com a mesma porcentagem de vida. Não cria vida nem revive. */
+  private shareLife(chain: BattleUnit[]): void {
+    const alive = chain.filter((u) => u.alive && !u.isGuardian);
+    if (!this.stage.rule?.shareLife || alive.length < 2) return;
+    const share = sharedLife(alive);
+    for (const u of alive) {
+      u.hp = Math.max(1, Math.floor(u.maxHp * share));
+      this.addFloatingText(u.x, u.y - 40, `🤝 ${Math.round(share * 100)}%`, '#10b981', 1.05);
+    }
+  }
+
   /** Três Respostas: cada Elo contra Cora acende uma luz que não se apaga. */
   private lightUp(): void {
     if (!this.stage.rule?.threeLights || this.lights >= 3 || !this.enemies.some((e) => e.archetype === 'boss_cora')) return;
@@ -2879,6 +2985,19 @@ export class BattleEngine {
       this.bossAlert = { text: `★ ${e.name.toUpperCase()}: ${attackName}!`, timer: 1.6, maxTimer: 1.6, color };
       return;
     }
+    if (e.archetype === 'drum_nut') {
+      const attackName = '🥁 TRÊS PANCADAS';
+      const at = [target, ...this.units.filter((u) => u.alive && u !== target)];
+      for (let i = 0; i < 3; i++) {
+        const u = at[i % at.length];
+        this.telegraphs.push({
+          id: nextId('tel'), kind: 'circle', x: u.x, y: u.y, radius: 60,
+          duration: 1.5 + i * 0.6, elapsed: 0, damage: Math.round(e.atk * 1.35), sourceUid: e.uid, color, attackName,
+        });
+      }
+      this.bossAlert = { text: `★ ${e.name.toUpperCase()}: ${attackName}!`, timer: 1.6, maxTimer: 1.6, color };
+      return;
+    }
     const others = this.units.filter((u) => u.alive && u.uid !== target.uid);
     const base = { elapsed: 0, sourceUid: e.uid, color, damage: Math.round(e.atk * 1.6) };
     let attackName: string;
@@ -2888,14 +3007,14 @@ export class BattleEngine {
     } else if (e.archetype === 'crab_frost') {
       attackName = '❄️ PINÇA GLACIAL';
       this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'cross', x: target.x, y: target.y, radius: 70, width: 40, duration: 1.8 });
-    } else if (e.archetype === 'puffer_pearl' || e.archetype === 'dobra_paper' || e.archetype === 'seed_spinner') {
-      attackName = e.archetype === 'puffer_pearl' ? '🫧 JATO DE PÉROLA' : e.archetype === 'dobra_paper' ? '📄 VOO EM DOBRO' : '🌀 GIRO DUPLO';
+    } else if (e.archetype === 'puffer_pearl' || e.archetype === 'dobra_paper' || e.archetype === 'seed_spinner' || e.archetype === 'mima_mask') {
+      attackName = e.archetype === 'mima_mask' ? '🎀 FITA DUPLA' : e.archetype === 'puffer_pearl' ? '🫧 JATO DE PÉROLA' : e.archetype === 'dobra_paper' ? '📄 VOO EM DOBRO' : '🌀 GIRO DUPLO';
       for (const u of [target, ...others].slice(0, 2)) {
         this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'line', x: e.x, y: e.y, x2: u.x, y2: ARENA_H - 60, radius: 40, width: 34, duration: 1.7 });
       }
     } else {
       const hits = e.archetype === 'drake_ash' ? 1 : e.archetype === 'wisp_storm' || e.archetype === 'toc_stamp' ? 2 : 3;
-      attackName = hits === 1 ? '☄️ MERGULHO DE CINZAS' : hits === 2 ? e.archetype === 'toc_stamp' ? '📮 CARIMBO DUPLO' : '⚡ FAÍSCA DUPLA' : e.archetype === 'rolo_ink' ? '🖋️ RESPINGOS' : e.archetype === 'dew_cap' ? '💧 CHUVA DE GOTAS' : '🌿 CHUVA DE ESPOROS';
+      attackName = hits === 1 ? '☄️ MERGULHO DE CINZAS' : hits === 2 ? e.archetype === 'toc_stamp' ? '📮 CARIMBO DUPLO' : '⚡ FAÍSCA DUPLA' : e.archetype === 'rolo_ink' ? '🖋️ RESPINGOS' : e.archetype === 'trick_hat' ? '🎩 SALTO TRIPLO' : e.archetype === 'dew_cap' ? '💧 CHUVA DE GOTAS' : '🌿 CHUVA DE ESPOROS';
       for (const u of [target, ...others].slice(0, hits)) {
         this.telegraphs.push({ ...base, attackName, id: nextId('tel'), kind: 'circle', x: u.x, y: u.y, radius: hits === 1 ? 84 : 54, duration: 1.7 });
       }
@@ -2941,7 +3060,8 @@ export class BattleEngine {
       if (t.elapsed >= t.duration) {
         this.addShake(6);
         this.spawnRing(t.x, t.y, t.color, t.radius + 16);
-        const caught = this.units.filter((u) => u.alive && telegraphCovers(t, u.x, u.y));
+        // Um acerto por aliado, mesmo com o corpo e a sombra dentro.
+        const caught = this.units.filter((u) => u.alive && (telegraphCovers(t, u.x, u.y) || (t.shade && !u.isGuardian && this.floor.some((m) => m.kind === 'shade' && m.uid === u.uid && telegraphCovers(t, m.x, m.y)))));
         for (const u of caught) this.damageUnit(u, t.damage, t.sourceUid);
         this.telegraphs.splice(i, 1);
         if (t.drill && caught.length === 0) this.jamDrill(t.sourceUid);
@@ -2998,7 +3118,7 @@ export class BattleEngine {
         }
         if (consumed) this.projectiles.splice(i, 1);
       } else {
-        let consumed = Boolean(this.decoy && Math.hypot(p.x - this.decoy.x, p.y - this.decoy.y) <= 22 + p.radius);
+        let consumed = this.floor.some((m) => m.kind === 'screen' && Math.abs(p.x - m.x) <= m.radius && Math.abs(p.y - m.y) <= 16) || Boolean(this.decoy && Math.hypot(p.x - this.decoy.x, p.y - this.decoy.y) <= 22 + p.radius);
         for (const u of consumed ? [] : this.units) {
           if (!u.alive) continue;
           if (Math.hypot(p.x - u.x, p.y - u.y) <= 22 + p.radius) {

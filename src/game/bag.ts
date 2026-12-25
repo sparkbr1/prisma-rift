@@ -1,6 +1,6 @@
 import { CHAPTERS, CREATURES, ELEMENT_META, getLevelUpCost } from './data';
 import { progressConfig } from './progress';
-import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON } from './release';
+import { CHAPTER6_ON, CHAPTER7_ON, CHAPTER8_ON, CHAPTER9_ON } from './release';
 import type { CreatureVisualId, ElementType, EnemyArchetype, SaveState, StageDef } from './types';
 
 /**
@@ -33,6 +33,7 @@ export const FRIENDS: readonly FriendDef[] = [
   ...(CHAPTER6_ON ? [friend('letter_gull', 'Selinho', 'eter', 1), friend('cactus_sprout', 'Brotim', 'brisa', 1)] : []),
   ...(CHAPTER6_ON && CHAPTER7_ON ? [friend('toc_stamp', 'Toc', 'chama', 1), friend('dobra_paper', 'Dobra', 'brisa', 1)] : []),
   ...(CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON ? [friend('seed_spinner', 'Pião', 'brisa', 1), friend('dew_cap', 'Pingo', 'mare', 1)] : []),
+  ...(CHAPTER6_ON && CHAPTER7_ON && CHAPTER8_ON && CHAPTER9_ON ? [friend('trick_hat', 'Truque', 'eter', 1), friend('mima_mask', 'Mima', 'brisa', 1)] : []),
 ];
 
 export type ItemId = `lasca_${ElementType}` | 'nucleo';
