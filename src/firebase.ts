@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import type { Unsubscribe } from 'firebase/firestore';
 import { createDefaultSave } from './game/data';
 import type { SaveState } from './game/types';
+import { IN_APP_TEXT, isInAppBrowser } from './notices';
 
 /** Login e nuvem ficam em outro arquivo, baixado depois do título: são cerca de 160 kB que a abertura não usa. */
 type Client = typeof import('./firebaseClient');
@@ -52,6 +53,7 @@ export interface AuthAttemptResult {
 
 /** Sem espera quando o módulo já chegou: a janela do Google só abre se vier direto do toque. */
 export function signInWithGoogle(): Promise<AuthAttemptResult> {
+  if (isInAppBrowser()) return Promise.resolve({ user: null, errorMessage: IN_APP_TEXT });
   return client ? client.signInWithGoogle() : loadClient().then((c) => c.signInWithGoogle());
 }
 

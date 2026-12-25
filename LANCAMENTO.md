@@ -6,6 +6,9 @@ Decisão do dono (25/12/2026): resolver as pendências e lançar até o capítul
 - 10 capítulos, 50 fendas, 42 heróis, equipamentos e passe, com 3D próprio.
 - Candidato a lançamento montado com o login e a nuvem de verdade (`capturas/noite/candidato.sh`). Um save antigo simulado, com 12 heróis e 20 fendas, abriu sem perder nada.
 - Regras novas do banco (`firestore.v2.rules`) testadas no emulador.
+- Abertura medida com o servidor de produção (rede e processador simulados no PC): 3,6 s em 4G com celular fraco, 7,7 s em 3G.
+- Jogado no motor do Safari com tela de iPhone 13: abertura, fase 1 e menus.
+- Aviso para quem abre pelo Instagram, Facebook ou TikTok (o Google não deixa entrar por lá), aviso de versão nova e imagem do link compartilhado.
 - Política de privacidade (`public/privacidade.html`) e botão de apagar conta em Ajustes.
 
 ## Ordem obrigatória
@@ -22,6 +25,10 @@ Depois do passo 5, nunca desligar EXPANSION: os saves novos dependem dela.
 - Login e exclusão de conta com o Google de verdade (só simulados).
 - Dois aparelhos ao mesmo tempo na nuvem de verdade. Um segundo aparelho aberto pode recriar um save apagado por até cerca de uma hora.
 - Desempenho em celulares simples.
+
+## Divulgação
+- Vídeos: Astra faz roteiro e artes em `art/lancamento/`; o Integrador grava o jogo e monta. O dono aprova o roteiro antes.
+- O link nas redes deve ser o do jogo de verdade, só depois do passo 6.
 
 ## Fica para depois
 - App Store e Google Play: contas de desenvolvedor, pacotes do Capacitor, classificação indicativa.

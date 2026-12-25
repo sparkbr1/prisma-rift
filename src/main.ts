@@ -1,4 +1,5 @@
 import { EXPANSION, EXPANSION_HEROES } from './game/release';
+import { startNotices } from './notices';
 import lobbyUrl from './assets/ui/fundos/lobby.webp';
 import logoUrl from './assets/ui/logo/prisma_rift.webp';
 
@@ -62,6 +63,7 @@ async function open(root: HTMLElement): Promise<void> {
     await whenMeshesReady(['zephyra', 'glacius', 'voltlynx', 'aurelion', 'ignis_rex', 'sylphina', 'pyropup', 'coralli', 'lumina']);
   }
   new PrismaRiftApp(root);
+  startNotices();
 
   await lobby;
   await loadMeshesInBackground();
