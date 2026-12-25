@@ -1,0 +1,1 @@
+var e=new URL(`o_descanso_de_drakon-BuVBVDrH.webp`,import.meta.url).href;export{e as default};

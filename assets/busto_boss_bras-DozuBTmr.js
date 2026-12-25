@@ -1,0 +1,1 @@
+var e=new URL(`busto_boss_bras-D_r4D1VI.webp`,import.meta.url).href;export{e as default};

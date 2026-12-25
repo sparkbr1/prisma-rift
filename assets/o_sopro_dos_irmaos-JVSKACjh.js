@@ -1,0 +1,1 @@
+var e=new URL(`o_sopro_dos_irmaos-B1jWAGqc.webp`,import.meta.url).href;export{e as default};

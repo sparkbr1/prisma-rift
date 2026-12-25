@@ -1,0 +1,1 @@
+var e=new URL(`busto_bubble_toad-C3GTpiw6.webp`,import.meta.url).href;export{e as default};

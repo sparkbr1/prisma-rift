@@ -1,0 +1,1 @@
+var e=new URL(`segure_o_ceu-3rjeuVP-.webp`,import.meta.url).href;export{e as default};

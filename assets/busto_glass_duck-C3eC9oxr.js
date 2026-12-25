@@ -1,0 +1,1 @@
+var e=new URL(`busto_glass_duck-B8zETrew.webp`,import.meta.url).href;export{e as default};
