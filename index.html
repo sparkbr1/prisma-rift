@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head><meta name="robots" content="noindex,nofollow">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0B1031" />
+    <title>PRISMA RIFT — RPG Tático de Invocação</title><script>if(location.search.includes('conta=pronta')){const k='prisma-rift:noite-pronta',n={"crystals":12000,"essence":20000,"owned":{"kitsune_sol":{"id":"kitsune_sol","stars":1,"level":25},"zephyra":{"id":"zephyra","stars":1,"level":25},"glacius":{"id":"glacius","stars":1,"level":25},"voltlynx":{"id":"voltlynx","stars":1,"level":25},"aurelion":{"id":"aurelion","stars":1,"level":25},"ignis_rex":{"id":"ignis_rex","stars":1,"level":25},"tsukimi":{"id":"tsukimi","stars":1,"level":25},"raijin_kiba":{"id":"raijin_kiba","stars":1,"level":25},"sylphina":{"id":"sylphina","stars":1,"level":25},"pyropup":{"id":"pyropup","stars":1,"level":25},"coralli":{"id":"coralli","stars":1,"level":25},"lumina":{"id":"lumina","stars":1,"level":25},"kirion":{"id":"kirion","stars":1,"level":25},"nerissa":{"id":"nerissa","stars":1,"level":25},"noctis":{"id":"noctis","stars":1,"level":25},"mochi":{"id":"mochi","stars":1,"level":25},"rokuro":{"id":"rokuro","stars":1,"level":25},"kaze":{"id":"kaze","stars":1,"level":25},"salamira":{"id":"salamira","stars":1,"level":25},"kuro":{"id":"kuro","stars":1,"level":25},"pinguito":{"id":"pinguito","stars":1,"level":25},"folhito":{"id":"folhito","stars":1,"level":25},"nimbus":{"id":"nimbus","stars":1,"level":25},"zizi":{"id":"zizi","stars":1,"level":25}},"squad":["kitsune_sol","kirion","nerissa","noctis"],"guardian":"aurelion","clearedStages":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20],"relics":{"ruby_solar":9,"sapphire_prisma":1,"emerald_vital":1,"topaz_breaker":1,"diamond_titan":1},"equippedRelics":{},"bag":{"slime_moss":6,"wolf_ember":4,"crab_frost":3,"wisp_storm":5,"drake_ash":2,"golem_moss":1,"lasca_chama":24,"lasca_mare":9,"lasca_brisa":7,"lasca_faisca":6,"lasca_eter":4,"nucleo":3}};let v=null;try{v=JSON.parse(localStorage.getItem(k))}catch{}if(v&&v.owned){v.owned={...n.owned,...v.owned};if(!v.bag)v.bag=n.bag}localStorage.setItem(k,JSON.stringify(v&&v.owned?v:n))}</script>
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <meta name="description" content="RPG tático mobile em modo retrato com invocação de criaturas, Elos de Ressonância e Guardiões que atendem ao seu chamado." />
+    <!-- Waiting screen: everything it needs is in this file, so it shows before any other one arrives -->
+    <style>html,body{background:#0b1031;margin:0}#opening{z-index:1;box-sizing:border-box;text-align:center;color:#eaf2ff;background:radial-gradient(circle at 50% 38%,#24308a 0,#141b52 42%,#0b1031 78%);flex-direction:column;justify-content:center;align-items:center;padding:24px;font:600 16px/1.4 system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Noto Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif;display:flex;position:fixed;top:0;bottom:0;left:0;right:0}#opening svg{width:112px;height:150px;animation:2.4s ease-in-out infinite opening-float}#opening h1{letter-spacing:1px;color:#ffd15a;margin:22px 0 26px;font:italic 800 38px/1 system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Noto Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif}#opening .track{background:#2a3576;border-radius:5px;width:min(260px,72vw);height:10px;overflow:hidden}#opening .bar{background:#11dbff;border-radius:5px;height:100%;transition:transform .35s ease-out;transform:translate(-100%)}#opening p{max-width:300px;margin:16px 0 0}#opening button{color:#1b1440;cursor:pointer;background:#ffd15a;border:0;border-radius:24px;min-height:48px;margin-top:18px;padding:0 28px;font:800 17px system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Noto Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif}#opening [hidden]{display:none}@keyframes opening-float{50%{transform:translateY(-6px)}}@media (prefers-reduced-motion:reduce){#opening svg{animation:none}}</style>
+    <script>
+      window.opening = (function () {
+        var stalled;
+        function find(selector) { return document.querySelector('#opening ' + selector); }
+        function say(text) {
+          if (!find('p')) return;
+          find('p').textContent = text;
+          find('button').hidden = false;
+        }
+        function watch() {
+          clearTimeout(stalled);
+          stalled = setTimeout(function () { say('A internet está lenta. O jogo continua carregando.'); }, 30000);
+        }
+        watch();
+        // Files of the game that never arrive; main.ts reports the ones it asks for
+        addEventListener('error', function (event) {
+          if (event.target && event.target.tagName === 'SCRIPT') window.opening.fail();
+        }, true);
+        return {
+          advance: function (to) {
+            watch();
+            if (!find('.bar')) return;
+            find('.bar').style.transform = 'translateX(' + (to - 1) * 100 + '%)';
+            find('.track').setAttribute('aria-valuenow', Math.round(to * 100));
+          },
+          fail: function () {
+            clearTimeout(stalled);
+            if (!find('.track')) return;
+            find('.track').hidden = true;
+            say('Não foi possível carregar o jogo. Verifique a internet e tente de novo.');
+          },
+        };
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-B8c5oAH_.js"></script>
+  </head>
+  <body>
+    <main id="app">
+      <div id="opening">
+        <svg viewBox="0 0 112 150" aria-hidden="true">
+          <path d="M56 4 104 60 56 146 8 60z" fill="#11DBFF" />
+          <path d="M56 4 8 60h30z" fill="#7DEEFF" /><path d="M56 4 38 60h36z" fill="#C9F8FF" /><path d="M56 4l48 56H74z" fill="#3FC8FF" />
+          <path d="M8 60h30l18 86z" fill="#26B4F2" /><path d="M74 60h30L56 146z" fill="#3B6BE8" />
+          <path d="M56 4 104 60 56 146 8 60z" fill="none" stroke="#FFD15A" stroke-width="5" stroke-linejoin="round" />
+        </svg>
+        <h1>PRISMA RIFT</h1>
+        <div class="track" role="progressbar" aria-label="Carregando o jogo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="bar"></div></div>
+        <p role="status">Carregando…</p>
+        <button type="button" onclick="location.reload()" hidden>Tentar de novo</button>
+      </div>
+    </main>
+  </body>
+</html>

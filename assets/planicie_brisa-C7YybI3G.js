@@ -1,0 +1,1 @@
+var e=new URL(`planicie_brisa-DXvNsLjr.webp`,import.meta.url).href;export{e as default};

@@ -1,0 +1,1 @@
+var e=new URL(`jardim_dos_casulos-CNEgtD5_.webp`,import.meta.url).href;export{e as default};

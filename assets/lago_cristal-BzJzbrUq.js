@@ -1,0 +1,1 @@
+var e=new URL(`lago_cristal-BeXM-OTn.webp`,import.meta.url).href;export{e as default};

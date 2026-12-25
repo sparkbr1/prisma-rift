@@ -1,0 +1,1 @@
+var e=new URL(`praia_dos_guizos-KXMaJ-Yx.webp`,import.meta.url).href;export{e as default};

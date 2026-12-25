@@ -1,0 +1,1 @@
+var e=new URL(`altar_dragao_solar-3O3LMJTy.webp`,import.meta.url).href;export{e as default};

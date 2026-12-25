@@ -1,0 +1,1 @@
+var e=new URL(`galeria_dos_mapas-CVajUjT4.webp`,import.meta.url).href;export{e as default};

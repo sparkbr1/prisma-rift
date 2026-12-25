@@ -1,0 +1,1 @@
+var e=new URL(`busto_golem_moss-Cw50pKY0.webp`,import.meta.url).href;export{e as default};

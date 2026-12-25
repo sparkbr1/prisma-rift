@@ -1,0 +1,1 @@
+var e=new URL(`busto_boss_crystal_archon-Bol15ubs.webp`,import.meta.url).href;export{e as default};

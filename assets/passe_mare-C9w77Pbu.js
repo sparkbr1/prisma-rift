@@ -1,0 +1,1 @@
+var e=new URL(`passe_mare-Wt4Oy0Me.webp`,import.meta.url).href;export{e as default};

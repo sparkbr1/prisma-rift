@@ -1,0 +1,1 @@
+var e=new URL(`chegada_a_baia-k-UyKT48.webp`,import.meta.url).href;export{e as default};

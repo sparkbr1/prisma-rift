@@ -1,0 +1,1 @@
+var e=new URL(`coroa_no_farol-f-h0ESeY.webp`,import.meta.url).href;export{e as default};

@@ -1,0 +1,1 @@
+var e=new URL(`primeiros_aliados-rKZr6gt-.webp`,import.meta.url).href;export{e as default};

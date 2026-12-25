@@ -1,0 +1,1 @@
+var e=new URL(`a_casa_responde-CNbcH65H.webp`,import.meta.url).href;export{e as default};

@@ -1,0 +1,1 @@
+var e=new URL(`portal-B0mskw-A.webp`,import.meta.url).href;export{e as default};

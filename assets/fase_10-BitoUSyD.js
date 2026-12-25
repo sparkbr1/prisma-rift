@@ -1,0 +1,1 @@
+var e=new URL(`fase_10-BMve-OKc.webp`,import.meta.url).href;export{e as default};
