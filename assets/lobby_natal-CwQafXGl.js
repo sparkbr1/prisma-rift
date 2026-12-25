@@ -1,1 +1,0 @@
-var e=new URL(`lobby_natal-Dld7goD5.webp`,import.meta.url).href;export{e as default};

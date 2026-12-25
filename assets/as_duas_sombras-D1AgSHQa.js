@@ -1,0 +1,1 @@
+var e=new URL(`as_duas_sombras-BU3ck48J.webp`,import.meta.url).href;export{e as default};

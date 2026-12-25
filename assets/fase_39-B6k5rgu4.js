@@ -1,1 +1,0 @@
-var e=new URL(`fase_39-BITSnVGl.webp`,import.meta.url).href;export{e as default};

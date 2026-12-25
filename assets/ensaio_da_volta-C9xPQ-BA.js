@@ -1,0 +1,1 @@
+var e=new URL(`ensaio_da_volta-CbwDaCay.webp`,import.meta.url).href;export{e as default};
