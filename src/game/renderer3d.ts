@@ -1994,7 +1994,7 @@ export class Arena3DRenderer {
       drawMiniBar(ctx, baseSp.x - 24, baseSp.y + 4, 48, 6, u.hp / u.maxHp, '#10b981', u.shield / u.maxHp);
 
       // Sharing the weight: where the bar of each linked ally will stop
-      if (engine.stage.rule?.shareLife && engine.linkedUnits.length > 1 && engine.linkedUnits.includes(u)) {
+      if (engine.stage.rule?.shareLife && engine.linkedUnits.length > 1 && engine.linkedUnits.includes(u) && !engine.dragMoves()) {
         ctx.fillStyle = '#fde047';
         ctx.fillRect(baseSp.x - 25 + 48 * sharedLife(engine.linkedUnits), baseSp.y + 1, 3, 12);
       }
@@ -2003,7 +2003,7 @@ export class Arena3DRenderer {
       // The health bar sits under the feet
       addBody(wp.x, wp.z, this.unitNodes.get(u.uid)?.top ?? 1.75, baseSp.y + 12 - this.projectToHud(wp.x, 0, wp.z).y);
       const linkIdx = engine.linkedUnits.indexOf(u);
-      if (linkIdx >= 0 && engine.linkedUnits.length >= 2) {
+      if (linkIdx >= 0 && engine.linkedUnits.length >= 2 && !engine.dragMoves()) {
         ctx.beginPath();
         ctx.arc(topSp.x, topSp.y - 13, 12, 0, Math.PI * 2);
         ctx.fillStyle = '#f59e0b';
@@ -2288,7 +2288,7 @@ export class Arena3DRenderer {
 
   private drawBottomControls(ctx: CanvasRenderingContext2D, engine: BattleEngine, t: number): void {
     ctx.save();
-    if (engine.previewCombo) {
+    if (engine.previewCombo && !engine.dragMoves()) {
       const c = engine.previewCombo;
       const boxW = ARENA_W - 118;
       hudPanel(ctx, 14, ARENA_H - 92, boxW, 64, 16, true);
