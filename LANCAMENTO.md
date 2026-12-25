@@ -1,0 +1,29 @@
+# Lançamento até o capítulo 10
+
+Decisão do dono (25/12/2026): resolver as pendências e lançar até o capítulo 10. O arco 2 (B, "A Cidade que Fugiu do Mapa") só começa depois.
+
+## Pronto e conferido
+- 10 capítulos, 50 fendas, 42 heróis, equipamentos e passe, com 3D próprio.
+- Candidato a lançamento montado com o login e a nuvem de verdade (`capturas/noite/candidato.sh`). Um save antigo simulado, com 12 heróis e 20 fendas, abriu sem perder nada.
+- Regras novas do banco (`firestore.v2.rules`) testadas no emulador.
+- Política de privacidade (`public/privacidade.html`) e botão de apagar conta em Ajustes.
+
+## Ordem obrigatória
+1. **Dono:** jogar no iPhone e aprovar (com atenção à Mochila e à dificuldade).
+2. **Dono:** escolher a data de início da temporada e o contato da página de privacidade (`<!--CONTATO-->`).
+3. **Dono:** publicar `firestore.v2.rules` no Firebase. Vem ANTES do jogo novo: com as regras antigas, a nuvem recusa os saves novos.
+4. **Integrador:** ligar em `src/game/release.ts` EXPANSION, CHAPTER6_ON a CHAPTER10_ON e GEAR_ON, preencher SEASON_START e o contato, e repetir as conferências.
+5. **Dono:** publicar a versão nova no Google Cloud Run (as IAs não têm acesso).
+6. **Todos:** entrar com Google no endereço de verdade, jogar uma fenda, abrir em outro aparelho e apagar uma conta de teste.
+
+Depois do passo 5, nunca desligar EXPANSION: os saves novos dependem dela.
+
+## Ainda não testado
+- Login e exclusão de conta com o Google de verdade (só simulados).
+- Dois aparelhos ao mesmo tempo na nuvem de verdade. Um segundo aparelho aberto pode recriar um save apagado por até cerca de uma hora.
+- Desempenho em celulares simples.
+
+## Fica para depois
+- App Store e Google Play: contas de desenvolvedor, pacotes do Capacitor, classificação indicativa.
+- Venda do passe: preço e revisão jurídica. Nada pago dá cristais, invocações ou sorteio.
+- Mercado entre jogadores: só com o modo online.

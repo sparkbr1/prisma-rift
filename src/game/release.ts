@@ -14,7 +14,12 @@ export const CHAPTER10_ON = false;
 /** Equipamentos: só liga junto com EXPANSION e o capítulo 6. */
 export const GEAR_ON = false;
 export const SEASON_START: string | null = null;
-export const EXPANSION_HEROES = ['kirion', 'nerissa', 'noctis'] as const;
+/** Os que saem no Portal e, por último, os cinco de missão. Entram todos juntos com EXPANSION. */
+export const EXPANSION_HEROES = [
+  'kirion', 'nerissa', 'noctis', 'mochi', 'rokuro', 'kaze', 'salamira', 'kuro', 'pinguito', 'folhito', 'nimbus', 'zizi',
+  'vico', 'tuca', 'fito', 'boia', 'malho', 'vulco', 'solon', 'forno', 'caldo', 'leque', 'pino', 'soneca', 'garoa',
+  'lila', 'bule', 'nalu', 'alba', 'giro',
+] as const;
 export type ExpansionHero = (typeof EXPANSION_HEROES)[number];
 
 export function releaseRoster<T>(source: Record<ExpansionHero, T>) {

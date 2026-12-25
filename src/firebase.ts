@@ -59,6 +59,11 @@ export async function signOutPlayer(): Promise<void> {
   await (await loadClient()).signOutPlayer();
 }
 
+/** Ver firebaseClient.deleteAccount. */
+export function deleteAccount(): Promise<void> {
+  return client ? client.deleteAccount() : loadClient().then((c) => c.deleteAccount());
+}
+
 function whenLoaded(start: (c: Client) => Unsubscribe): Unsubscribe {
   if (client) return start(client);
   let stopped = false;

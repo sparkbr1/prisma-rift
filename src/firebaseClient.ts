@@ -1,13 +1,15 @@
 import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  deleteUser,
   getAuth,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, onSnapshot, runTransaction, type Unsubscribe } from 'firebase/firestore';
+import { deleteDoc, doc, getDocFromServer, getFirestore, onSnapshot, runTransaction, type Unsubscribe } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import { CloudSaveQueue, type CloudDoc } from './cloudSave';
 import { isEmbeddedPreview, type AuthAttemptResult } from './firebase';
@@ -212,6 +214,25 @@ export function subscribePlayerSave(
     stop();
     queue.listen(null);
   };
+}
+
+/**
+ * Apaga o progresso e o cadastro. O Google confirma quem é antes de qualquer coisa sumir: se a pessoa
+ * fecha a janela, a promessa falha e nada foi apagado.
+ */
+export async function deleteAccount(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  await reauthenticateWithPopup(user, new GoogleAuthProvider());
+  const queue = saveQueueFor(user.uid);
+  await queue.close();
+  try {
+    await deleteDoc(doc(db, 'playerSaves', user.uid));
+  } catch (err) {
+    queue.reopen();
+    throw err;
+  }
+  await deleteUser(user);
 }
 
 /** Ver CloudSaveQueue.claim. */

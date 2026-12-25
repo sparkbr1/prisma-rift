@@ -167,6 +167,8 @@ export class CloudSaveQueue {
   private failures = 0;
   /** Um aviso não pôde ser conferido com o servidor: falta ler a conta de novo. */
   private stale = false;
+  /** A conta foi apagada: nada mais é gravado nem lido. */
+  private closed = false;
   /** Versões anteriores ou iguais a `base`: avisos delas chegaram atrasados. */
   private readonly included = new Set<string>();
   private readonly prefix: string;
@@ -190,6 +192,7 @@ export class CloudSaveQueue {
 
   /** Chegou um aviso do servidor com a versão da conta. */
   receive(doc: CloudDoc | null): void {
+    if (this.closed) return;
     this.notice = { doc };
     if (this.running) return;
     if (this.hasWork()) this.start().catch(() => undefined);
@@ -198,6 +201,7 @@ export class CloudSaveQueue {
 
   /** Guarda na hora e grava na conta. A promessa só cumpre depois da confirmação. */
   save(live: SaveState, replace = false): Promise<void> {
+    if (this.closed) return Promise.resolve();
     this.live = live;
     this.pending = {
       base: this.pending ? this.pending.base : this.base,
@@ -269,8 +273,24 @@ export class CloudSaveQueue {
     return true;
   }
 
+  /** Para tudo antes de apagar a conta. Uma gravação já a caminho termina primeiro, para não recriar o que foi apagado. */
+  async close(): Promise<void> {
+    this.closed = true;
+    this.pending = null;
+    this.stale = false;
+    this.stopRetry();
+    await this.running?.catch(() => undefined);
+    this.stopRetry();
+    for (const key of [this.key, ...this.leftovers()]) this.write(key, null);
+  }
+
+  /** A conta não foi apagada: volta a gravar. */
+  reopen(): void {
+    this.closed = false;
+  }
+
   retry(): void {
-    if (!this.running && this.listener && this.hasWork()) this.start().catch(() => undefined);
+    if (!this.closed && !this.running && this.listener && this.hasWork()) this.start().catch(() => undefined);
   }
 
   private hasWork(): boolean {

@@ -119,6 +119,20 @@ export function wearBest(save: SaveState, hero: CreatureVisualId): boolean {
   return pair.length > 0;
 }
 
+/**
+ * Veste o time inteiro: quem está fora empresta, e quem já tem o melhor fica como está.
+ * Devolve só o que mudou; as peças que sobram voltam para quem emprestou.
+ */
+export function dressTeam(save: SaveState, team: CreatureVisualId[]): SaveState['gear'] {
+  const before = save.gear ?? {};
+  const inTeam = (hero: string): boolean => team.includes(hero as CreatureVisualId);
+  const pick = (keep: boolean) => Object.fromEntries(Object.entries(before).filter(([hero]) => inTeam(hero) === keep));
+  const plan: SaveState = { ...save, gear: pick(true) };
+  team.forEach((hero) => wearBest(plan, hero));
+  const gear = sanitizeGear({ ...plan.gear, ...pick(false) }, save) ?? {};
+  return team.some((hero) => gear[hero] !== before[hero]) ? gear : undefined;
+}
+
 // --- Força ---
 
 export const MAX_GEAR_LEVEL = 5;

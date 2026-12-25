@@ -10,6 +10,7 @@ import {
   observeAuth,
   persistPlayerSaveToCloud,
   signInWithGoogle,
+  deleteAccount,
   signOutPlayer,
   subscribePlayerSave,
 } from '../firebase';
@@ -115,7 +116,7 @@ import {
 import { TEAM_STYLES, adviseTeam, buildTeam } from '../game/teamCoach';
 import { activeRescues, isRescueHero, rescueCount, rescueText } from '../game/rescue';
 import {
-  GEAR_ENABLED, GEAR_IDS, GEAR_SETS, GEAR_SLOTS, MAX_GEAR_LEVEL, bestPair, freeCopies, gearBonus, gearLevel, gearName, gearPercent, gearSet,
+  GEAR_ENABLED, GEAR_IDS, GEAR_SETS, GEAR_SLOTS, MAX_GEAR_LEVEL, bestPair, dressTeam, freeCopies, gearBonus, gearLevel, gearName, gearPercent, gearSet,
   gearSetOf, gearUpgrade, stageGearSet, upgradeGear, wear, wearBest, wearers, wornPiece, type GearId, type GearSlot,
 } from '../game/gear';
 import { FRIENDS, ITEMS, awaken, awakenCost, bagCount, dropsCore, homeEssence, planTraining, sendHome, spareRelicEssence, spareRelics, stageFriends, tradeSpareRelics, trainWithFriends, type ItemDef } from '../game/bag';
@@ -6005,13 +6006,14 @@ export class PrismaRiftApp {
         ${advice.tip ? `<p class="edit-tip"><b>Dica:</b> ${advice.tip.text}</p>` : ''}
         ${advice.tip?.hero && !styleOn ? `<button type="button" id="btn-edit-tip" class="cel-btn emerald compact-btn">${team.includes(advice.tip.hero) ? 'Trocar de lugar' : `Colocar ${CREATURES[advice.tip.hero].name}`}</button>` : ''}
       </div>
+      ${this.renderTeamGear()}
       <details class="edit-help">
         <summary>Como montar um bom time?</summary>
         <ul>
           <li><b>Frente e trás:</b> os inimigos miram quem está mais perto. Quem fica na frente apanha primeiro.</li>
           <li><b>Protetor:</b> atrai os golpes e dá escudo. <b>Atacante:</b> causa mais dano. <b>Curandeiro:</b> recupera a vida e enche o Prisma.</li>
           <li><b>Elos:</b> ligue heróis de elementos diferentes para soltar golpes diferentes. A ordem da ligação também muda o Elo.</li>
-          <li><b>Guardião:</b> não ocupa vaga. Ele entra quando você junta 3 Elos.</li>
+          <li><b>Guardião:</b> não ocupa vaga. Ele entra quando você junta 3 Elos.</li>${GEAR_ENABLED ? '\n          <li><b>Equipamentos:</b> arma dá ataque e roupa dá vida. As duas do mesmo conjunto ligam um efeito.</li>' : ''}
         </ul>
       </details>
       ${groups}`, '');
@@ -6081,6 +6083,13 @@ export class PrismaRiftApp {
       place(tip.hero, tip.slot);
       refresh('[data-edit-slot="0"]');
     });
+    on('#btn-gear-team', () => {
+      const gear = this.isAccountLoading() ? undefined : dressTeam(this.save, this.fullTeam());
+      if (!gear) return;
+      this.save.gear = gear;
+      save();
+      refresh('#btn-gear-team');
+    });
     on('[data-team-style]', (el) => {
       if (this.isAccountLoading()) return;
       const team = buildTeam(this.save, TEAM_STYLES.find((s) => s.id === el.dataset.teamStyle)!.roles);
@@ -6092,6 +6101,25 @@ export class PrismaRiftApp {
   }
 
   // ---------------- EQUIPAMENTOS ----------------
+  private fullTeam(): CreatureVisualId[] {
+    const guardian = ownedGuardian(this.save);
+    return [...ownedSquad(this.save), ...(guardian ? [guardian] : [])];
+  }
+
+  /** Dentro de Montar equipe: o time todo com um toque. */
+  private renderTeamGear(): string {
+    if (!GEAR_ENABLED || !GEAR_IDS.some((id) => bagCount(this.save, id) > 0)) return '';
+    const team = this.fullTeam();
+    const worn = team.reduce((n, hero) => n + GEAR_SLOTS.filter((slot) => wornPiece(this.save, hero, slot)).length, 0);
+    const ready = Boolean(dressTeam(this.save, team));
+    const sets = team.map((hero) => GEAR_SETS.find((s) => s.id === gearSet(this.save, hero))).filter(Boolean).length;
+    return `<div class="team-gear">
+      ${gearIcon('arma_estacao', 'team-gear-ico')}
+      <div class="num-tabular"><strong>Equipamentos ${worn}/${team.length * 2}</strong><span>${sets ? plural(sets, 'conjunto ligado', 'conjuntos ligados') : 'Nenhum conjunto ligado'}</span></div>
+      <button type="button" id="btn-gear-team" class="cel-btn sky compact-btn" ${ready && !this.isAccountLoading() ? '' : 'disabled'}>${ready ? 'Equipar todos' : '✓ Prontos'}</button>
+    </div>`;
+  }
+
   private renderGear(hero: CreatureVisualId): string {
     const blocked = this.isAccountLoading();
     const own = this.save.owned[hero];
@@ -6780,7 +6808,21 @@ export class PrismaRiftApp {
       `
       : '';
 
-    const dropIds = Object.keys(summary.drops ?? {});
+    const piece = Object.keys(summary.drops ?? {}).find((id) => gearName(id)) as GearId | undefined;
+    const gearHtml = piece
+      ? `
+        <div class="relic-drop-card is-gear">
+          <div class="relic-drop-ico">${gearIcon(piece, 'relic-drop-img')}</div>
+          <div style="flex:1; min-width:0;">
+            <div class="relic-drop-kicker">EQUIPAMENTO CONQUISTADO!</div>
+            <div class="relic-drop-name">${gearName(piece)} · <span>${percent(gearPercent(this.save, piece))} ${SLOT_STAT[slotOf(piece)]}</span></div>
+          </div>
+          ${bagCount(this.save, piece) > 1 ? `<b class="num-tabular">×${bagCount(this.save, piece)}</b>` : '<b class="bag-new">NOVO</b>'}
+        </div>
+      `
+      : '';
+
+    const dropIds = Object.keys(summary.drops ?? {}).filter((id) => id !== piece);
     const dropsHtml = dropIds.length
       ? `<div class="bag-loot bag-drops">${dropIds.map((id) => `<span class="bag-loot-chip ${FRIEND_IMAGES[id] ? '' : 'is-item'}">${bagIcon(id)}<span>${bagName(id)}${summary.drops![id] > 1 ? ` ×${summary.drops![id]}` : ''}</span></span>`).join('')}</div>`
       : '';
@@ -7000,6 +7042,7 @@ export class PrismaRiftApp {
                     <div class="reward-pill cyan">${uiIcon(icoEssencia, 'inline-ico')}<span>+<span data-count-target="${summary.essenceReward}">${essenceDisplay}</span> Essência</span></div>
                   </div>
                   ${relicHtml}
+                  ${gearHtml}
                   ${dropsHtml}
                 </div>
     ` : '';
@@ -8227,7 +8270,7 @@ export class PrismaRiftApp {
             </div>
             ${this.engine ? '' : `<button id="btn-replay-intro" type="button" class="cel-btn ghost full-btn">
               ${prefersReducedMotion() ? 'Ver abertura sem movimento' : 'Rever abertura'}
-            </button>${this.renderStoryArchive()}`}
+            </button>${this.renderStoryArchive()}${this.renderPrivacy()}`}
           </div>
 
           <button id="btn-settings-done" class="cel-btn primary full-btn" style="margin-top:12px;">Concluir</button>
@@ -8236,7 +8279,58 @@ export class PrismaRiftApp {
     `;
   }
 
+  /** `wipe`: 'ask' pede a confirmação; 'busy' espera o Google e o servidor. */
+  private wipe: 'ask' | 'busy' | null = null;
+  private wipeError = '';
+
+  private renderPrivacy(): string {
+    const account = Boolean(this.user);
+    const what = account ? 'minha conta e todo o progresso' : 'o progresso deste aparelho';
+    return `<details class="privacy-box" ${this.wipe || this.wipeError ? 'open' : ''}>
+      <summary>Privacidade e meus dados</summary>
+      <p>${account ? 'Guardamos seu nome e e-mail do Google e o seu progresso, só para você continuar em qualquer aparelho.' : 'Sem login, seu progresso fica só neste aparelho.'} O jogo não tem anúncios nem vende dados.</p>
+      <a href="./privacidade.html" target="_blank" rel="noopener">Ler a política de privacidade</a>
+      ${this.wipeError ? `<p class="privacy-error" role="alert">${this.wipeError}</p>` : ''}
+      ${this.wipe
+        ? `<div class="privacy-confirm" role="alert"><strong>Apagar ${what}?</strong><p>Heróis, cristais e fases somem para sempre. Não dá para desfazer.${account ? ' O Google vai pedir para você confirmar.' : ''}</p>
+          <button type="button" id="btn-wipe-no" class="cel-btn primary compact-btn" ${this.wipe === 'busy' ? 'disabled' : ''}>Não, voltar</button>
+          <button type="button" id="btn-wipe-yes" class="cel-btn ghost compact-btn" ${this.wipe === 'busy' ? 'disabled' : ''}>${this.wipe === 'busy' ? 'Apagando…' : 'Sim, apagar'}</button></div>`
+        : `<button type="button" id="btn-wipe" class="privacy-wipe">Apagar ${what}</button>`}
+    </details>`;
+  }
+
+  private bindPrivacy(): void {
+    const show = (wipe: 'ask' | 'busy' | null, error = '', focus = '') => {
+      this.wipe = wipe;
+      this.wipeError = error;
+      this.render(true);
+      const box = this.root.querySelector('.privacy-box');
+      box?.scrollIntoView({ block: 'end' });
+      if (focus) this.root.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    };
+    this.root.querySelector('#btn-wipe')?.addEventListener('click', () => show('ask', '', '#btn-wipe-no'));
+    this.root.querySelector('#btn-wipe-no')?.addEventListener('click', () => show(null, '', '#btn-wipe'));
+    this.root.querySelector('#btn-wipe-yes')?.addEventListener('click', () => {
+      // A janela do Google só abre se vier direto do toque.
+      const gone = this.user ? deleteAccount() : Promise.resolve();
+      show('busy');
+      gone.then(
+        () => {
+          try {
+            for (const key of Object.keys(localStorage)) if (/^prisma[-_]rift/.test(key)) localStorage.removeItem(key);
+          } catch {
+            /* sem acesso: não há o que apagar */
+          }
+          // Recarrega por fora do jogo, para nada ser gravado de novo na saída.
+          window.location.replace(window.location.pathname);
+        },
+        () => show(null, 'Não deu para apagar agora. Confira a internet e a janela do Google, e tente de novo.', '#btn-wipe')
+      );
+    });
+  }
+
   private bindSettingsModalEvents(): void {
+    this.bindPrivacy();
     this.root.querySelectorAll<HTMLButtonElement>('[data-memory]').forEach(button => {
       button.onclick = () => {
         const id = Number(button.dataset.memory);
@@ -8264,6 +8358,9 @@ export class PrismaRiftApp {
       ]);
     });
     const close = () => {
+      if (this.wipe === 'busy') return;
+      this.wipe = null;
+      this.wipeError = '';
       this.settingsOpen = false;
       if (this.engine) {
         this.syncSettingsOverlayInArena();
