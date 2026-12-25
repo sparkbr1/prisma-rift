@@ -1,0 +1,1 @@
+var e=new URL(`busto_pecker_knock-DFYg62Ss.webp`,import.meta.url).href;export{e as default};

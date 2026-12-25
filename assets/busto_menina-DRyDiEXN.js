@@ -1,0 +1,1 @@
+var e=new URL(`busto_menina-B5L4ccAe.webp`,import.meta.url).href;export{e as default};

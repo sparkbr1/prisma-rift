@@ -1,0 +1,1 @@
+var e=new URL(`busto_ratinho-DQfQ_NKl.webp`,import.meta.url).href;export{e as default};

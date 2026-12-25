@@ -1,0 +1,1 @@
+var e=new URL(`busto_rolo_ink-B1lD51hl.webp`,import.meta.url).href;export{e as default};

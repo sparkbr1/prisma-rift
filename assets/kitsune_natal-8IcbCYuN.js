@@ -1,0 +1,1 @@
+var e=new URL(`kitsune_natal-O2E_eJgE.webp`,import.meta.url).href;export{e as default};
