@@ -1,1 +1,0 @@
-var e=new URL(`fase_34-BZJszMEz.webp`,import.meta.url).href;export{e as default};
