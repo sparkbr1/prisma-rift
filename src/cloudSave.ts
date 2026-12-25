@@ -57,7 +57,9 @@ export function mergeSaves(base: SaveState, mine: SaveState, remote: SaveState):
   }
   const relics: SaveState['relics'] = {};
   for (const id of uniqueKeys(remote.relics, mine.relics)) {
-    relics[id] = (remote.relics[id] ?? 0) + (mine.relics[id] ?? 0) - (base.relics[id] ?? 0);
+    // Trocar as repetidas nos dois aparelhos não pode levar a última junto
+    const last = Math.min(1, Math.max(remote.relics[id] ?? 0, mine.relics[id] ?? 0));
+    relics[id] = Math.max(last, (remote.relics[id] ?? 0) + (mine.relics[id] ?? 0) - (base.relics[id] ?? 0));
   }
   const equippedRelics: SaveState['equippedRelics'] = {};
   for (const id of uniqueKeys(remote.equippedRelics, mine.equippedRelics)) {

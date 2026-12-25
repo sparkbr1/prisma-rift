@@ -187,6 +187,22 @@ export function trainWithFriends(save: SaveState, heroId: CreatureVisualId, pick
   return plan;
 }
 
+// --- Relíquias repetidas ---
+
+const SPARE_RELIC_ESSENCE = 15;
+
+/** Uma de cada já serve para a equipe toda; o resto pode virar Essência. */
+export const spareRelics = (save: SaveState): number => Object.values(save.relics).reduce((sum, n) => sum + Math.max(0, n - 1), 0);
+
+export const spareRelicEssence = (save: SaveState): number => spareRelics(save) * SPARE_RELIC_ESSENCE;
+
+export function tradeSpareRelics(save: SaveState): number {
+  const essence = spareRelicEssence(save);
+  for (const [id, n] of Object.entries(save.relics)) if (n > 1) save.relics[id] = 1;
+  save.essence = Math.min(9999999, save.essence + essence);
+  return essence;
+}
+
 // --- Itens: Despertar dá uma estrela sem depender de repetida ---
 
 const AWAKEN_SHARDS = [10, 15, 22, 30, 40];

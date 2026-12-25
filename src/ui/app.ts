@@ -111,7 +111,7 @@ import {
   type PassMission,
   type Reward,
 } from '../game/progress';
-import { FRIENDS, ITEMS, awaken, awakenCost, bagCount, dropsCore, homeEssence, planTraining, sendHome, stageFriends, trainWithFriends, type ItemDef } from '../game/bag';
+import { FRIENDS, ITEMS, awaken, awakenCost, bagCount, dropsCore, homeEssence, planTraining, sendHome, spareRelicEssence, spareRelics, stageFriends, tradeSpareRelics, trainWithFriends, type ItemDef } from '../game/bag';
 import type {
   BlessingDef,
   CreatureDef,
@@ -835,6 +835,16 @@ const PORTAL_VISITED_KEY = 'prisma_rift_portal_visited';
 function readPortalVisitedFlag(): boolean {
   try {
     return typeof localStorage !== 'undefined' && localStorage.getItem(PORTAL_VISITED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+const BAG_SEEN_KEY = 'prisma_rift_bag_seen';
+
+function readBagSeenFlag(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(BAG_SEEN_KEY) === '1';
   } catch {
     return false;
   }
@@ -3186,6 +3196,9 @@ export class PrismaRiftApp {
   private bagTab: 'Amigos' | 'Itens' | null = null;
   private bagPick: Record<string, number> = {};
   private bagNote = '';
+  private bagSeen = readBagSeenFlag();
+  /** Primeira visita: explica a Mochila em três passos. */
+  private bagIntro = false;
   private milestonesOpen = false;
   private summonOddsOpen = false;
   private passModalOpen = false;
@@ -4477,7 +4490,7 @@ export class PrismaRiftApp {
               <span class="nav-label">Portal</span>
             </button>
             <button class="nav-btn ${this.activeTab === 'team' ? 'active' : ''}" data-tab="team" ${this.activeTab === 'team' ? 'aria-current="page"' : ''}>
-              <span class="nav-ico-wrap">${uiIcon(icoEquipe, 'nav-ico-img')}</span>
+              <span class="nav-ico-wrap">${uiIcon(icoEquipe, 'nav-ico-img')}${this.activeTab !== 'team' && this.bagIsNew() ? '<span class="nav-portal-badge" aria-label="Novidade na Mochila">✦</span>' : ''}</span>
               <span class="nav-label">Equipe</span>
             </button>
           </nav>
@@ -5674,7 +5687,7 @@ export class PrismaRiftApp {
           </button>
           ${progressConfig.enabled ? `<button type="button" id="btn-open-bag" class="journal-shortcut-btn bag-btn">
             <span class="journal-shortcut-top">
-              <span class="journal-shortcut-title">Mochila</span>
+              <span class="journal-shortcut-title">Mochila${this.bagIsNew() ? ' <b class="bag-new">NOVO</b>' : ''}</span>
               <span class="journal-shortcut-count num-tabular">${plural(FRIENDS.reduce((n, f) => n + bagCount(this.save, f.id), 0), 'amigo', 'amigos')}</span>
             </span>
           </button>` : ''}
@@ -5724,7 +5737,16 @@ export class PrismaRiftApp {
             <b class="num-tabular">×${bagCount(this.save, item.id)}</b>
           </div>`)
         .join('');
-      return this.renderDetailSheet('Mochila', '', tabs, `<p class="bag-lead">Use os itens na ficha do herói para <strong>Despertar</strong>: +1 estrela sem depender de repetida.</p>${cards}`, '');
+      const spare = spareRelics(this.save);
+      const relicsRow = `
+        <div class="bag-item ${spare ? '' : 'is-empty'}">
+          ${uiIcon(icoReliquia, 'bag-item-ico')}
+          <div class="bag-item-copy" role="status"><strong>Relíquias repetidas</strong><span>${this.bagNote || 'Uma de cada serve para a equipe toda. As outras viram Essência.'}</span></div>
+          ${spare
+            ? `<button type="button" id="btn-bag-relics" class="cel-btn sky compact-btn num-tabular" ${this.isAccountLoading() ? 'disabled' : ''} aria-label="Trocar ${spare} repetidas por ${spareRelicEssence(this.save)} de Essência">Trocar ×${spare}<span class="inline-cost">${uiIcon(icoEssencia, 'inline-ico')} +${spareRelicEssence(this.save)}</span></button>`
+            : '<b class="num-tabular">×0</b>'}
+        </div>`;
+      return this.renderDetailSheet('Mochila', '', tabs, `<p class="bag-lead">Use os itens na ficha do herói para <strong>Despertar</strong>: +1 estrela sem depender de repetida.</p>${cards}${relicsRow}`, '');
     }
 
     const hero = CREATURES[this.inspectedId];
@@ -5769,14 +5791,29 @@ export class PrismaRiftApp {
       'Mochila',
       '',
       tabs,
-      `<div class="bag-hero ${this.bagNote ? 'is-done' : ''}">${renderFramedPortrait(hero.id, 'bag-hero-frame', '', true)}<div role="status">${planText}</div></div>
+      `${this.bagIntro ? `<ol class="bag-intro"><li>Você libertou estas criaturas, e elas querem ajudar!</li><li>Toque nelas para escolher.</li><li><strong>Treinar</strong> sobe o nível do herói. <strong>Voltar para casa</strong> vira Essência.</li></ol>` : ''}
+       <div class="bag-hero ${this.bagNote ? 'is-done' : ''}">${renderFramedPortrait(hero.id, 'bag-hero-frame', '', true)}<div role="status">${planText}</div></div>
        ${hasAny ? `<div class="bag-tools"><button type="button" id="btn-bag-all">Escolher todos</button><button type="button" id="btn-bag-none" ${total ? '' : 'disabled'}>Limpar</button></div>` : '<p class="bag-lead">Vença as fendas para libertar criaturas. Elas vêm morar aqui!</p>'}
        <div class="bag-grid">${cards}</div>`,
       actions
     );
   }
 
+  /** Chama atenção até a primeira visita com alguém lá dentro. */
+  private bagIsNew(): boolean {
+    return progressConfig.enabled && !this.bagSeen && FRIENDS.some((f) => bagCount(this.save, f.id) > 0);
+  }
+
   private openBag(tab: 'Amigos' | 'Itens'): void {
+    this.bagIntro = this.bagIsNew();
+    if (this.bagIntro) {
+      this.bagSeen = true;
+      try {
+        localStorage.setItem(BAG_SEEN_KEY, '1');
+      } catch {
+        /* ignore */
+      }
+    }
     this.bagTab = tab;
     this.bagPick = {};
     this.bagNote = '';
@@ -5816,10 +5853,20 @@ export class PrismaRiftApp {
     on('[data-bag-tab]', (el) => { this.bagTab = el.dataset.bagTab as 'Amigos' | 'Itens'; this.bagNote = ''; refresh(`[data-bag-tab="${this.bagTab}"]`); });
     on('[data-bag-add]', (el) => { const id = el.dataset.bagAdd!; setPick(id, (this.bagPick[id] ?? 0) + 1); sound.playSelect(); refresh(`[data-bag-add="${id}"]`); });
     on('[data-bag-less]', (el) => { const id = el.dataset.bagLess!; setPick(id, (this.bagPick[id] ?? 0) - 1); refresh(`[data-bag-less="${id}"]`); });
+    on('#btn-bag-relics', () => {
+      if (this.isAccountLoading()) return;
+      const essence = tradeSpareRelics(this.save);
+      if (!essence) return;
+      sound.playLinkNode(2);
+      this.bagNote = `Pronto! +${essence} de Essência.`;
+      this.persistProgress();
+      refresh('[data-bag-tab="Itens"]');
+    });
     on('#btn-bag-all', () => { FRIENDS.forEach((f) => setPick(f.id, bagCount(this.save, f.id))); refresh('#btn-bag-all'); });
     on('#btn-bag-none', () => { this.bagPick = {}; refresh('#btn-bag-all'); });
     const done = (note: string) => {
       this.bagPick = {};
+      this.bagIntro = false;
       this.bagNote = note;
       this.persistProgress();
       refresh('[data-bag-tab="Amigos"]');

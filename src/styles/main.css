@@ -98,7 +98,7 @@ body {
 button,
 a {
   font-family: inherit;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
 }
 
 :focus-visible {
@@ -9191,3 +9191,8 @@ a {
 .team-brief .cel-btn.compact-btn { min-height:44px }
 /* A cor de cada relíquia não se lia sobre o branco; o ícone já a mostra */
 .relic-chip .relic-stat { color:var(--ink) !important }
+.bag-new { margin-left:4px; padding:1px 6px; border-radius:99px; background:var(--gold-rim); color:var(--ink); font:800 11px var(--font-body); vertical-align:1px }
+.bag-intro { margin:0; padding:10px 14px 10px 32px; border-radius:14px; background:#0d3b33; border:1.5px solid #34d399; color:#d9ffee; font-size:14px; line-height:1.45 }
+.bag-item .cel-btn { flex:none; display:grid; min-height:48px; padding:5px 10px; line-height:1.25 }
+/* Azul e roxo das relíquias somem no fundo escuro */
+.relic-drop-name span { filter:brightness(1.35) saturate(.85) }
